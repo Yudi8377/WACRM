@@ -40,7 +40,7 @@ export default function MarketingTermsPage() {
       <section className="space-y-2">
         <h2 className="font-heading text-base font-bold text-zinc-900">4. Identitas Pengelola, Kontak &amp; Penyelesaian Sengketa</h2>
         <p>
-          Platform WACRM Commercial OS dikelola oleh <strong>Dwi Wahyudi</strong> (NIB OSS <strong>0501230020535</strong> · KBLI 62090 <em>Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya</em> · Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa Timur 61316). Syarat ini tunduk pada hukum Republik Indonesia. Untuk bantuan hukum atau SLA bisnis, hubungi <strong>enterprise@wacrm.id</strong> atau telepon/WhatsApp <strong>+62 857-3077-0366</strong>.
+          Platform WACRM Commercial OS dikelola secara resmi oleh <strong>AkVisio</strong> (Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa Timur 61316 — OSS BKPM Terverifikasi: NIB · KBLI 62090 · K3L · Tata Ruang UMK · SPPL · Terbit 5 Jan 2023; <em>KBLI 62090 Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya</em>). Syarat ini tunduk pada hukum Republik Indonesia. Untuk bantuan hukum atau SLA bisnis, hubungi <strong>enterprise@wacrm.id</strong> atau telepon/WhatsApp <strong>+62 851 36522392</strong>.
         </p>
       </section>
     </MarketingLegalShell>

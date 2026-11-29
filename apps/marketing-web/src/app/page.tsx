@@ -100,7 +100,7 @@ const TESTIMONIALS = [
 ];
 
 const TRUST_BADGES = [
-  { title: "NIB OSS Resmi", sub: "0501230020535 · KBLI 62090" },
+  { title: "OSS BKPM Resmi", sub: "Terverifikasi · AkVisio" },
   { title: "PSAK 72", sub: "Akuntansi Balance" },
   { title: "AES-256-GCM", sub: "Enkripsi & TLS 1.3" },
   { title: "PostgreSQL RLS", sub: "Neon Cloud Auth" },
@@ -194,11 +194,11 @@ export default function MadeCorporateEnterprisePage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-2">
           <div className="flex items-center gap-5">
             <a
-              href="tel:+6285730770366"
+              href="tel:+6285136522392"
               className="inline-flex items-center gap-1.5 transition hover:text-[#00A885]"
             >
               <Phone className="h-3.5 w-3.5 text-[#00A885]" />
-              +62 857-3077-0366 · Konsultan AI 24/7
+              +62 851 36522392 · Konsultan AI 24/7
             </a>
             <span className="inline-flex items-center gap-1.5">
               <Mail className="h-3.5 w-3.5 text-[#00A885]" />
@@ -214,7 +214,7 @@ export default function MadeCorporateEnterprisePage() {
               Kebijakan Privasi (UU PDP No. 27/2022)
             </a>
             <span className="inline-flex items-center gap-1 font-semibold text-[#00A885]">
-              <Lock className="h-3.5 w-3.5" /> NIB OSS 0501230020535
+              <Lock className="h-3.5 w-3.5" /> Akses Aplikasi Privat · AkVisio
             </span>
             <span className="text-[#888888]">WACRM Commercial OS v5.3.5</span>
           </div>
@@ -548,11 +548,9 @@ export default function MadeCorporateEnterprisePage() {
               <p className="mt-5 text-sm leading-relaxed text-[#666666]">
                 Tidak perlu lagi membayar 5 aplikasi terpisah untuk chat WhatsApp, kasir toko,
                 manajemen gudang, absensi HRD, dan laporan pajak. Dikembangkan secara resmi oleh{" "}
-                <strong className="text-[#222222]">Dwi Wahyudi</strong> (NIB OSS{" "}
-                <span className="font-mono font-semibold text-[#008C6F]">0501230020535</span> ·
-                KBLI 62090 Aktivitas Teknologi Informasi &amp; Jasa Komputer Lainnya), WACRM
-                Commercial OS v5.3.5 menyatukan seluruh siklus operasional bisnis Anda dalam satu
-                sistem yang adaptif di HP Android, Tablet, dan Windows — mulai dari{" "}
+                <strong className="text-[#222222]">AkVisio</strong>, WACRM Commercial OS v5.3.5
+                menyatukan seluruh siklus operasional bisnis Anda dalam satu sistem yang adaptif di
+                HP Android, Tablet, dan Windows — mulai dari{" "}
                 <strong className="text-[#222222]">Rp 0 Gratis Selamanya untuk UMKM</strong>.
               </p>
 
@@ -1034,9 +1032,7 @@ export default function MadeCorporateEnterprisePage() {
               </div>
               <p className="mt-3 text-xs leading-relaxed text-zinc-400">
                 WACRM Commercial OS v5.3.5 — Dikelola oleh{" "}
-                <strong className="text-zinc-200">Dwi Wahyudi</strong> (NIB OSS:{" "}
-                <span className="font-mono text-[#00D4A8]">0501230020535</span> · KBLI 62090
-                Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya) untuk CRM AI 24/7, ERP
+                <strong className="text-zinc-200">AkVisio</strong> untuk CRM AI 24/7, ERP
                 Multi-Gudang FIFO, Kasir POS, HRD Payroll &amp; Akuntansi PSAK 72.
               </p>
               <div className="mt-4 space-y-2 text-xs text-zinc-400">
@@ -1049,16 +1045,21 @@ export default function MadeCorporateEnterprisePage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Phone className="h-3.5 w-3.5 shrink-0 text-[#00A885]" />
-                  <a href="tel:+6285730770366" className="transition hover:text-[#00D4A8]">
-                    +62 857-3077-0366
+                  <a href="tel:+6285136522392" className="transition hover:text-[#00D4A8]">
+                    +62 851 36522392
                   </a>
                 </div>
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00A885]" />
-                  <span>
-                    OSS BKPM Terverifikasi (NIB · KBLI 62090 · K3L · Tata Ruang UMK · SPPL · Terbit
-                    5 Jan 2023)
-                  </span>
+                  <div className="space-y-1">
+                    <p>
+                      OSS BKPM Terverifikasi (NIB · KBLI 62090 · K3L · Tata Ruang UMK · SPPL ·
+                      Terbit 5 Jan 2023)
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      KBLI 62090 Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1134,10 +1135,7 @@ export default function MadeCorporateEnterprisePage() {
         {/* Bottom Copyright Strip — Safe pb-20 on mobile so floating AI pill NEVER covers text */}
         <div className="border-t border-white/10 bg-[#1B1B1B] px-4 pb-20 pt-5 text-center text-xs text-zinc-400 sm:pb-5">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
-            <span>
-              © {new Date().getFullYear()} WACRM Commercial OS · Dwi Wahyudi (NIB OSS 0501230020535
-              · KBLI 62090)
-            </span>
+            <span>© {new Date().getFullYear()} WACRM Commercial OS · AkVisio</span>
             <div className="flex flex-wrap items-center justify-center gap-3 text-[11px]">
               <a href="/privacy" className="text-zinc-300 transition hover:text-[#00D4A8]">
                 Kebijakan Privasi (UU PDP)

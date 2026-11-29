@@ -4,16 +4,16 @@ import { MarketingLegalShell } from "@/components/legal-shell";
 export const metadata: Metadata = {
   title: "Kebijakan Privasi (UU PDP No. 27/2022) — WACRM Enterprise",
   description:
-    "Kebijakan privasi, perlindungan data pribadi UU PDP, integrasi Meta WhatsApp Cloud API, dan prosedur penghapusan data WACRM Commercial OS (Dwi Wahyudi · NIB OSS 0501230020535).",
+    "Kebijakan privasi, perlindungan data pribadi UU PDP, integrasi Meta WhatsApp Cloud API, dan prosedur penghapusan data WACRM Commercial OS oleh AkVisio.",
 };
 
 export default function MarketingPrivacyPage() {
   return (
     <MarketingLegalShell
       activePath="/privacy"
-      badge="Kepatuhan UU No. 27 Tahun 2022 (UU PDP) · NIB OSS 0501230020535 · Meta API"
+      badge="Kepatuhan UU No. 27 Tahun 2022 (UU PDP) · OSS BKPM Terverifikasi · Meta API"
       title="Kebijakan Privasi & Perlindungan Data Pribadi"
-      subtitle="Komitmen resmi WACRM Commercial OS (Dwi Wahyudi · NIB OSS 0501230020535 · KBLI 62090, Kota Mojokerto, Jawa Timur) terhadap keamanan, kerahasiaan, dan transparansi pemrosesan data pribadi serta data bisnis pelanggan."
+      subtitle="Komitmen resmi WACRM Commercial OS oleh AkVisio (Kota Mojokerto, Jawa Timur) terhadap keamanan, kerahasiaan, dan transparansi pemrosesan data pribadi serta data bisnis pelanggan."
       effectiveDate="26 November 2026"
     >
       <section className="space-y-2">
@@ -49,10 +49,14 @@ export default function MarketingPrivacyPage() {
       <section className="space-y-2">
         <h2 className="font-heading text-base font-bold text-zinc-900">5. Identitas Pengelola &amp; Kontak Resmi (OSS BKPM)</h2>
         <p>
-          Platform WACRM Commercial OS dikelola secara resmi oleh <strong>Dwi Wahyudi</strong> berdasarkan Perizinan Berusaha Berbasis Risiko Sistem OSS Republik Indonesia — <strong>NIB: 0501230020535</strong> (Terbit 5 Januari 2023), <strong>KBLI 62090</strong> (<em>Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya</em>), beralamat usaha di <strong>Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa Timur 61316</strong>.
+          Platform WACRM Commercial OS dikelola secara resmi oleh <strong>AkVisio</strong>, beralamat usaha di <strong>Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa Timur 61316</strong>.
         </p>
         <p>
-          Kontak DPO &amp; layanan hukum: <strong>privacy@wacrm.id</strong> atau telepon/WhatsApp resmi <strong>+62 857-3077-0366</strong>.
+          <strong>OSS BKPM Terverifikasi</strong> (NIB · KBLI 62090 · K3L · Tata Ruang UMK · SPPL · Terbit 5 Jan 2023).<br />
+          <em>KBLI 62090 Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya.</em>
+        </p>
+        <p>
+          Kontak DPO &amp; layanan hukum: <strong>privacy@wacrm.id</strong> atau telepon/WhatsApp resmi <strong>+62 851 36522392</strong>.
         </p>
       </section>
     </MarketingLegalShell>

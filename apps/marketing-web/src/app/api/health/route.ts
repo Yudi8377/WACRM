@@ -6,10 +6,11 @@ export async function GET() {
     app: "wacrm-enterprise-website",
     version: "5.3.5",
     legalEntity: {
-      owner: "Dwi Wahyudi",
-      nib: "0501230020535",
+      brand: "AkVisio",
+      ossVerified: true,
       kbli: "62090",
       kbliTitle: "Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya",
+      phone: "+62 851 36522392",
       city: "Kota Mojokerto, Jawa Timur 61316",
     },
     uiSystem: "made-corporate-adaptive",

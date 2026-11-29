@@ -35,7 +35,7 @@ export default function MarketingRefundPage() {
       <section className="space-y-2">
         <h2 className="font-heading text-base font-bold text-zinc-900">3. Pengajuan &amp; Waktu Refund</h2>
         <p>
-          Ajukan permohonan dengan melampirkan nomor invoice dan bukti bayar ke <strong>billing@wacrm.id</strong> atau WhatsApp resmi pengelola (<strong>Dwi Wahyudi · NIB OSS 0501230020535</strong>) di <strong>+62 857-3077-0366</strong>. Dana yang disetujui dikembalikan ke metode pembayaran asal dalam <strong>5–10 hari kerja</strong>.
+          Ajukan permohonan dengan melampirkan nomor invoice dan bukti bayar ke <strong>billing@wacrm.id</strong> atau WhatsApp resmi pengelola (<strong>AkVisio</strong>) di <strong>+62 851 36522392</strong>. Dana yang disetujui dikembalikan ke metode pembayaran asal dalam <strong>5–10 hari kerja</strong>.
         </p>
       </section>
     </MarketingLegalShell>

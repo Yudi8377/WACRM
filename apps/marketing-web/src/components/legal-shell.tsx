@@ -79,10 +79,7 @@ export function MarketingLegalShell({
 
       <footer className="mt-10 bg-[#222222] px-4 py-6 text-center text-xs text-zinc-400">
         <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-3 sm:flex-row">
-          <span>
-            © {new Date().getFullYear()} WACRM Commercial OS · Dwi Wahyudi (NIB OSS 0501230020535 ·
-            KBLI 62090)
-          </span>
+          <span>© {new Date().getFullYear()} WACRM Commercial OS · AkVisio</span>
           <div className="flex flex-wrap justify-center gap-4">
             <Link href="/privacy" className="hover:text-[#00D4A8]">Kebijakan Privasi</Link>
             <Link href="/terms" className="hover:text-[#00D4A8]">Syarat &amp; Ketentuan</Link>
