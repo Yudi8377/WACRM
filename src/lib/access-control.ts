@@ -48,6 +48,7 @@ export const ENTERPRISE_TRIAL_DAYS = 7;
  *   (buyer_interest_forecast), custom_branded_apk, dedicated_db_sla, Unlimited everything.
  */
 export const TAB_REQUIRED_FEATURE: Partial<Record<WorkspaceTabId, EditionFeatureKey>> = {
+  operations_vertical: "industry_adaptation_pro",
   qr_scanner: "qr_camera_fifo_scanner",
   erp: "erp_warehouse",
   accounting: "double_entry_accounting",
@@ -130,6 +131,9 @@ export interface EditionMatrixCapabilities {
   enterpriseMarketingStrategy: boolean;
   customBrandedApk: boolean;
   dedicatedDbSla: boolean;
+  industryAdaptationPro: boolean;
+  industryAdaptationEnterprise: boolean;
+  industryAdaptationSovereignFull: boolean;
   allowedAiAgents: AiAgentKey[];
   limits: {
     maxAgents: number;
@@ -177,6 +181,9 @@ export function getEditionMatrixCapabilities(
     enterpriseMarketingStrategy: editionHasFeature(editionId, "enterprise_marketing_strategy"),
     customBrandedApk: editionHasFeature(editionId, "custom_branded_apk"),
     dedicatedDbSla: editionHasFeature(editionId, "dedicated_db_sla"),
+    industryAdaptationPro: editionHasFeature(editionId, "industry_adaptation_pro"),
+    industryAdaptationEnterprise: editionHasFeature(editionId, "industry_adaptation_enterprise"),
+    industryAdaptationSovereignFull: editionHasFeature(editionId, "industry_adaptation_sovereign_full"),
     allowedAiAgents: EDITION_ALLOWED_AI_AGENT_KEYS[editionId],
     limits: {
       ...ed.limits,

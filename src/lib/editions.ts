@@ -22,7 +22,10 @@ export type EditionFeatureKey =
   | "sovereign_corporate_crm_pos_seo"
   | "enterprise_marketing_strategy"
   | "custom_branded_apk"
-  | "dedicated_db_sla";
+  | "dedicated_db_sla"
+  | "industry_adaptation_pro"
+  | "industry_adaptation_enterprise"
+  | "industry_adaptation_sovereign_full";
 
 export interface AppEditionDefinition {
   id: AppEditionId;
@@ -101,9 +104,11 @@ export const APP_EDITIONS: AppEditionDefinition[] = [
       "qr_camera_fifo_scanner",
       "seo_growth_ai",
       "white_label_store",
+      "industry_adaptation_pro",
     ],
     highlights: [
       "Trial Gratis 14 Hari Penuh (otomatis kembali ke Starter UMKM Gratis jika belum aktivasi License Key)",
+      "Penyesuaian Bidang Usaha (1 Sektor Aktif): Master Data, Menu Sidebar & Template Piranti dari Publisher HQ pasca-langganan",
       "Hingga 10 agen CS serentak (Desktop, Android & iOS) & 5 kanal omnichannel",
       "Scanner QR Kamera Belakang HP → Otomatis Barang Masuk, Gudang FIFO Anti-Basi, POS & Keuangan",
       "AI Auto-Reply 24/7 Tanpa Klik + COD Marketplace & Lacak Pengiriman + Notif AI Kurir",
@@ -142,9 +147,12 @@ export const APP_EDITIONS: AppEditionDefinition[] = [
       "ai_product_recommender",
       "white_label_store",
       "super_admin_analytics",
+      "industry_adaptation_pro",
+      "industry_adaptation_enterprise",
     ],
     highlights: [
       "Trial Gratis 7 Hari Penuh (otomatis kembali ke Starter UMKM Gratis setelah 7 hari tanpa key)",
+      "Penyesuaian Bidang Usaha Penuh 12 Sektor + Operasi Vertikal (Media/MOU, Custom GRC/RAB/SPK, Jasa/Rental) + Template Publisher HQ",
       "Otak AI Self-Learning Otonom: Saran Produk Spesifik Anti-Generik + Auto-Bundling 3-in-1 Persetujuan User",
       "Pembukuan & Akuntansi Operasional: Buku Kas, Jurnal Harian & Laba Rugi Ringkas (Suite PSAK/SPT Pajak di Sovereign)",
       "Seluruh 9 Multi-Agent AI Otonom + Pemandu Suara AI 24/7 Ramah & Hangat",
@@ -190,8 +198,12 @@ export const APP_EDITIONS: AppEditionDefinition[] = [
       "enterprise_marketing_strategy",
       "custom_branded_apk",
       "dedicated_db_sla",
+      "industry_adaptation_pro",
+      "industry_adaptation_enterprise",
+      "industry_adaptation_sovereign_full",
     ],
     highlights: [
+      "EKSKLUSIF FULL: Penyesuaian Bidang Usaha 12 Sektor Tanpa Batas (Multi-Divisi/Holding) + Custom Blueprint & Piranti Eksklusif Publisher HQ",
       "EKSKLUSIF: Strategi Marketing Enterprise (5 Multi-Agent AI: Data, SWOT/Persona, Forecaster ROAS 90h, Roadmap & Skrip)",
       "EKSKLUSIF: Akuntansi Korporat PSAK & SPT Pajak Lengkap (Neraca, COA 4-Digit, Arus Kas, PPN/PPh Badan/21/23/4(2), Rasio & Audit Ekspor)",
       "EKSKLUSIF: HRD & Payroll Korporat CRUD + Print (Karyawan, Absensi, Lembur PP 35/2021, Cuti, KPI, BPJS, PPh 21 TER & Slip Gaji)",
@@ -224,6 +236,9 @@ export const EDITION_FEATURE_LABELS: Record<EditionFeatureKey, string> = {
   enterprise_marketing_strategy: "Strategi Pemasaran Enterprise — 5 Multi-Agent AI (Data, SWOT/Persona, Budget & ROAS 90h, Blueprint & Eksekusi Kampanye) (Sovereign)",
   custom_branded_apk: "Custom Branded Android APK & Custom Domain",
   dedicated_db_sla: "Dedicated Neon Database & SLA Korporasi 99.95%",
+  industry_adaptation_pro: "Penyesuaian Bidang Usaha Adaptif Inti (1 Sektor Aktif: Master Data, Menu & Operasi Inti) pasca-langganan",
+  industry_adaptation_enterprise: "Penyesuaian Bidang Usaha Penuh 12 Sektor + Operasi Vertikal Lengkap (RAB/BOM/SPK/MOU) & AI Industri",
+  industry_adaptation_sovereign_full: "Penyesuaian Bidang Usaha Sovereign FULL: 12 Sektor Multi-Divisi + Custom Template & Piranti Eksklusif Publisher HQ",
 };
 
 export function getEditionById(id: AppEditionId): AppEditionDefinition {

@@ -28,6 +28,10 @@ import {
   type StoredClientLicense,
   type VerifiedLicensePayload,
 } from "@/lib/license-crypto";
+import {
+  saveProvisionedIndustryPack,
+  type ProvisionedIndustryPack,
+} from "@/lib/business-context-engine";
 import type {
   BillingCycle,
   CheckoutCreationResult,
@@ -49,7 +53,12 @@ interface EditionsViewProps {
   contactsCount?: number;
   productsCount: number;
   channelsCount: number;
-  onSelectEdition: (editionId: AppEditionId, verifiedLicenseKey?: string, maxSeats?: number) => void;
+  onSelectEdition: (
+    editionId: AppEditionId,
+    verifiedLicenseKey?: string,
+    maxSeats?: number,
+    provisionedPack?: ProvisionedIndustryPack | null,
+  ) => void;
   onStartTrial?: (editionId: "pro" | "enterprise") => void;
   onClearLicense?: () => void;
   onToast?: (msg: string, tone?: "success" | "error") => void;
@@ -157,10 +166,13 @@ export function EditionsView({
         body: JSON.stringify({
           licenseKey: licenseInput.trim(),
           tenantId,
+          email: accountEmail ?? undefined,
           domain: typeof window !== "undefined" ? window.location.host : "localhost",
         }),
       });
-      const data = (await res.json()) as VerifiedLicensePayload;
+      const data = (await res.json()) as VerifiedLicensePayload & {
+        provisionedPack?: ProvisionedIndustryPack | null;
+      };
 
       if (!data.valid || !data.editionId || !data.expiresAt || !data.maxSeats) {
         const msg = data.error || "License Key tidak valid atau sudah kedaluwarsa.";
@@ -182,10 +194,16 @@ export function EditionsView({
       };
 
       saveStoredClientLicense(tenantId, nextLicense, accountEmail);
+      if (data.provisionedPack) {
+        saveProvisionedIndustryPack(tenantId, data.provisionedPack);
+      }
       setStoredLicense(nextLicense);
-      onSelectEdition(data.editionId, data.normalizedKey, data.maxSeats);
+      onSelectEdition(data.editionId, data.normalizedKey, data.maxSeats, data.provisionedPack ?? null);
       setLicenseInput("");
-      const okMsg = `Lisensi resmi ${data.editionName} aktif (${data.isUnlimitedSeats ? "Unlimited" : data.maxSeats} kursi, berlaku hingga ${data.expiresAt}). Seluruh menu & kuota langsung disesuaikan dengan Matriks Fitur!`;
+      const packNotice = data.provisionedPack
+        ? ` Template bidang usaha "${data.provisionedPack.templateName}" dari Publisher HQ juga langsung aktif otomatis!`
+        : " Penyesuaian bidang usaha & piranti sesuai paket Anda langsung aktif!";
+      const okMsg = `Lisensi resmi ${data.editionName} aktif (${data.isUnlimitedSeats ? "Unlimited" : data.maxSeats} kursi, berlaku hingga ${data.expiresAt}).${packNotice}`;
       setVerifyFeedback({ ok: true, message: okMsg });
       onToast?.(okMsg, "success");
     } catch (err) {

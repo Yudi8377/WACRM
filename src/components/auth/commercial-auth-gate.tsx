@@ -1043,7 +1043,7 @@ export function CommercialAuthGate({
                     </label>
 
                     <label className="block text-xs font-semibold text-[#333333]">
-                      Model Bisnis (Menyesuaikan Menu &amp; Master Data Otomatis) *
+                      Model Bisnis (Aktif Otomatis pada Paket Berlangganan Pro / Enterprise / Sovereign FULL) *
                       <select
                         value={regBusinessModel}
                         onChange={(e) => {
@@ -1058,13 +1058,11 @@ export function CommercialAuthGate({
                           </option>
                         ))}
                       </select>
-                      {!regModelManuallyPicked &&
-                        regBusiness.trim().length > 2 &&
-                        inferBusinessModelFromText({ businessName: regBusiness }).modelId !== "retail_trade" && (
-                        <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
-                          {inferBusinessModelFromText({ businessName: regBusiness }).reason} (bisa diubah kapan saja di Pengaturan).
-                        </span>
-                      )}
+                      <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
+                        {regEdition === "starter"
+                          ? "Starter UMKM menggunakan mode standar UMKM. Penyesuaian bidang usaha & piranti otomatis aktif begitu Anda berlangganan."
+                          : "Menu, kategori & piranti bidang usaha Anda langsung disesuaikan otomatis."}
+                      </span>
                     </label>
                   </div>
 

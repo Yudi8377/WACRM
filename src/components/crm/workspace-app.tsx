@@ -63,7 +63,12 @@ import {
 } from "@/lib/usage-telemetry";
 import { playWarmActivationChime, primeMobileSpeechEngine } from "@/lib/warm-voice";
 import { loadStoreProfile, saveStoreProfile } from "@/lib/store-profile";
-import { resolveBusinessContext } from "@/lib/business-context-engine";
+import {
+  loadProvisionedIndustryPack,
+  resolveBusinessContext,
+  saveProvisionedIndustryPack,
+  type ProvisionedIndustryPack,
+} from "@/lib/business-context-engine";
 import type { WorkspaceAdapter, WorkspaceSnapshot } from "@/lib/workspace-adapter";
 import { notifyAndroid } from "@/components/pwa-register";
 import { AiAgentsView } from "@/components/ai-agents-view";
@@ -147,52 +152,10 @@ export function WorkspaceApp({
   const [companionOpenSignal, setCompanionOpenSignal] = useState(0);
   const [compactMode, setCompactMode] = useState(false);
   const [showAllModules, setShowAllModules] = useState(false);
-
-  const businessContext = useMemo(
-    () =>
-      resolveBusinessContext({
-        ...storeProfile,
-        businessName: storeProfile.businessName || snapshot?.workspaceName || "",
-      }),
-    [storeProfile, snapshot?.workspaceName],
+  const [provisionedPack, setProvisionedPack] = useState<ProvisionedIndustryPack | null>(() =>
+    loadProvisionedIndustryPack(adapter.tenantId),
   );
 
-  const adaptedNavItems = useMemo(() => {
-    const navCfg = businessContext.nav;
-    const hiddenSet = new Set(showAllModules ? [] : navCfg.hiddenTabs);
-    const rankMap = new Map<TabId, number>();
-    navCfg.priorityCoreOrder.forEach((id, idx) => rankMap.set(id, idx));
-
-    const mapped = NAV_ITEMS.filter((item) => !hiddenSet.has(item.id)).map((item) => {
-      const override = navCfg.labelOverrides[item.id];
-      return {
-        ...item,
-        label: override?.label ?? item.label,
-        shortLabel: override?.shortLabel ?? item.shortLabel,
-      };
-    });
-
-    const core = mapped
-      .filter((item) => item.group === "core")
-      .sort((a, b) => (rankMap.get(a.id) ?? 99) - (rankMap.get(b.id) ?? 99));
-    const crm = mapped.filter((item) => item.group === "crm");
-    const platform = mapped.filter((item) => item.group === "platform");
-    return {
-      core,
-      crm,
-      platform,
-      all: [...core, ...crm, ...platform],
-      hiddenCount: navCfg.hiddenTabs.length,
-    };
-  }, [businessContext, showAllModules]);
-
-  // If business context hides the currently selected tab while in Focus Mode, navigate safely
-  useEffect(() => {
-    if (showAllModules) return;
-    if (businessContext.nav.hiddenTabs.includes(tab)) {
-      setTab(adaptedNavItems.core[0]?.id ?? "inbox");
-    }
-  }, [businessContext.nav.hiddenTabs, showAllModules, tab, adaptedNavItems.core]);
   const resolvedEntitlement = useMemo(() => {
     void licenseRevision;
     return resolveStrictSessionEntitlement({
@@ -214,6 +177,90 @@ export function WorkspaceApp({
   ]);
   const editionId: AppEditionId = resolvedEntitlement.editionId;
   const licenseMaxSeats: number | null = resolvedEntitlement.licenseMaxSeats;
+
+  // Auto-pull Publisher HQ post-payment provisioned industry template for subscribed tenants
+  useEffect(() => {
+    if (editionId === "starter") return;
+    let cancelled = false;
+    const params = new URLSearchParams();
+    params.set("tenantId", adapter.tenantId);
+    if (activeAccountEmail) params.set("email", activeAccountEmail);
+    if (resolvedEntitlement.activeLicense?.licenseKey) {
+      params.set("licenseKey", resolvedEntitlement.activeLicense.licenseKey);
+    }
+    fetch(`/api/publisher/industry-provisioning?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; provisionedPack?: ProvisionedIndustryPack | null } | null) => {
+        if (cancelled || !data?.provisionedPack) return;
+        saveProvisionedIndustryPack(adapter.tenantId, data.provisionedPack);
+        setProvisionedPack(data.provisionedPack);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter.tenantId, activeAccountEmail, editionId, resolvedEntitlement.activeLicense?.licenseKey]);
+
+  const businessContext = useMemo(
+    () =>
+      resolveBusinessContext(
+        {
+          ...storeProfile,
+          businessName: storeProfile.businessName || snapshot?.workspaceName || "",
+        },
+        snapshot?.workspaceName,
+        {
+          editionId,
+          provisionedPack: editionId === "starter" ? null : provisionedPack,
+        },
+      ),
+    [storeProfile, snapshot?.workspaceName, editionId, provisionedPack],
+  );
+
+  const adaptedNavItems = useMemo(() => {
+    const navCfg = businessContext.nav;
+    const hiddenSet = new Set(
+      showAllModules || businessContext.adaptationLocked ? [] : navCfg.hiddenTabs,
+    );
+    const rankMap = new Map<TabId, number>();
+    navCfg.priorityCoreOrder.forEach((id, idx) => rankMap.set(id, idx));
+
+    const mapped = NAV_ITEMS.filter((item) => !hiddenSet.has(item.id)).map((item) => {
+      const override = businessContext.adaptationLocked ? undefined : navCfg.labelOverrides[item.id];
+      return {
+        ...item,
+        label: override?.label ?? item.label,
+        shortLabel: override?.shortLabel ?? item.shortLabel,
+      };
+    });
+
+    const core = mapped
+      .filter((item) => item.group === "core")
+      .sort((a, b) => (rankMap.get(a.id) ?? 99) - (rankMap.get(b.id) ?? 99));
+    const crm = mapped.filter((item) => item.group === "crm");
+    const platform = mapped.filter((item) => item.group === "platform");
+    return {
+      core,
+      crm,
+      platform,
+      all: [...core, ...crm, ...platform],
+      hiddenCount: businessContext.adaptationLocked ? 0 : navCfg.hiddenTabs.length,
+    };
+  }, [businessContext, showAllModules]);
+
+  // If business context hides the currently selected tab while in Focus Mode, navigate safely
+  useEffect(() => {
+    if (showAllModules || businessContext.adaptationLocked) return;
+    if (businessContext.nav.hiddenTabs.includes(tab)) {
+      setTab(adaptedNavItems.core[0]?.id ?? "inbox");
+    }
+  }, [
+    businessContext.adaptationLocked,
+    businessContext.nav.hiddenTabs,
+    showAllModules,
+    tab,
+    adaptedNavItems.core,
+  ]);
 
   useEffect(() => {
     // Scrub legacy unscoped v4 license/edition keys so old Sovereign/Enterprise keys
@@ -417,9 +464,22 @@ export function WorkspaceApp({
     nextEdition: AppEditionId,
     verifiedLicenseKey?: string,
     maxSeats?: number,
+    nextProvisionedPack?: ProvisionedIndustryPack | null,
   ) {
     void maxSeats;
     saveTenantEdition(adapter.tenantId, nextEdition);
+    if (nextProvisionedPack && nextEdition !== "starter") {
+      saveProvisionedIndustryPack(adapter.tenantId, nextProvisionedPack);
+      setProvisionedPack(nextProvisionedPack);
+      const updatedStore: StoreBusinessProfile = {
+        ...storeProfile,
+        businessModel: nextProvisionedPack.modelId,
+      };
+      saveStoreProfile(adapter.tenantId, updatedStore);
+      setStoreProfile(updatedStore);
+    } else if (nextEdition === "starter") {
+      setProvisionedPack(null);
+    }
     if (verifiedLicenseKey) {
       if (commercialUser) {
         const upgraded = upgradeCommercialSessionWithLicense(
@@ -437,7 +497,7 @@ export function WorkspaceApp({
     const ed = getEditionById(nextEdition);
     showToast(
       verifiedLicenseKey
-        ? `Lisensi resmi ${ed.name} berhasil diaktifkan! Seluruh menu, kuota & fitur otomatis disesuaikan dengan Matriks Edisi.`
+        ? `Lisensi resmi ${ed.name} berhasil diaktifkan! Seluruh menu, template bidang usaha & fitur otomatis disesuaikan.`
         : `Edisi workspace aktif diubah ke ${ed.name} (${ed.badge}).`,
     );
   }
@@ -622,12 +682,32 @@ export function WorkspaceApp({
           </button>
           <button
             type="button"
-            onClick={() => setTab("settings")}
-            className="hidden items-center gap-1 rounded-xl border border-[#00A885]/35 bg-[#E6F7F3] px-2.5 py-1.5 text-[11px] font-bold text-[#008C6F] transition hover:bg-[#d5f2eb] lg:inline-flex"
-            title={`Konteks bisnis aktif: ${businessContext.fullLabel} (${businessContext.detectionReason}). Klik untuk ubah.`}
+            onClick={() => setTab(businessContext.adaptationLocked ? "editions" : "settings")}
+            className={`hidden items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition lg:inline-flex ${
+              businessContext.adaptationLocked
+                ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : editionId === "sovereign"
+                  ? "border-violet-400 bg-violet-50 text-violet-800 hover:bg-violet-100"
+                  : "border-[#00A885]/35 bg-[#E6F7F3] text-[#008C6F] hover:bg-[#d5f2eb]"
+            }`}
+            title={
+              businessContext.adaptationLocked
+                ? "Mode Standar UMKM — Berlangganan Growth Pro / Enterprise / Sovereign FULL untuk membuka penyesuaian bidang usaha 12 sektor."
+                : `Konteks bisnis aktif: ${businessContext.fullLabel} (${businessContext.tierMeta?.badgeLabel ?? ""}). Klik untuk ubah.`
+            }
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#00A885]" />
-            <span>{businessContext.shortLabel}</span>
+            {businessContext.adaptationLocked ? (
+              <Lock className="h-3 w-3 text-amber-600" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 text-[#00A885]" />
+            )}
+            <span>
+              {businessContext.adaptationLocked
+                ? "Standar UMKM · Upgrade"
+                : editionId === "sovereign"
+                  ? `${businessContext.shortLabel} · FULL`
+                  : businessContext.shortLabel}
+            </span>
           </button>
           <button
             type="button"
@@ -1068,11 +1148,14 @@ export function WorkspaceApp({
                 <div className="flex-1 overflow-y-auto bg-slate-950 text-slate-100">
                   <MasterDataView
                     adapter={adapter}
+                    editionId={editionId}
+                    provisionedPack={editionId === "starter" ? null : provisionedPack}
                     storeProfile={storeProfile}
                     products={snapshot.products}
                     suppliers={snapshot.suppliers}
                     contacts={snapshot.contacts}
                     onRefresh={refresh}
+                    onUpgradeRequest={() => setTab("editions")}
                     onToast={(msg, tone) => showToast(msg, tone === "error" ? "error" : "success")}
                     onOpenQrGenerator={(sku) => {
                       if (editionHasFeature(editionId, "qr_camera_fifo_scanner")) {
@@ -1158,8 +1241,11 @@ export function WorkspaceApp({
                 <div className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6">
                   <VerticalOperationsView
                     tenantId={adapter.tenantId}
+                    editionId={editionId}
+                    provisionedPack={editionId === "starter" ? null : provisionedPack}
                     storeProfile={storeProfile}
                     contacts={snapshot.contacts}
+                    onUpgradeRequest={() => setTab("editions")}
                     onSaveBusinessModel={(modelId) => {
                       const nextProfile: StoreBusinessProfile = {
                         ...storeProfile,

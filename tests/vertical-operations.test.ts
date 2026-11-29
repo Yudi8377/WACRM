@@ -32,8 +32,11 @@ describe("WACRM Multi-Industry Operations OS (Media/Cybermedia, Custom GRC/SPK, 
     expect(ids).toContain("b2b_distributor");
     expect(ids).toContain("retail_trade");
 
-    // Unlocked for ALL editions including Starter UMKM
-    expect(evaluateTabAccess("starter", "owner", "operations_vertical").allowed).toBe(true);
+    // Subscription-tiered policy: Locked on Free Starter UMKM, unlocked for Paid Pro / Enterprise / Sovereign FULL
+    expect(evaluateTabAccess("starter", "owner", "operations_vertical").allowed).toBe(false);
+    expect(evaluateTabAccess("pro", "owner", "operations_vertical").allowed).toBe(true);
+    expect(evaluateTabAccess("enterprise", "owner", "operations_vertical").allowed).toBe(true);
+    expect(evaluateTabAccess("sovereign", "owner", "operations_vertical").allowed).toBe(true);
 
     // Zero demo data on fresh install
     const empty = getEmptyVerticalOperationsState();

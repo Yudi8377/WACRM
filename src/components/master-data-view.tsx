@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutGrid,
   List,
+  Lock,
   Mail,
   MapPin,
   Phone,
@@ -36,6 +37,7 @@ import {
   formatIdr,
   LIFECYCLE_LABELS,
   PAYMENT_METHOD_LABELS,
+  type AppEditionId,
   type ContactRecord,
   type CourierServiceTier,
   type ErpProductRecord,
@@ -64,17 +66,24 @@ import {
   saveLocalMasterData,
   type LocalMasterDataState,
 } from "@/lib/store-profile";
-import { resolveBusinessContext } from "@/lib/business-context-engine";
+import {
+  BUSINESS_CONTEXT_PROFILES,
+  resolveBusinessContext,
+  type ProvisionedIndustryPack,
+} from "@/lib/business-context-engine";
 import { generateNextGroupSku } from "@/lib/fifo-inventory";
 import type { WorkspaceAdapter } from "@/lib/workspace-adapter";
 
 interface MasterDataViewProps {
   adapter: WorkspaceAdapter;
+  editionId?: AppEditionId;
+  provisionedPack?: ProvisionedIndustryPack | null;
   storeProfile?: StoreBusinessProfile;
   products: ErpProductRecord[];
   suppliers: ErpSupplierRecord[];
   contacts: ContactRecord[];
   onRefresh: () => Promise<void>;
+  onUpgradeRequest?: () => void;
   onToast: (message: string, tone?: "success" | "error") => void;
   onOpenQrGenerator?: (sku?: string) => void;
 }
@@ -132,18 +141,25 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
 
 export function MasterDataView({
   adapter,
+  editionId = "starter",
+  provisionedPack = null,
   storeProfile,
   products,
   suppliers,
   contacts,
   onRefresh,
+  onUpgradeRequest,
   onToast,
   onOpenQrGenerator,
 }: MasterDataViewProps) {
   const effectiveStore = storeProfile ?? getDefaultStoreProfile();
   const businessContext = useMemo(
-    () => resolveBusinessContext(effectiveStore),
-    [effectiveStore],
+    () =>
+      resolveBusinessContext(effectiveStore, undefined, {
+        editionId,
+        provisionedPack,
+      }),
+    [effectiveStore, editionId, provisionedPack],
   );
   const md = businessContext.masterData;
   const [subTab, setSubTab] = useState<MasterSubTab>("products");
@@ -158,11 +174,26 @@ export function MasterDataView({
     loadLocalMasterData(adapter.tenantId, businessContext.modelId),
   );
 
-  // Re-adapt Master Data whenever tenant or resolved business model changes
+  // Re-adapt Master Data whenever tenant, edition, or resolved business model changes
   useEffect(() => {
-    setLocalMaster(loadLocalMasterData(adapter.tenantId, businessContext.modelId));
+    const loaded = loadLocalMasterData(adapter.tenantId, businessContext.modelId);
+    // If Publisher HQ pushed custom categories/units for this subscribed tenant, merge safely
+    if (
+      !businessContext.adaptationLocked &&
+      provisionedPack?.customCategories?.length &&
+      loaded.categories.every((c) => !c.id.startsWith("custom-"))
+    ) {
+      const merged: LocalMasterDataState = {
+        ...loaded,
+        categories: provisionedPack.customCategories,
+        units: provisionedPack.customUnits?.length ? provisionedPack.customUnits : loaded.units,
+      };
+      setLocalMaster(merged);
+    } else {
+      setLocalMaster(loaded);
+    }
     setProductGroupFilter("all");
-  }, [adapter.tenantId, businessContext.modelId]);
+  }, [adapter.tenantId, businessContext.modelId, businessContext.adaptationLocked, provisionedPack]);
 
   const showCouriersTab = md.showCouriersTab || localMaster.couriers.length > 0;
 
@@ -804,26 +835,50 @@ export function MasterDataView({
             <h2 className="text-xl font-bold text-white">{md.heading}</h2>
             <span
               title={businessContext.detectionReason}
-              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-300"
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${
+                businessContext.adaptationLocked
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                  : editionId === "sovereign"
+                    ? "border-violet-400/50 bg-violet-500/20 text-violet-200"
+                    : "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+              }`}
             >
-              <Sparkles className="h-3 w-3" />
-              Konteks: {businessContext.shortLabel}
-              {businessContext.autoDetected ? " (Auto)" : ""}
+              {businessContext.adaptationLocked ? (
+                <Lock className="h-3 w-3" />
+              ) : (
+                <Sparkles className="h-3 w-3" />
+              )}
+              {businessContext.adaptationLocked
+                ? "Standar UMKM"
+                : `${businessContext.shortLabel} · ${businessContext.tierMeta?.badgeLabel ?? ""}`}
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">{md.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSyncSectorPreset}
-            title="Sinkronkan ulang kategori & satuan bawaan sesuai konteks bidang usaha aktif"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Preset {businessContext.shortLabel}
-          </button>
+          {!businessContext.adaptationLocked ? (
+            <button
+              type="button"
+              onClick={handleSyncSectorPreset}
+              title="Sinkronkan ulang kategori & satuan bawaan sesuai konteks bidang usaha aktif"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Preset {businessContext.shortLabel}
+            </button>
+          ) : (
+            onUpgradeRequest && (
+              <button
+                type="button"
+                onClick={onUpgradeRequest}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Aktifkan Penyesuaian 12 Bidang Usaha
+              </button>
+            )
+          )}
 
           <button
             type="button"
@@ -882,6 +937,47 @@ export function MasterDataView({
           )}
         </div>
       </div>
+
+      {/* Subscription Banner for Starter UMKM — Multi-Industry Adaptation unlocks upon paid subscription */}
+      {businessContext.adaptationLocked && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-amber-950/50 via-slate-900 to-indigo-950/50 px-4 py-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <div>
+              <div className="font-bold text-amber-200">
+                Mode Standar UMKM Aktif — Penyesuaian Bidang Usaha Tersedia untuk Pelanggan Berlangganan
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-300">
+                {businessContext.detectedRecommendedModelId &&
+                businessContext.detectedRecommendedModelId !== "retail_trade" ? (
+                  <>
+                    Usaha Anda terdeteksi cocok dengan template{" "}
+                    <strong className="text-emerald-300">
+                      {BUSINESS_CONTEXT_PROFILES[businessContext.detectedRecommendedModelId].fullLabel}
+                    </strong>
+                    . Setelah berlangganan &amp; verifikasi pembayaran (Growth Pro, Enterprise AI, atau{" "}
+                    <strong>Sovereign Corporate FULL</strong>), Publisher HQ langsung mengaktifkan template kategori, satuan, menu &amp; piranti usaha Anda otomatis.
+                  </>
+                ) : (
+                  <>
+                    Penyesuaian kategori, satuan, menu &amp; piranti untuk 12 sektor usaha (Media/Cybermedia, Produksi Custom/GRC, Klinik, Rental, Jasa, dll.) aktif otomatis setelah berlangganan Growth Pro, Enterprise AI, atau{" "}
+                    <strong>Sovereign Corporate FULL</strong>.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          {onUpgradeRequest && (
+            <button
+              type="button"
+              onClick={onUpgradeRequest}
+              className="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-amber-300"
+            >
+              Berlangganan &amp; Buka Fitur
+            </button>
+          )}
+        </div>
+      )}
 
       {/* STUDIO CETAK & EKSPOR MASTER DATA (Daftar Barang, Supplier, Pelanggan, Kategori, Kurir, Rekening) */}
       {showPrintStudio && (

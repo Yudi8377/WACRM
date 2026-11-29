@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getPublisherProvisionCache } from "@/app/api/industry-provisioning/route";
 import { verifySignedLicenseKey } from "@/lib/license-engine";
 
 const VerifySchema = z.object({
   licenseKey: z.string().min(10).max(80),
   tenantId: z.string().max(120).optional(),
+  email: z.string().email().optional(),
   domain: z.string().max(200).optional(),
 });
 
@@ -32,9 +34,23 @@ export async function POST(request: Request) {
   }
 
   const result = verifySignedLicenseKey(parsed.data.licenseKey);
+  const cache = Array.from(getPublisherProvisionCache().values()).sort((a, b) =>
+    b.provisionedAt.localeCompare(a.provisionedAt),
+  );
+  const cleanEmail = parsed.data.email?.trim().toLowerCase();
+  const provisionedPack = result.valid
+    ? (cache.find(
+        (p) =>
+          (parsed.data.licenseKey && p.licenseKey === parsed.data.licenseKey.trim()) ||
+          (cleanEmail && p.tenantEmail.toLowerCase() === cleanEmail) ||
+          (parsed.data.tenantId && p.tenantId === parsed.data.tenantId.trim()),
+      ) ?? null)
+    : null;
+
   return NextResponse.json(
     {
       ...result,
+      provisionedPack,
       publisher: "PT WACRM Digital Nusantara",
       verifiedAt: new Date().toISOString(),
     },

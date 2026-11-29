@@ -15,6 +15,7 @@ import {
   ExternalLink,
   KeyRound,
   Landmark,
+  Layers,
   LayoutDashboard,
   LineChart,
   Lock,
@@ -65,6 +66,13 @@ import { UsageVocView } from "./usage-voc-view";
 import { EconomicRadarView } from "./economic-radar-view";
 import { ForecastingView } from "./forecasting-view";
 import { LicenseManagerView } from "./license-manager-view";
+import { IndustryTemplatesView } from "./industry-templates-view";
+import {
+  buildProvisionRecordForTenant,
+  loadPublisherProvisions,
+  savePublisherProvisions,
+  suggestIndustryTemplateForTenant,
+} from "@/lib/industry-templates";
 import { MasterDataView } from "./master-data-view";
 import { PublisherCrmView } from "./publisher-crm-view";
 import { PublisherErpView } from "./publisher-erp-view";
@@ -91,6 +99,7 @@ type PublisherTabId =
   | "ai_hub"
   | "master"
   | "licenses"
+  | "industry_templates"
   | "crm"
   | "erp"
   | "accounting"
@@ -158,6 +167,14 @@ const EMS_MODULES: EmsNavModule[] = [
     shortLabel: "Lisensi",
     icon: KeyRound,
     subModules: [{ id: "registry", label: "Terbit, Audit & Matriks v5.3" }],
+  },
+  {
+    id: "industry_templates",
+    code: "M04B",
+    label: "Template Bidang Usaha & Piranti",
+    shortLabel: "Template Usaha",
+    icon: Layers,
+    subModules: [{ id: "provisioning", label: "Katalog 12 Sektor & Provisioning" }],
   },
   {
     id: "crm",
@@ -980,11 +997,40 @@ export function PublisherEmsApp() {
         return res.state;
       });
       if (issuedLic) {
-        showToast(
-          `License Key resmi diterbitkan: ${issuedLic.licenseKey} (berlaku s/d ${issuedLic.expiresAt})`,
-        );
         const targetTenant = state.tenants.find((t) => t.id === input.tenantId);
         pushLicenseChangeToRemote(targetTenant, issuedLic);
+
+        // Auto-provision matching Industry Template & Piranti for paid subscriptions (never for Starter UMKM)
+        if (targetTenant && input.editionId !== "starter") {
+          const suggestedTpl = suggestIndustryTemplateForTenant(
+            targetTenant.companyName,
+            targetTenant.industry,
+          );
+          const built = buildProvisionRecordForTenant({
+            tenant: targetTenant,
+            template: suggestedTpl,
+            editionId: input.editionId,
+            paymentRef: `LIC-${issuedLic.licenseKey.slice(-8)}`,
+            licenseKey: issuedLic.licenseKey,
+            provisionedBy: state.profile.companyName || "Publisher HQ",
+          });
+          if (built.ok) {
+            const existing = loadPublisherProvisions();
+            savePublisherProvisions([built.record, ...existing]);
+            void fetch("/api/industry-provisioning", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(built.record),
+            }).catch(() => undefined);
+          }
+          showToast(
+            `License Key ${issuedLic.licenseKey} diterbitkan & template bidang usaha "${suggestedTpl.shortLabel}" (${input.editionId.toUpperCase()}) otomatis dikirim ke WACRM!`,
+          );
+        } else {
+          showToast(
+            `License Key resmi diterbitkan: ${issuedLic.licenseKey} (berlaku s/d ${issuedLic.expiresAt})`,
+          );
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Gagal menerbitkan lisensi.", "error");
@@ -1414,6 +1460,15 @@ export function PublisherEmsApp() {
                   onToast={showToast}
                 />
               </>
+            )}
+
+            {tab === "industry_templates" && (
+              <IndustryTemplatesView
+                tenants={state.tenants}
+                licenses={state.licenses}
+                actorName={state.profile.companyName || "Publisher HQ"}
+                onToast={showToast}
+              />
             )}
 
             {tab === "crm" && (

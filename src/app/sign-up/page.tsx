@@ -290,7 +290,7 @@ export default function SignUpPage() {
               </label>
 
               <label className="block text-xs font-semibold text-[#333333]">
-                Model Bisnis (Menyesuaikan Menu &amp; Master Data Otomatis) *
+                Model Bisnis (Untuk Aktivasi Template &amp; Piranti Pasca-Langganan) *
                 <select
                   value={businessModel}
                   onChange={(e) => {
@@ -305,13 +305,9 @@ export default function SignUpPage() {
                     </option>
                   ))}
                 </select>
-                {!modelManuallyPicked &&
-                  businessName.trim().length > 2 &&
-                  inferBusinessModelFromText({ businessName }).modelId !== "retail_trade" && (
-                  <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
-                    {inferBusinessModelFromText({ businessName }).reason} (bisa diubah kapan saja di Pengaturan).
-                  </span>
-                )}
+                <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
+                  Versi Starter UMKM menggunakan mode standar UMKM. Template &amp; piranti bidang usaha aktif otomatis setelah berlangganan Growth Pro, Enterprise AI, atau Sovereign Corporate (FULL).
+                </span>
               </label>
 
               <label className="block text-xs font-semibold text-[#333333]">

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { findIndustryProvisionForTenant } from "@/lib/industry-provisioning-store";
 import { verifySignedLicenseKey } from "@/lib/license-crypto";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 
 const VerifySchema = z.object({
   licenseKey: z.string().min(10).max(80),
   tenantId: z.string().min(1).max(120).optional(),
+  email: z.string().email().optional(),
   domain: z.string().max(200).optional(),
 });
 
@@ -54,8 +56,18 @@ export async function POST(request: Request) {
 
         if (res.ok) {
           const remote = (await res.json()) as Record<string, unknown>;
+          const provisionedPack =
+            remote.valid === true
+              ? ((remote.provisionedPack as unknown) ??
+                  (await findIndustryProvisionForTenant({
+                    licenseKey: parsed.data.licenseKey,
+                    tenantId: parsed.data.tenantId,
+                    email: parsed.data.email,
+                  })))
+              : null;
           return NextResponse.json({
             ...remote,
+            provisionedPack,
             verificationMode: "publisher_live",
           });
         }
@@ -65,7 +77,17 @@ export async function POST(request: Request) {
     }
 
     const verified = verifySignedLicenseKey(parsed.data.licenseKey);
-    return NextResponse.json(verified, { status: verified.valid ? 200 : 422 });
+    const provisionedPack = verified.valid
+      ? await findIndustryProvisionForTenant({
+          licenseKey: parsed.data.licenseKey,
+          tenantId: parsed.data.tenantId,
+          email: parsed.data.email,
+        })
+      : null;
+    return NextResponse.json(
+      { ...verified, provisionedPack },
+      { status: verified.valid ? 200 : 422 },
+    );
   } catch (err) {
     return NextResponse.json(
       {

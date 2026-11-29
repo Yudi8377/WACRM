@@ -21,11 +21,16 @@ import {
 } from "lucide-react";
 import {
   formatIdr,
+  type AppEditionId,
   type BusinessModelId,
   type ContactRecord,
   type StoreBusinessProfile,
 } from "@/lib/crm-types";
-import { resolveBusinessContext } from "@/lib/business-context-engine";
+import {
+  getEditionIndustryAdaptationMeta,
+  resolveBusinessContext,
+  type ProvisionedIndustryPack,
+} from "@/lib/business-context-engine";
 import {
   buildDefaultMilestones,
   BUSINESS_VERTICAL_BLUEPRINTS,
@@ -79,15 +84,21 @@ function toWaHref(phone: string, text: string): string {
 
 export function VerticalOperationsView({
   tenantId,
+  editionId = "pro",
+  provisionedPack = null,
   storeProfile,
   contacts,
+  onUpgradeRequest,
   onSaveBusinessModel,
   onCreateAccountingEntry,
   onNotify,
 }: {
   tenantId: string;
+  editionId?: AppEditionId;
+  provisionedPack?: ProvisionedIndustryPack | null;
   storeProfile: StoreBusinessProfile;
   contacts: ContactRecord[];
+  onUpgradeRequest?: () => void;
   onSaveBusinessModel: (modelId: BusinessModelId) => void;
   onCreateAccountingEntry: (input: {
     entryDate?: string;
@@ -98,9 +109,10 @@ export function VerticalOperationsView({
   }) => Promise<void>;
   onNotify?: (msg: string) => void;
 }) {
+  const tierMeta = useMemo(() => getEditionIndustryAdaptationMeta(editionId), [editionId]);
   const resolvedContext = useMemo(
-    () => resolveBusinessContext(storeProfile),
-    [storeProfile],
+    () => resolveBusinessContext(storeProfile, undefined, { editionId, provisionedPack }),
+    [storeProfile, editionId, provisionedPack],
   );
   const activeBlueprint = useMemo(
     () => getVerticalBlueprint(resolvedContext.modelId),
@@ -488,6 +500,50 @@ export function VerticalOperationsView({
               Ubah / Lihat 12 Sektor →
             </button>
           </div>
+        </div>
+
+        {/* TIER ENTITLEMENT & PUBLISHER HQ PROVISIONED TOOLS RIBBON */}
+        <div
+          className={`mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            editionId === "sovereign"
+              ? "border-violet-400/50 bg-violet-500/20 text-violet-100"
+              : editionId === "enterprise"
+                ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
+                : "border-amber-400/40 bg-amber-500/15 text-amber-100"
+          }`}
+        >
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 font-extrabold">
+              <span>{tierMeta.badgeLabel}</span>
+              {provisionedPack && (
+                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold">
+                  Template Publisher HQ: {provisionedPack.templateName} ({provisionedPack.templateCode})
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] opacity-90">{tierMeta.summary}</p>
+            {provisionedPack && provisionedPack.includedTools.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1 pt-0.5">
+                {provisionedPack.includedTools.slice(0, 6).map((tool) => (
+                  <span
+                    key={tool}
+                    className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold"
+                  >
+                    ✓ {tool}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {editionId !== "sovereign" && onUpgradeRequest && (
+            <button
+              type="button"
+              onClick={onUpgradeRequest}
+              className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[11px] font-extrabold text-slate-950 transition hover:bg-amber-200"
+            >
+              Upgrade ke Sovereign FULL
+            </button>
+          )}
         </div>
 
         {/* KPI STRIP */}

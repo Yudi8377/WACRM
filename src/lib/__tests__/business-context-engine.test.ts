@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BUSINESS_CONTEXT_PROFILES,
   BUSINESS_MODEL_OPTIONS,
+  getEditionIndustryAdaptationMeta,
   inferBusinessModelFromText,
   isUntouchedLegacyRetailCategories,
   isUntouchedLegacyRetailCouriers,
   isUntouchedLegacyRetailUnits,
   resolveBusinessContext,
+  type ProvisionedIndustryPack,
 } from "@/lib/business-context-engine";
+import { editionHasFeature } from "@/lib/editions";
+import { evaluateTabAccess } from "@/lib/access-control";
 import type { BusinessModelId } from "@/lib/crm-types";
 import {
   applyBusinessModelPresetToMasterData,
@@ -213,5 +217,94 @@ describe("Adaptive Business Context Engine (12 Sectors)", () => {
     );
     expect(synced.categories.map((c) => c.groupCode)).toEqual(["KRW", "LSP", "KBH", "BHN", "PSG"]);
     expect(synced.paymentAccounts).toHaveLength(preserved.paymentAccounts.length);
+  });
+
+  it("enforces subscription-tiered business adaptation: locked on Starter UMKM, scaled on Pro/Enterprise, FULL on Sovereign", () => {
+    // 1. Starter UMKM (Gratis): ALWAYS locked to standard UMKM retail_trade
+    const starterMeta = getEditionIndustryAdaptationMeta("starter");
+    expect(starterMeta.tier).toBe("locked_umkm");
+    expect(starterMeta.unlocked).toBe(false);
+    expect(starterMeta.fullUnlimited).toBe(false);
+    expect(editionHasFeature("starter", "industry_adaptation_pro")).toBe(false);
+    expect(evaluateTabAccess("starter", "owner", "operations_vertical").allowed).toBe(false);
+
+    const starterCtx = resolveBusinessContext(
+      {
+        businessName: "PT. MBC BOJONEGORO INFO CYBERMEDIA",
+        businessModel: "media_agency",
+      },
+      undefined,
+      { editionId: "starter" },
+    );
+    expect(starterCtx.modelId).toBe("retail_trade");
+    expect(starterCtx.adaptationLocked).toBe(true);
+    expect(starterCtx.adaptationTier).toBe("locked_umkm");
+    expect(starterCtx.detectedRecommendedModelId).toBe("media_agency");
+
+    // 2. Growth Pro: unlocks 1 active sector + operations_vertical tab
+    const proMeta = getEditionIndustryAdaptationMeta("pro");
+    expect(proMeta.tier).toBe("pro_adaptive");
+    expect(proMeta.unlocked).toBe(true);
+    expect(proMeta.maxActiveSectors).toBe(1);
+    expect(proMeta.fullUnlimited).toBe(false);
+    expect(evaluateTabAccess("pro", "owner", "operations_vertical").allowed).toBe(true);
+
+    const proCtx = resolveBusinessContext(
+      { businessName: "PT. MBC BOJONEGORO INFO CYBERMEDIA" },
+      undefined,
+      { editionId: "pro" },
+    );
+    expect(proCtx.modelId).toBe("media_agency");
+    expect(proCtx.adaptationLocked).toBe(false);
+    expect(proCtx.adaptationTier).toBe("pro_adaptive");
+
+    // 3. Enterprise AI: unlocks all 12 sectors
+    const entMeta = getEditionIndustryAdaptationMeta("enterprise");
+    expect(entMeta.tier).toBe("enterprise_adaptive");
+    expect(entMeta.maxActiveSectors).toBe(12);
+    expect(entMeta.fullUnlimited).toBe(false);
+    expect(editionHasFeature("enterprise", "industry_adaptation_enterprise")).toBe(true);
+    expect(editionHasFeature("enterprise", "industry_adaptation_sovereign_full")).toBe(false);
+
+    // 4. Sovereign Corporate: FULL unlimited access
+    const sovMeta = getEditionIndustryAdaptationMeta("sovereign");
+    expect(sovMeta.tier).toBe("sovereign_full");
+    expect(sovMeta.fullUnlimited).toBe(true);
+    expect(sovMeta.canUseMultiDivision).toBe(true);
+    expect(sovMeta.canUseCustomPublisherBlueprints).toBe(true);
+    expect(editionHasFeature("sovereign", "industry_adaptation_sovereign_full")).toBe(true);
+
+    // 5. Publisher HQ Provisioned Pack applies for paid tiers and is ignored on starter
+    const pack: ProvisionedIndustryPack = {
+      id: "prov-1",
+      tenantId: "ten-mbc",
+      templateId: "tpl-media-cybermedia",
+      templateCode: "TPL-MED-01",
+      templateName: "Media, Cybermedia, Portal Berita & Agensi",
+      modelId: "media_agency",
+      editionId: "sovereign",
+      paymentStatus: "verified_paid",
+      includedTools: ["Master Data Iklan", "Kontrak MOU"],
+      documentTemplates: ["MOU Media"],
+      provisionedBy: "Publisher HQ",
+      provisionedAt: new Date().toISOString(),
+    };
+
+    const starterWithPack = resolveBusinessContext(
+      { businessName: "Toko Umum" },
+      undefined,
+      { editionId: "starter", provisionedPack: pack },
+    );
+    expect(starterWithPack.modelId).toBe("retail_trade");
+    expect(starterWithPack.adaptationLocked).toBe(true);
+
+    const sovereignWithPack = resolveBusinessContext(
+      { businessName: "Holding Nasional" },
+      undefined,
+      { editionId: "sovereign", provisionedPack: pack },
+    );
+    expect(sovereignWithPack.modelId).toBe("media_agency");
+    expect(sovereignWithPack.adaptationLocked).toBe(false);
+    expect(sovereignWithPack.provisionedPack?.templateCode).toBe("TPL-MED-01");
   });
 });

@@ -1,11 +1,172 @@
 import type { WorkspaceTabId } from "@/lib/access-control";
 import type {
+  AppEditionId,
   BusinessModelId,
   MasterCategoryRecord,
   MasterUnitRecord,
   StoreBusinessProfile,
   VillageSectorId,
 } from "@/lib/crm-types";
+
+export type IndustryAdaptationTier =
+  | "locked_umkm"
+  | "pro_adaptive"
+  | "enterprise_adaptive"
+  | "sovereign_full";
+
+export interface ProvisionedIndustryPack {
+  id: string;
+  tenantId: string;
+  tenantEmail?: string;
+  companyName?: string;
+  templateId: string;
+  templateCode: string;
+  templateName: string;
+  modelId: BusinessModelId;
+  editionId: Exclude<AppEditionId, "starter">;
+  paymentStatus: "verified_paid" | "trial_authorized";
+  paymentRef?: string;
+  licenseKey?: string;
+  includedTools: string[];
+  documentTemplates: string[];
+  customCategories?: MasterCategoryRecord[];
+  customUnits?: MasterUnitRecord[];
+  aiPromptContext?: string;
+  provisionedBy: string;
+  provisionedAt: string;
+}
+
+export interface EditionIndustryAdaptationMeta {
+  editionId: AppEditionId;
+  tier: IndustryAdaptationTier;
+  unlocked: boolean;
+  fullUnlimited: boolean;
+  maxActiveSectors: number; // 0 = locked UMKM, 1 = Pro, 12 = Enterprise, -1 = Unlimited/Multi-Division Sovereign
+  canUseAdaptiveMasterData: boolean;
+  canUseAdaptiveMenus: boolean;
+  canUseVerticalOperationsCore: boolean;
+  canUseVerticalOperationsFull: boolean;
+  canUseIndustryAiPrompts: boolean;
+  canUseAdaptiveCorporateSeo: boolean;
+  canUseCustomPublisherBlueprints: boolean;
+  canUseMultiDivision: boolean;
+  badgeLabel: string;
+  summary: string;
+}
+
+export function getEditionIndustryAdaptationMeta(
+  editionId: AppEditionId,
+): EditionIndustryAdaptationMeta {
+  if (editionId === "sovereign") {
+    return {
+      editionId,
+      tier: "sovereign_full",
+      unlocked: true,
+      fullUnlimited: true,
+      maxActiveSectors: -1,
+      canUseAdaptiveMasterData: true,
+      canUseAdaptiveMenus: true,
+      canUseVerticalOperationsCore: true,
+      canUseVerticalOperationsFull: true,
+      canUseIndustryAiPrompts: true,
+      canUseAdaptiveCorporateSeo: true,
+      canUseCustomPublisherBlueprints: true,
+      canUseMultiDivision: true,
+      badgeLabel: "Sovereign Corporate · FULL",
+      summary:
+        "Akses FULL Tanpa Batas: seluruh 12 sektor usaha, Multi-Divisi/Holding, Custom Blueprint & Piranti Eksklusif dari Publisher HQ, Suite SEO Korporat Adaptif & White-Label.",
+    };
+  }
+  if (editionId === "enterprise") {
+    return {
+      editionId,
+      tier: "enterprise_adaptive",
+      unlocked: true,
+      fullUnlimited: false,
+      maxActiveSectors: 12,
+      canUseAdaptiveMasterData: true,
+      canUseAdaptiveMenus: true,
+      canUseVerticalOperationsCore: true,
+      canUseVerticalOperationsFull: true,
+      canUseIndustryAiPrompts: true,
+      canUseAdaptiveCorporateSeo: false,
+      canUseCustomPublisherBlueprints: true,
+      canUseMultiDivision: false,
+      badgeLabel: "Enterprise AI · 12 Sektor",
+      summary:
+        "Penyesuaian Bidang Usaha Penuh 12 Sektor + Operasi Vertikal Lengkap (RAB/BOM/SPK/Termin/BAST/MOU), Jurnal Otomatis & AI Industri dari Publisher HQ.",
+    };
+  }
+  if (editionId === "pro") {
+    return {
+      editionId,
+      tier: "pro_adaptive",
+      unlocked: true,
+      fullUnlimited: false,
+      maxActiveSectors: 1,
+      canUseAdaptiveMasterData: true,
+      canUseAdaptiveMenus: true,
+      canUseVerticalOperationsCore: true,
+      canUseVerticalOperationsFull: false,
+      canUseIndustryAiPrompts: false,
+      canUseAdaptiveCorporateSeo: false,
+      canUseCustomPublisherBlueprints: true,
+      canUseMultiDivision: false,
+      badgeLabel: "Growth Pro · 1 Sektor Aktif",
+      summary:
+        "Penyesuaian Bidang Usaha Inti (1 sektor aktif pasca-pembayaran): Master Data Kategori/Satuan, Menu Sidebar Adaptif & Operasi Vertikal Dasar.",
+    };
+  }
+  return {
+    editionId: "starter",
+    tier: "locked_umkm",
+    unlocked: false,
+    fullUnlimited: false,
+    maxActiveSectors: 0,
+    canUseAdaptiveMasterData: false,
+    canUseAdaptiveMenus: false,
+    canUseVerticalOperationsCore: false,
+    canUseVerticalOperationsFull: false,
+    canUseIndustryAiPrompts: false,
+    canUseAdaptiveCorporateSeo: false,
+    canUseCustomPublisherBlueprints: false,
+    canUseMultiDivision: false,
+    badgeLabel: "Standar UMKM",
+    summary:
+      "Versi Starter UMKM menggunakan tampilan standar retail/UMKM. Penyesuaian bidang usaha 12 sektor & template piranti Publisher HQ aktif setelah berlangganan Growth Pro, Enterprise AI, atau Sovereign Corporate (Full).",
+  };
+}
+
+const PROVISIONED_PACK_PREFIX = "wacrm_provisioned_industry_v1_";
+
+export function loadProvisionedIndustryPack(tenantId: string): ProvisionedIndustryPack | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${PROVISIONED_PACK_PREFIX}${tenantId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ProvisionedIndustryPack;
+    if (!parsed || !parsed.modelId || !BUSINESS_CONTEXT_PROFILES[parsed.modelId]) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveProvisionedIndustryPack(
+  tenantId: string,
+  pack: ProvisionedIndustryPack | null,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!pack) {
+      window.localStorage.removeItem(`${PROVISIONED_PACK_PREFIX}${tenantId}`);
+    } else {
+      window.localStorage.setItem(`${PROVISIONED_PACK_PREFIX}${tenantId}`, JSON.stringify(pack));
+    }
+  } catch {
+    // ignore quota error
+  }
+}
 
 export interface AdaptiveNavConfig {
   hiddenTabs: WorkspaceTabId[];
@@ -46,6 +207,11 @@ export interface BusinessContextProfile {
   nav: AdaptiveNavConfig;
   masterData: AdaptiveMasterDataConfig;
   seoDefaults: AdaptiveSeoDefaults;
+  adaptationTier?: IndustryAdaptationTier;
+  adaptationLocked?: boolean;
+  detectedRecommendedModelId?: BusinessModelId;
+  provisionedPack?: ProvisionedIndustryPack | null;
+  tierMeta?: EditionIndustryAdaptationMeta;
 }
 
 const LEGACY_RETAIL_CATEGORY_IDS = new Set(["cat-1", "cat-2", "cat-3", "cat-4", "cat-5"]);
@@ -1034,26 +1200,91 @@ export const BUSINESS_CONTEXT_PROFILES: Record<
 export function resolveBusinessContext(
   storeProfile?: Partial<StoreBusinessProfile> | null,
   fallbackWorkspaceName?: string | null,
+  options?: {
+    editionId?: AppEditionId;
+    provisionedPack?: ProvisionedIndustryPack | null;
+  },
 ): BusinessContextProfile {
+  const inferred = inferBusinessModelFromText({
+    businessName: storeProfile?.businessName || fallbackWorkspaceName || "",
+    businessTagline: storeProfile?.businessTagline || "",
+    businessSector: storeProfile?.businessSector,
+  });
+
+  const editionId = options?.editionId;
+  const tierMeta = editionId ? getEditionIndustryAdaptationMeta(editionId) : undefined;
+
+  // Starter UMKM (Gratis) does NOT get paid multi-industry adaptation — stays in standard UMKM mode
+  if (editionId === "starter") {
+    const retailBase = BUSINESS_CONTEXT_PROFILES.retail_trade;
+    return {
+      ...retailBase,
+      autoDetected: false,
+      detectionReason:
+        "Mode Standar UMKM — aktifkan langganan Growth Pro, Enterprise AI, atau Sovereign Corporate (Full) untuk membuka penyesuaian bidang usaha.",
+      adaptationTier: "locked_umkm",
+      adaptationLocked: true,
+      detectedRecommendedModelId: inferred.modelId,
+      provisionedPack: null,
+      tierMeta,
+    };
+  }
+
+  // Priority 1 (Subscribed Paid/Verified): Publisher HQ Provisioned Industry Pack
+  const pack = options?.provisionedPack ?? null;
+  if (pack && BUSINESS_CONTEXT_PROFILES[pack.modelId]) {
+    const base = BUSINESS_CONTEXT_PROFILES[pack.modelId];
+    const customCategories =
+      Array.isArray(pack.customCategories) && pack.customCategories.length > 0
+        ? pack.customCategories
+        : base.masterData.defaultCategories;
+    const customUnits =
+      Array.isArray(pack.customUnits) && pack.customUnits.length > 0
+        ? pack.customUnits
+        : base.masterData.defaultUnits;
+    return {
+      ...base,
+      masterData: {
+        ...base.masterData,
+        defaultCategories: customCategories,
+        defaultUnits: customUnits,
+      },
+      autoDetected: false,
+      detectionReason: `Template Publisher HQ aktif (${pack.templateName} · ${pack.editionId.toUpperCase()})`,
+      adaptationTier: tierMeta?.tier ?? "enterprise_adaptive",
+      adaptationLocked: false,
+      detectedRecommendedModelId: pack.modelId,
+      provisionedPack: pack,
+      tierMeta,
+    };
+  }
+
+  // Priority 2: Explicit user business model selection (Pro / Enterprise / Sovereign)
   if (storeProfile?.businessModel && BUSINESS_CONTEXT_PROFILES[storeProfile.businessModel]) {
     const base = BUSINESS_CONTEXT_PROFILES[storeProfile.businessModel];
     return {
       ...base,
       autoDetected: false,
       detectionReason: `Dipilih pengguna (${base.shortLabel})`,
+      adaptationTier: tierMeta?.tier ?? "sovereign_full",
+      adaptationLocked: false,
+      detectedRecommendedModelId: base.modelId,
+      provisionedPack: null,
+      tierMeta,
     };
   }
 
-  const inferred = inferBusinessModelFromText({
-    businessName: storeProfile?.businessName || fallbackWorkspaceName || "",
-    businessTagline: storeProfile?.businessTagline || "",
-    businessSector: storeProfile?.businessSector,
-  });
+  // Priority 3: Automatic inference from business name/tagline/sector (when subscribed or edition omitted)
   const base = BUSINESS_CONTEXT_PROFILES[inferred.modelId];
   return {
     ...base,
     autoDetected: true,
     detectionReason: inferred.reason,
+    adaptationTier: tierMeta?.tier ?? "sovereign_full",
+    adaptationLocked: false,
+    detectedRecommendedModelId: inferred.modelId,
+    provisionedPack: null,
+    tierMeta,
   };
 }
 

@@ -882,12 +882,42 @@ export function SettingsView({
                     <option value="bumdes_koperasi">BUMDes / Koperasi</option>
                   </select>
                 </label>
-                <label className="block font-semibold text-slate-700 sm:col-span-2">
-                  Model Operasi Usaha (12 Sektor — Retail, Media/Cybermedia, GRC/Produksi Custom, Jasa, Rental, dll.)
+                <div className="sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block font-semibold text-slate-700">
+                      Model Operasi Usaha (12 Sektor — Penyesuaian Menu, Master Data &amp; Piranti)
+                    </label>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        editionId === "starter"
+                          ? "bg-amber-100 text-amber-800"
+                          : editionId === "sovereign"
+                            ? "bg-violet-100 text-violet-800"
+                            : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      {editionId === "starter" ? (
+                        <>
+                          <Lock className="h-3 w-3" /> Terkunci di UMKM Gratis
+                        </>
+                      ) : editionId === "sovereign" ? (
+                        "Sovereign Corporate · FULL Unlimited"
+                      ) : editionId === "enterprise" ? (
+                        "Enterprise AI · 12 Sektor"
+                      ) : (
+                        "Growth Pro · 1 Sektor Aktif"
+                      )}
+                    </span>
+                  </div>
                   <select
                     value={businessModel}
+                    disabled={editionId === "starter"}
                     onChange={(e) => setBusinessModel(e.target.value as BusinessModelId)}
-                    className="mt-1 w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                    className={`mt-1 w-full rounded-xl border px-3 py-2 text-sm font-normal ${
+                      editionId === "starter"
+                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500"
+                        : "border-indigo-200 bg-white text-slate-900"
+                    }`}
                   >
                     {BUSINESS_VERTICAL_BLUEPRINTS.map((bp) => (
                       <option key={bp.id} value={bp.id}>
@@ -895,7 +925,21 @@ export function SettingsView({
                       </option>
                     ))}
                   </select>
-                </label>
+                  {editionId === "starter" && (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                      <span>
+                        Penyesuaian bidang usaha &amp; piranti otomatis diberikan setelah berlangganan &amp; verifikasi pembayaran (Growth Pro / Enterprise AI / Sovereign FULL).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onUpgradeRequest?.()}
+                        className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-amber-600"
+                      >
+                        Lihat Paket Langganan
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
