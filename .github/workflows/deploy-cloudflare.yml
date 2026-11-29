@@ -91,18 +91,23 @@ jobs:
             echo "- Android APK v5.3.5 (0ms Edge Static Asset): $URL/downloads/WACRM-v5.3.5-Android.apk" >> "$GITHUB_STEP_SUMMARY"
             echo "- Android Installer Page: $URL/android" >> "$GITHUB_STEP_SUMMARY"
             echo "=== LIVE SMOKE VERIFICATION OF CLOUDFLARE APK DOWNLOAD & NEON AUTH FEDERATION ==="
+            sleep 5
             EXPECTED_SHA=$(cat /tmp/expected-apk.sha256)
-            curl -fL -D /tmp/apk-static.headers "$URL/downloads/WACRM-v5.3.5-Android.apk" -o /tmp/live-static.apk
+            curl -fL --retry 5 --retry-delay 3 --retry-all-errors -D /tmp/apk-static.headers "$URL/downloads/WACRM-v5.3.5-Android.apk" -o /tmp/live-static.apk
             grep -i "application/vnd.android.package-archive" /tmp/apk-static.headers
             ACTUAL_STATIC_SHA=$(sha256sum /tmp/live-static.apk | awk '{print $1}')
             echo "Static APK SHA-256: $ACTUAL_STATIC_SHA (expected: $EXPECTED_SHA)"
             test "$ACTUAL_STATIC_SHA" = "$EXPECTED_SHA"
-            curl -fL "$URL/api/download/android-apk" -o /tmp/live-api.apk
+            curl -fL --retry 5 --retry-delay 3 --retry-all-errors "$URL/api/download/android-apk" -o /tmp/live-api.apk
             ACTUAL_API_SHA=$(sha256sum /tmp/live-api.apk | awk '{print $1}')
             echo "API Redirect APK SHA-256: $ACTUAL_API_SHA (expected: $EXPECTED_SHA)"
             test "$ACTUAL_API_SHA" = "$EXPECTED_SHA"
-            curl -fsS "$URL/api/system/status" | grep -E '"federatedNeonAuth":true|"databaseConnected":true'
-            rm -f /tmp/live-static.apk /tmp/live-api.apk /tmp/apk-static.headers /tmp/expected-apk.sha256
+            curl -fsS --retry 5 --retry-delay 2 "$URL/api/system/status" | grep -E '"federatedNeonAuth":true|"databaseConnected":true'
+            # Verify federated commercial-signin responds cleanly with JSON (HTTP 401 for nonexistent probe, never 500)
+            AUTH_CODE=$(curl -sS -o /tmp/auth-probe.json -w "%{http_code}" -X POST "$URL/api/auth/commercial-signin" -H "content-type: application/json" -d '{"email":"smoke-check-nonexistent@wacrm.invalid","password":"TestPassword123!"}')
+            echo "Federated Auth Probe HTTP status: $AUTH_CODE · body: $(cat /tmp/auth-probe.json)"
+            test "$AUTH_CODE" = "401"
+            rm -f /tmp/live-static.apk /tmp/live-api.apk /tmp/apk-static.headers /tmp/expected-apk.sha256 /tmp/auth-probe.json
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
