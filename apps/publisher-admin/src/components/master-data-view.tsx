@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  BellRing,
   BookOpen,
   Building2,
   Handshake,
@@ -29,6 +30,8 @@ interface MasterDataViewProps {
   onUpdateState: (updater: (prev: PublisherEmsState) => PublisherEmsState) => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
   externalSubTab?: MasterSubTab;
+  unreadChangesByEmail?: Record<string, number>;
+  onOpenChangesForEmail?: (email: string) => void;
 }
 
 type MasterSubTab = "tenants" | "skus" | "resellers" | "vendors" | "employees" | "coa";
@@ -38,6 +41,8 @@ export function MasterDataView({
   onUpdateState,
   onToast,
   externalSubTab,
+  unreadChangesByEmail = {},
+  onOpenChangesForEmail,
 }: MasterDataViewProps) {
   const [subTab, setSubTab] = useState<MasterSubTab>(externalSubTab ?? "tenants");
   useEffect(() => {
@@ -313,7 +318,20 @@ export function MasterDataView({
                   <tr key={t.id} className="hover:bg-slate-800/30">
                     <td className="py-2.5 pr-3 font-mono text-emerald-300">{t.code}</td>
                     <td className="px-3 py-2.5">
-                      <div className="font-bold text-white">{t.companyName}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold text-white">
+                        <span>{t.companyName}</span>
+                        {(unreadChangesByEmail[t.picEmail.toLowerCase()] ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenChangesForEmail?.(t.picEmail)}
+                            title="Pelanggan baru saja mengubah data profil — klik untuk melihat perbandingan Sebelum -> Sesudah"
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-extrabold text-slate-950 hover:bg-amber-300"
+                          >
+                            <BellRing className="h-2.5 w-2.5" />
+                            Data Diubah ({unreadChangesByEmail[t.picEmail.toLowerCase()]})
+                          </button>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-400">
                         {t.domain} · {t.city}
                       </div>

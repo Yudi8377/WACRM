@@ -4,11 +4,17 @@ import { federateTenantRegistration } from "@/lib/auth-federation";
 import { isDatabaseConfigured } from "@/lib/db";
 import {
   ENTERPRISE_TRIAL_DAYS,
+  findRegisteredTenantByEmail,
   getPublisherSyncSecret,
   GROWTH_PRO_TRIAL_DAYS,
   recordTenantRegistration,
 } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest, sanitizePhoneDigits } from "@/lib/security";
+import {
+  computeTenantFieldDiffs,
+  pushChangeLogToPublisherHq,
+  recordTenantChangeLog,
+} from "@/lib/tenant-change-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +57,8 @@ export async function POST(request: Request) {
     parsed.data.platform ??
     (/wacrm-android/i.test(ua) ? "android" : "web");
 
+  const existingBeforeRegister = await findRegisteredTenantByEmail(parsed.data.email);
+
   let tenant = await recordTenantRegistration({
     fullName: parsed.data.fullName,
     businessName: parsed.data.businessName,
@@ -61,6 +69,32 @@ export async function POST(request: Request) {
     editionId: parsed.data.editionId,
     password: parsed.data.password,
   });
+
+  if (existingBeforeRegister) {
+    const regDiffs = computeTenantFieldDiffs(
+      existingBeforeRegister as unknown as Record<string, unknown>,
+      tenant as unknown as Record<string, unknown>,
+      [
+        { key: "businessName", label: "Nama Usaha / Toko" },
+        { key: "fullName", label: "Nama PIC / Pemilik" },
+        { key: "phone", label: "No. WhatsApp / Telepon" },
+        { key: "city", label: "Kota" },
+        { key: "platform", label: "Platform Akses" },
+      ],
+    );
+    if (regDiffs.length > 0) {
+      const chg = await recordTenantChangeLog({
+        tenantId: tenant.id,
+        tenantEmail: tenant.email,
+        businessName: tenant.businessName,
+        changeType: "registration_updated",
+        source: "client_auth",
+        summary: `Pelanggan memperbarui identitas akun (${regDiffs.map((f) => f.label).join(", ")}).`,
+        changedFields: regDiffs,
+      });
+      void pushChangeLogToPublisherHq(chg).catch(() => false);
+    }
+  }
 
   // When running on Cloudflare Workers without local DATABASE_URL, persist durably to Neon Cloud Auth Backend
   if (!isDatabaseConfigured()) {

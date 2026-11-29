@@ -12,6 +12,10 @@ export interface LiveRegisteredTenant {
   email: string;
   phone: string;
   city: string;
+  npwp?: string;
+  address?: string;
+  tagline?: string;
+  customDomain?: string;
   platform: "web" | "android";
   editionId: "starter" | "pro" | "enterprise" | "sovereign";
   licenseStatus: "free_umkm" | "trial" | "active" | "grace_period" | "expired" | "suspended";

@@ -4,7 +4,8 @@ import { z } from "zod";
 import { isAuthConfigured } from "@/lib/auth";
 import { federateForgotPassword } from "@/lib/auth-federation";
 import { getDbPool, isDatabaseConfigured } from "@/lib/db";
-import { updateRegisteredTenantPassword } from "@/lib/publisher-sync";
+import { findRegisteredTenantByEmail, updateRegisteredTenantPassword } from "@/lib/publisher-sync";
+import { pushChangeLogToPublisherHq, recordTenantChangeLog } from "@/lib/tenant-change-log";
 import {
   checkRateLimit,
   evaluatePasswordStrength,
@@ -293,6 +294,28 @@ export async function POST(request: Request) {
 
   // Sync new password into Neon commercial tenant registry too
   await updateRegisteredTenantPassword(emailKey, data.newPassword).catch(() => false);
+
+  // Record security audit event for Publisher HQ
+  const matchedTenant = await findRegisteredTenantByEmail(emailKey).catch(() => null);
+  const resetLog = await recordTenantChangeLog({
+    tenantId: matchedTenant?.id ?? "",
+    tenantEmail: emailKey,
+    businessName: matchedTenant?.businessName ?? emailKey,
+    changeType: "password_reset",
+    source: "client_auth",
+    summary: "Pelanggan melakukan reset kata sandi akun melalui verifikasi OTP 6-digit.",
+    changedFields: [
+      {
+        field: "passwordHash",
+        label: "Kata Sandi Akun",
+        before: "•••••••• (Lama)",
+        after: "•••••••• (Diperbarui via OTP)",
+      },
+    ],
+  }).catch(() => null);
+  if (resetLog) {
+    void pushChangeLogToPublisherHq(resetLog).catch(() => false);
+  }
 
   return NextResponse.json({
     ok: true,

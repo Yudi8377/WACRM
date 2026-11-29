@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BellRing,
   BookOpenCheck,
   Bot,
   Boxes,
@@ -73,7 +74,17 @@ import { PublisherAiHubView, type AiHubSubModule } from "./publisher-ai-hub-view
 import { PublisherHrRbacView, type HrSubModule } from "./publisher-hr-rbac-view";
 import { EmsRecordCommandBar } from "./ems-record-command-bar";
 import { VillageEconomyView } from "./village-economy-view";
+import { TenantChangesView } from "./tenant-changes-view";
 import type { VillageMenuTabId } from "@/lib/village-economy-types";
+import {
+  applyCustomerChangeToPublisherState,
+  detectTenantSyncDiffs,
+  loadLocalCustomerChanges,
+  mergeCustomerChanges,
+  saveLocalCustomerChanges,
+  type CustomerChangeLogRecord,
+  type CustomerChangeReviewStatus,
+} from "@/lib/tenant-change-engine";
 
 type PublisherTabId =
   | "overview"
@@ -133,6 +144,7 @@ const EMS_MODULES: EmsNavModule[] = [
     icon: Database,
     subModules: [
       { id: "tenants", label: "Master Perusahaan Tenant" },
+      { id: "change_logs", label: "Log Perubahan Data Pelanggan" },
       { id: "skus", label: "Master Produk SKU v5.3" },
       { id: "resellers", label: "Master Reseller Partner" },
       { id: "vendors", label: "Master Vendor Cloud & HW" },
@@ -264,6 +276,10 @@ export function PublisherEmsApp() {
   const [hydrated, setHydrated] = useState(false);
   const [syncingLive, setSyncingLive] = useState(false);
   const [syncingLeads, setSyncingLeads] = useState(false);
+  const [customerChanges, setCustomerChanges] = useState<CustomerChangeLogRecord[]>([]);
+  const [syncingChanges, setSyncingChanges] = useState(false);
+  const [changeFilterEmail, setChangeFilterEmail] = useState("");
+  const prevUnreadChangesRef = useRef<number | null>(null);
   const [intelligence, setIntelligence] = useState<PublisherIntelligenceReport | null>(null);
   const [loadingIntel, setLoadingIntel] = useState(false);
   const [liveSyncInfo, setLiveSyncInfo] = useState<{ count: number; lastSyncedAt: string | null }>({
@@ -365,6 +381,10 @@ export function PublisherEmsApp() {
             email: string;
             phone: string;
             city: string;
+            npwp?: string;
+            address?: string;
+            tagline?: string;
+            customDomain?: string;
             platform: "web" | "android";
             editionId: EditionId;
             licenseStatus:
@@ -388,9 +408,15 @@ export function PublisherEmsApp() {
         });
 
         if (liveList.length > 0) {
+          let detectedDiffs: CustomerChangeLogRecord[] = [];
           updateState((prev) => {
             const existingByEmail = new Map(
               prev.tenants.map((t) => [t.picEmail.toLowerCase(), t]),
+            );
+            detectedDiffs = detectTenantSyncDiffs(
+              prev.tenants,
+              liveList,
+              loadLocalCustomerChanges(),
             );
             const mergedTenants = [...prev.tenants];
             const mergedLicenses = [...prev.licenses];
@@ -404,14 +430,17 @@ export function PublisherEmsApp() {
                 id: tenantId,
                 code: existing?.code ?? `LIVE-${reg.id.slice(-4).toUpperCase()}`,
                 companyName: reg.businessName || reg.fullName,
-                npwp: existing?.npwp ?? "-",
+                npwp: (reg.npwp && reg.npwp.trim()) || existing?.npwp || "-",
                 industry:
                   existing?.industry ??
                   (reg.platform === "android" ? "UMKM · Android APK" : "UMKM · Web SaaS"),
                 picName: reg.fullName,
                 picEmail: reg.email,
                 picWhatsapp: reg.phone || existing?.picWhatsapp || "-",
-                domain: existing?.domain ?? "wacrm-seven-dusky.vercel.app",
+                domain:
+                  (reg.customDomain && reg.customDomain.trim()) ||
+                  existing?.domain ||
+                  "wacrm-seven-dusky.vercel.app",
                 city: reg.city || "Indonesia",
                 resellerId: existing?.resellerId ?? null,
                 status:
@@ -511,6 +540,16 @@ export function PublisherEmsApp() {
               licenses: mergedLicenses,
             };
           });
+          if (detectedDiffs.length > 0) {
+            setCustomerChanges((prevChg) => {
+              const merged = mergeCustomerChanges(prevChg, detectedDiffs);
+              saveLocalCustomerChanges(merged);
+              return merged;
+            });
+            showToast(
+              `Terdeteksi ${detectedDiffs.length} perubahan data baru dari pelanggan! Buka Log Perubahan untuk meninjau.`,
+            );
+          }
         }
         if (!silent) {
           showToast(
@@ -589,9 +628,58 @@ export function PublisherEmsApp() {
     [showToast],
   );
 
+  const syncCustomerChanges = useCallback(
+    async (silent = false) => {
+      setSyncingChanges(true);
+      try {
+        const res = await fetch("/api/tenant-changes", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = (await res.json()) as {
+          ok?: boolean;
+          changes?: CustomerChangeLogRecord[];
+        };
+        const remoteList = Array.isArray(payload.changes) ? payload.changes : [];
+        let nextUnread = 0;
+        setCustomerChanges((prev) => {
+          const merged = mergeCustomerChanges(prev, remoteList);
+          saveLocalCustomerChanges(merged);
+          nextUnread = merged.filter((c) => c.reviewStatus === "unread").length;
+          return merged;
+        });
+
+        if (
+          prevUnreadChangesRef.current !== null &&
+          nextUnread > prevUnreadChangesRef.current
+        ) {
+          const diffCount = nextUnread - prevUnreadChangesRef.current;
+          showToast(
+            `Notifikasi Pelanggan: ${diffCount} perubahan data baru masuk dari aplikasi WACRM!`,
+          );
+        } else if (!silent) {
+          showToast(
+            remoteList.length > 0
+              ? `Log perubahan pelanggan disinkronkan (${remoteList.length} catatan · ${nextUnread} belum ditinjau).`
+              : "Monitor perubahan data pelanggan aktif — belum ada perubahan baru dari klien.",
+          );
+        }
+        prevUnreadChangesRef.current = nextUnread;
+      } catch {
+        if (!silent) {
+          showToast("Gagal menarik log perubahan pelanggan dari Neon — menggunakan cache lokal.", "error");
+        }
+      } finally {
+        setSyncingChanges(false);
+      }
+    },
+    [showToast],
+  );
+
   useEffect(() => {
     const loaded = loadPublisherState();
     setState(loaded);
+    const localChanges = loadLocalCustomerChanges();
+    setCustomerChanges(localChanges);
+    prevUnreadChangesRef.current = localChanges.filter((c) => c.reviewStatus === "unread").length;
     try {
       const savedLeads = window.localStorage.getItem(AI_LEADS_STORAGE_KEY);
       if (savedLeads) {
@@ -610,7 +698,121 @@ export function PublisherEmsApp() {
     void syncLiveRegistrations(true);
     void syncWebsiteLeads(true);
     void syncIntelligenceReport(true);
-  }, [syncLiveRegistrations, syncWebsiteLeads, syncIntelligenceReport]);
+    void syncCustomerChanges(true);
+
+    // Real-time background polling every 45s so customer changes surface immediately
+    const pollId = window.setInterval(() => {
+      void syncCustomerChanges(true);
+    }, 45_000);
+    return () => window.clearInterval(pollId);
+  }, [syncLiveRegistrations, syncWebsiteLeads, syncIntelligenceReport, syncCustomerChanges]);
+
+  // ── CUSTOMER DATA CHANGE REVIEW & RECONCILIATION HANDLERS ──
+  const handleUpdateCustomerChangeStatus = useCallback(
+    (id: string, reviewStatus: CustomerChangeReviewStatus, note?: string) => {
+      const nowIso = new Date().toISOString();
+      setCustomerChanges((prev) => {
+        const next = prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                reviewStatus,
+                reviewedBy: "Super Admin Publisher HQ",
+                reviewedAt: nowIso,
+                reviewerNote: note !== undefined ? note : c.reviewerNote,
+              }
+            : c,
+        );
+        saveLocalCustomerChanges(next);
+        prevUnreadChangesRef.current = next.filter((c) => c.reviewStatus === "unread").length;
+        return next;
+      });
+      void fetch("/api/tenant-changes", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id,
+          reviewStatus,
+          reviewedBy: "Super Admin Publisher HQ",
+          reviewerNote: note,
+        }),
+      }).catch(() => undefined);
+      showToast(
+        reviewStatus === "flagged"
+          ? "Perubahan ditandai Perlu Verifikasi dengan catatan admin."
+          : reviewStatus === "synced_to_crm"
+            ? "Perubahan telah diterapkan & ditandai sinkron ke Master Data!"
+            : "Perubahan pelanggan ditandai sudah dicek.",
+      );
+    },
+    [showToast],
+  );
+
+  const handleApplyCustomerChange = useCallback(
+    (change: CustomerChangeLogRecord) => {
+      let appliedCount = 0;
+      let matchedName: string | null = null;
+      updateState((prev) => {
+        const res = applyCustomerChangeToPublisherState(prev, change);
+        appliedCount = res.appliedFieldCount;
+        matchedName = res.matchedTenantName;
+        return res.state;
+      });
+      handleUpdateCustomerChangeStatus(
+        change.id,
+        "synced_to_crm",
+        appliedCount > 0
+          ? `${appliedCount} field diterapkan ke Master Tenant & Lisensi (${matchedName}).`
+          : "Diverifikasi dan diselaraskan oleh Super Admin.",
+      );
+    },
+    [handleUpdateCustomerChangeStatus, updateState],
+  );
+
+  const handleMarkAllCustomerChangesRead = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    setCustomerChanges((prev) => {
+      const next = prev.map((c) =>
+        c.reviewStatus === "unread"
+          ? {
+              ...c,
+              reviewStatus: "acknowledged" as const,
+              reviewedBy: "Super Admin Publisher HQ",
+              reviewedAt: nowIso,
+            }
+          : c,
+      );
+      saveLocalCustomerChanges(next);
+      prevUnreadChangesRef.current = 0;
+      return next;
+    });
+    void fetch("/api/tenant-changes", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        markAllRead: true,
+        reviewStatus: "acknowledged",
+        reviewedBy: "Super Admin Publisher HQ",
+      }),
+    }).catch(() => undefined);
+    showToast("Seluruh notifikasi perubahan pelanggan ditandai sudah dibaca.");
+  }, [showToast]);
+
+  const unreadCustomerChangesCount = useMemo(
+    () => customerChanges.filter((c) => c.reviewStatus === "unread").length,
+    [customerChanges],
+  );
+
+  const unreadChangesByEmail = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of customerChanges) {
+      if (c.reviewStatus === "unread" || c.reviewStatus === "flagged") {
+        const k = c.tenantEmail.toLowerCase();
+        counts[k] = (counts[k] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [customerChanges]);
 
   // ── MULTI-AGENT AI LEAD HANDLERS ──
   function handleInsertLead(lead: PublisherWebsiteLead) {
@@ -914,6 +1116,35 @@ export function PublisherEmsApp() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setChangeFilterEmail("");
+              selectModuleAndSub("master", "change_logs");
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+              unreadCustomerChangesCount > 0
+                ? "border-amber-400 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30"
+                : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+            }`}
+            title="Monitor Perubahan Data dari Pelanggan (Real-Time Before -> After Diff)"
+          >
+            <BellRing
+              className={`h-3.5 w-3.5 ${
+                unreadCustomerChangesCount > 0 ? "text-amber-300" : "text-slate-400"
+              }`}
+            />
+            Perubahan Pelanggan
+            <span
+              className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
+                unreadCustomerChangesCount > 0
+                  ? "bg-amber-400 text-slate-950"
+                  : "bg-slate-800 text-slate-400"
+              }`}
+            >
+              {unreadCustomerChangesCount}
+            </span>
+          </button>
           <a
             href="/downloads/WACRM-Publisher-HQ-v5.3-Windows-Offline-Installer.zip"
             download
@@ -925,14 +1156,17 @@ export function PublisherEmsApp() {
           </a>
           <button
             type="button"
-            disabled={syncingLive || syncingLeads}
+            disabled={syncingLive || syncingLeads || syncingChanges}
             onClick={() => {
               void syncLiveRegistrations(false);
               void syncWebsiteLeads(false);
+              void syncCustomerChanges(false);
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-bold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncingLive || syncingLeads ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncingLive || syncingLeads || syncingChanges ? "animate-spin" : ""}`}
+            />
             Sync Live ({liveSyncInfo.count} Tenant · {leads.length} Lead)
           </button>
           <a
@@ -1000,6 +1234,17 @@ export function PublisherEmsApp() {
                           {leads.length}
                         </span>
                       )}
+                      {mod.id === "master" && unreadCustomerChangesCount > 0 && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${
+                            isActiveMod
+                              ? "bg-slate-950 text-amber-300"
+                              : "bg-amber-400 text-slate-950"
+                          }`}
+                        >
+                          {unreadCustomerChangesCount}
+                        </span>
+                      )}
                       {hasSubs &&
                         (isExpanded ? (
                           <ChevronDown className="h-3.5 w-3.5 opacity-75" />
@@ -1017,7 +1262,10 @@ export function PublisherEmsApp() {
                           <button
                             key={sub.id}
                             type="button"
-                            onClick={() => selectModuleAndSub(mod.id, sub.id)}
+                            onClick={() => {
+                              if (sub.id === "change_logs") setChangeFilterEmail("");
+                              selectModuleAndSub(mod.id, sub.id);
+                            }}
                             className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
                               subActive
                                 ? "bg-emerald-500/15 text-emerald-300"
@@ -1025,6 +1273,11 @@ export function PublisherEmsApp() {
                             }`}
                           >
                             <span className="truncate">• {sub.label}</span>
+                            {sub.id === "change_logs" && unreadCustomerChangesCount > 0 && (
+                              <span className="ml-1 shrink-0 rounded-full bg-amber-400 px-1.5 py-0.2 font-mono text-[9px] font-extrabold text-slate-950">
+                                {unreadCustomerChangesCount}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1063,8 +1316,14 @@ export function PublisherEmsApp() {
                     void syncLiveRegistrations(false);
                     void syncWebsiteLeads(false);
                     void syncIntelligenceReport(true);
+                    void syncCustomerChanges(true);
                   }}
                   syncingLive={syncingLive}
+                  unreadCustomerChangesCount={unreadCustomerChangesCount}
+                  onOpenCustomerChanges={() => {
+                    setChangeFilterEmail("");
+                    selectModuleAndSub("master", "change_logs");
+                  }}
                 />
               </>
             )}
@@ -1090,31 +1349,54 @@ export function PublisherEmsApp() {
               />
             )}
 
-            {tab === "master" && (
-              <>
-                <EmsRecordCommandBar
-                  target={activeSub === "skus" ? "master_skus" : "master_tenants"}
-                  moduleTitle={
-                    activeSub === "skus" ? "Master Produk SKU v5.3" : "Master Data Perusahaan Tenant"
-                  }
-                  state={state}
-                  onUpdateState={updateState}
+            {tab === "master" &&
+              (activeSub === "change_logs" ? (
+                <TenantChangesView
+                  key={changeFilterEmail || "all"}
+                  profile={state.profile}
+                  tenants={state.tenants}
+                  changes={customerChanges}
+                  syncing={syncingChanges}
+                  initialEmailFilter={changeFilterEmail}
+                  onSyncNow={() => {
+                    void syncCustomerChanges(false);
+                    void syncLiveRegistrations(true);
+                  }}
+                  onApplyToMaster={handleApplyCustomerChange}
+                  onUpdateStatus={handleUpdateCustomerChangeStatus}
+                  onMarkAllRead={handleMarkAllCustomerChangesRead}
                   onToast={showToast}
                 />
-                <MasterDataView
-                  state={state}
-                  onUpdateState={updateState}
-                  onToast={showToast}
-                  externalSubTab={
-                    (["tenants", "skus", "resellers", "vendors", "employees", "coa"].includes(
-                      activeSub,
-                    )
-                      ? activeSub
-                      : "tenants") as "tenants" | "skus" | "resellers" | "vendors" | "employees" | "coa"
-                  }
-                />
-              </>
-            )}
+              ) : (
+                <>
+                  <EmsRecordCommandBar
+                    target={activeSub === "skus" ? "master_skus" : "master_tenants"}
+                    moduleTitle={
+                      activeSub === "skus" ? "Master Produk SKU v5.3" : "Master Data Perusahaan Tenant"
+                    }
+                    state={state}
+                    onUpdateState={updateState}
+                    onToast={showToast}
+                  />
+                  <MasterDataView
+                    state={state}
+                    onUpdateState={updateState}
+                    onToast={showToast}
+                    unreadChangesByEmail={unreadChangesByEmail}
+                    onOpenChangesForEmail={(email) => {
+                      setChangeFilterEmail(email);
+                      selectModuleAndSub("master", "change_logs");
+                    }}
+                    externalSubTab={
+                      (["tenants", "skus", "resellers", "vendors", "employees", "coa"].includes(
+                        activeSub,
+                      )
+                        ? activeSub
+                        : "tenants") as "tenants" | "skus" | "resellers" | "vendors" | "employees" | "coa"
+                    }
+                  />
+                </>
+              ))}
 
             {tab === "licenses" && (
               <>

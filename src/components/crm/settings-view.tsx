@@ -365,6 +365,36 @@ export function SettingsView({
         await adapter.updateWorkspace(businessName.trim());
         await onRefresh();
       }
+
+      // Sync customer profile changes automatically to Neon + notify Publisher HQ real-time
+      const syncEmail = (commercialUser?.email || email || storeProfile.email || "").trim();
+      if (syncEmail && syncEmail.includes("@")) {
+        void fetch("/api/tenant/profile-sync", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: syncEmail,
+            businessName: next.businessName,
+            fullName: commercialUser?.displayName || next.businessName,
+            phone: next.phone,
+            city: next.city,
+            npwp: next.taxId,
+            address: next.address,
+            tagline: next.businessTagline,
+            customDomain: next.sovereignConfig?.customDomain ?? "",
+            previousSnapshot: {
+              businessName: storeProfile.businessName,
+              phone: storeProfile.phone,
+              city: storeProfile.city,
+              npwp: storeProfile.taxId,
+              address: storeProfile.address,
+              tagline: storeProfile.businessTagline,
+              customDomain: storeProfile.sovereignConfig?.customDomain ?? "",
+            },
+          }),
+        }).catch(() => undefined);
+      }
+
       onToast(
         "Profil Toko & Usaha disimpan! Seluruh Invoice, Label Pengiriman QR & Laporan kini memakai identitas usaha Anda.",
       );

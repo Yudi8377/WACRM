@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 import {
+  computeTenantFieldDiffs,
+  pushChangeLogToPublisherHq,
+  recordTenantChangeLog,
+} from "@/lib/tenant-change-log";
+import {
+  listVillageUmkmProfiles,
   normalizeVillageCode,
   upsertVillageUmkmProfile,
 } from "@/lib/village-sync";
@@ -75,10 +81,46 @@ export async function POST(request: Request) {
     );
   }
 
+  const existingList = await listVillageUmkmProfiles(undefined, 400);
+  const previousProfile =
+    existingList.find((p) => p.email.toLowerCase() === parsed.data.email.trim().toLowerCase()) ??
+    null;
+
   const saved = await upsertVillageUmkmProfile({
     ...parsed.data,
     villageCode: normalizedCode,
   });
+
+  const villageDiffs = computeTenantFieldDiffs(
+    previousProfile as unknown as Record<string, unknown> | null,
+    saved as unknown as Record<string, unknown>,
+    [
+      { key: "businessName", label: "Nama Usaha UMKM" },
+      { key: "villageCode", label: "Kode Desa" },
+      { key: "villageName", label: "Nama Desa" },
+      { key: "dusun", label: "Dusun / RW" },
+      { key: "mainProduct", label: "Produk Utama" },
+      { key: "permanentWorkers", label: "Pekerja Tetap" },
+      { key: "seasonalWorkers", label: "Pekerja Musiman" },
+      { key: "hasNib", label: "Legalitas NIB" },
+      { key: "hasHalal", label: "Sertifikat Halal" },
+      { key: "hasQris", label: "QRIS Aktif" },
+      { key: "needsKurFinancing", label: "Pengajuan KUR" },
+    ],
+  );
+  if (villageDiffs.length > 0) {
+    const chg = await recordTenantChangeLog({
+      tenantEmail: saved.email,
+      businessName: saved.businessName,
+      changeType: "village_profile_updated",
+      source: "client_village_census",
+      summary: previousProfile
+        ? `UMKM memperbarui data Sensus Desa ${saved.villageName} (${villageDiffs.length} perubahan).`
+        : `UMKM mendaftarkan profil Sensus Desa ${saved.villageName} (${saved.villageCode}).`,
+      changedFields: villageDiffs,
+    });
+    void pushChangeLogToPublisherHq(chg).catch(() => false);
+  }
 
   return NextResponse.json(
     {

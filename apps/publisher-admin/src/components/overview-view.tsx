@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  BellRing,
   BookOpenCheck,
   CheckCircle2,
   Crown,
@@ -23,6 +24,8 @@ interface OverviewViewProps {
   onQuickCollectOverdue: (invoiceId: string) => void;
   onSyncLive?: () => void;
   syncingLive?: boolean;
+  unreadCustomerChangesCount?: number;
+  onOpenCustomerChanges?: () => void;
 }
 
 export function OverviewView({
@@ -31,6 +34,8 @@ export function OverviewView({
   onQuickCollectOverdue,
   onSyncLive,
   syncingLive,
+  unreadCustomerChangesCount = 0,
+  onOpenCustomerChanges,
 }: OverviewViewProps) {
   const m = computePublisherOverview(state);
   const overdueInvoices = state.invoices.filter((i) => i.status === "overdue" || i.status === "issued");
@@ -56,6 +61,32 @@ export function OverviewView({
 
   return (
     <div className="space-y-6">
+      {/* Live Alert Banner when Customers Changed Their Data */}
+      {unreadCustomerChangesCount > 0 && onOpenCustomerChanges && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-amber-950/50 to-slate-900 p-4 shadow-lg">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
+              <BellRing className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                Notifikasi Real-Time · {unreadCustomerChangesCount} Perubahan Data Pelanggan Belum Ditinjau
+              </div>
+              <p className="mt-0.5 text-xs text-slate-200">
+                Pelanggan telah memperbarui profil usaha, NPWP, kontak WhatsApp, data desa, atau keamanan akun di aplikasi WACRM. Tinjau perbandingan Sebelum &rarr; Sesudah dan terapkan 1-klik ke Master Data.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCustomerChanges}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+          >
+            Tinjau Perubahan Pelanggan <ArrowUpRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Executive Header */}
       <div className="flex flex-col gap-4 rounded-2xl border border-amber-500/30 bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/30 p-5 md:flex-row md:items-center md:justify-between">
         <div>

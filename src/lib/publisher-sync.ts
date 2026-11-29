@@ -12,6 +12,10 @@ export interface RegisteredTenantRecord {
   email: string;
   phone: string;
   city: string;
+  npwp?: string;
+  address?: string;
+  tagline?: string;
+  customDomain?: string;
   platform: "web" | "android";
   editionId: "starter" | "pro" | "enterprise" | "sovereign";
   licenseStatus: "free_umkm" | "trial" | "active" | "grace_period" | "expired" | "suspended";
@@ -135,6 +139,10 @@ async function ensureRegistrationTable(): Promise<boolean> {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS password_hash TEXT;
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS npwp TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS tagline TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS custom_domain TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_pub_tenant_reg_created
         ON publisher_tenant_registrations (created_at DESC);
     `);
@@ -153,6 +161,10 @@ function mapRow(row: Record<string, unknown>): RegisteredTenantRecord {
     email: String(row.email),
     phone: String(row.phone ?? ""),
     city: String(row.city ?? "Indonesia"),
+    npwp: row.npwp ? String(row.npwp) : "",
+    address: row.address ? String(row.address) : "",
+    tagline: row.tagline ? String(row.tagline) : "",
+    customDomain: row.custom_domain ? String(row.custom_domain) : "",
     platform: String(row.platform) === "android" ? "android" : "web",
     editionId: (["starter", "pro", "enterprise", "sovereign"].includes(String(row.edition_id))
       ? String(row.edition_id)
@@ -470,4 +482,125 @@ export async function authenticateRegisteredTenant(
     return { ok: false, error: "Kata sandi tidak cocok. Klik 'Lupa Sandi' untuk mereset." };
   }
   return { ok: true, tenant: memTenant };
+}
+
+export async function findRegisteredTenantByEmail(
+  emailRaw: string,
+): Promise<RegisteredTenantRecord | null> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) return null;
+  const dbReady = await ensureRegistrationTable();
+  if (dbReady) {
+    try {
+      const pool = getDbPool();
+      const res = await pool.query(
+        `SELECT * FROM publisher_tenant_registrations WHERE lower(email) = $1 LIMIT 1`,
+        [email],
+      );
+      if (res.rows[0]) {
+        const mapped = mapRow(res.rows[0] as Record<string, unknown>);
+        getMemoryRegistry().set(email, mapped);
+        return mapped;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return getMemoryRegistry().get(email) ?? null;
+}
+
+/**
+ * Updates a customer's business profile inside `publisher_tenant_registrations`
+ * and returns both the previous snapshot and the updated tenant record so
+ * Publisher HQ receives an exact field-by-field diff.
+ */
+export async function updateRegisteredTenantProfile(input: {
+  email: string;
+  businessName?: string;
+  fullName?: string;
+  phone?: string;
+  city?: string;
+  npwp?: string;
+  address?: string;
+  tagline?: string;
+  customDomain?: string;
+}): Promise<{ previous: RegisteredTenantRecord | null; updated: RegisteredTenantRecord }> {
+  const email = input.email.trim().toLowerCase();
+  const previous = await findRegisteredTenantByEmail(email);
+  const nowIso = new Date().toISOString();
+  const stableId =
+    previous?.id ||
+    `ten-live-${createHash("sha256").update(email).digest("hex").slice(0, 12)}`;
+
+  const nextRecord: RegisteredTenantRecord = {
+    id: stableId,
+    fullName: (input.fullName?.trim() || previous?.fullName || input.businessName?.trim() || email).slice(0, 140),
+    businessName: (input.businessName?.trim() || previous?.businessName || email).slice(0, 160),
+    email,
+    phone: input.phone !== undefined ? input.phone.trim().slice(0, 40) : (previous?.phone ?? ""),
+    city: input.city !== undefined ? (input.city.trim() || "Indonesia").slice(0, 80) : (previous?.city ?? "Indonesia"),
+    npwp: input.npwp !== undefined ? input.npwp.trim().slice(0, 40) : (previous?.npwp ?? ""),
+    address: input.address !== undefined ? input.address.trim().slice(0, 260) : (previous?.address ?? ""),
+    tagline: input.tagline !== undefined ? input.tagline.trim().slice(0, 160) : (previous?.tagline ?? ""),
+    customDomain: input.customDomain !== undefined ? input.customDomain.trim().slice(0, 160) : (previous?.customDomain ?? ""),
+    platform: previous?.platform ?? "web",
+    editionId: previous?.editionId ?? "starter",
+    licenseStatus: previous?.licenseStatus ?? "free_umkm",
+    trialStartedAt: previous?.trialStartedAt ?? nowIso,
+    trialEndsAt: previous?.trialEndsAt ?? "2099-12-31T23:59:59.000Z",
+    licenseKey: previous?.licenseKey ?? null,
+    createdAt: previous?.createdAt ?? nowIso,
+    updatedAt: nowIso,
+  };
+
+  getMemoryRegistry().set(email, nextRecord);
+
+  const dbReady = await ensureRegistrationTable();
+  if (dbReady) {
+    try {
+      const pool = getDbPool();
+      const res = await pool.query(
+        `INSERT INTO publisher_tenant_registrations
+          (id, full_name, business_name, email, phone, city, npwp, address, tagline, custom_domain, platform, edition_id, license_status, trial_started_at, trial_ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::timestamptz, $15::timestamptz)
+         ON CONFLICT (email) DO UPDATE SET
+           full_name = EXCLUDED.full_name,
+           business_name = EXCLUDED.business_name,
+           phone = EXCLUDED.phone,
+           city = EXCLUDED.city,
+           npwp = EXCLUDED.npwp,
+           address = EXCLUDED.address,
+           tagline = EXCLUDED.tagline,
+           custom_domain = EXCLUDED.custom_domain,
+           updated_at = now()
+         RETURNING *`,
+        [
+          nextRecord.id,
+          nextRecord.fullName,
+          nextRecord.businessName,
+          nextRecord.email,
+          nextRecord.phone,
+          nextRecord.city,
+          nextRecord.npwp ?? "",
+          nextRecord.address ?? "",
+          nextRecord.tagline ?? "",
+          nextRecord.customDomain ?? "",
+          nextRecord.platform,
+          nextRecord.editionId,
+          nextRecord.licenseStatus,
+          nextRecord.trialStartedAt,
+          nextRecord.trialEndsAt,
+        ],
+      );
+      if (res.rows[0]) {
+        const saved = mapRow(res.rows[0] as Record<string, unknown>);
+        getMemoryRegistry().set(email, saved);
+        return { previous, updated: saved };
+      }
+    } catch {
+      // Fallback already persisted in memory
+    }
+  }
+
+  return { previous, updated: nextRecord };
 }
