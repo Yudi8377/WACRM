@@ -38,9 +38,9 @@ export default function MarketingTermsPage() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="font-heading text-base font-bold text-zinc-900">4. Kontak &amp; Penyelesaian Sengketa</h2>
+        <h2 className="font-heading text-base font-bold text-zinc-900">4. Identitas Pengelola, Kontak &amp; Penyelesaian Sengketa</h2>
         <p>
-          Syarat ini tunduk pada hukum Republik Indonesia. Untuk bantuan hukum atau SLA korporasi, hubungi <strong>enterprise@wacrm.id</strong>.
+          Platform WACRM Commercial OS dikelola oleh <strong>Dwi Wahyudi</strong> (NIB OSS <strong>0501230020535</strong> · KBLI 62090 <em>Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya</em> · Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa Timur 61316). Syarat ini tunduk pada hukum Republik Indonesia. Untuk bantuan hukum atau SLA bisnis, hubungi <strong>enterprise@wacrm.id</strong> atau telepon/WhatsApp <strong>+62 857-3077-0366</strong>.
         </p>
       </section>
     </MarketingLegalShell>

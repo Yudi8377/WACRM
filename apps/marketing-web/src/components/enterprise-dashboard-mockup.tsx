@@ -25,7 +25,7 @@ export function EnterpriseDashboardMockup() {
           <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
           <span className="ml-2 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-0.5 font-mono text-[10px] text-slate-400">
-            WACRM Enterprise v5.3.1 · Akses Privat Terenkripsi TLS 1.3
+            WACRM Enterprise v5.3.5 · Akses Privat Terenkripsi TLS 1.3
           </span>
         </div>
         <div className="flex flex-wrap gap-1">

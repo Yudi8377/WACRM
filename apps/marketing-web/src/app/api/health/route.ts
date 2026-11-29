@@ -4,7 +4,14 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     app: "wacrm-enterprise-website",
-    version: "5.3.2",
+    version: "5.3.5",
+    legalEntity: {
+      owner: "Dwi Wahyudi",
+      nib: "0501230020535",
+      kbli: "62090",
+      kbliTitle: "Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya",
+      city: "Kota Mojokerto, Jawa Timur 61316",
+    },
     uiSystem: "made-corporate-adaptive",
     licenseModel: "pure-free-no-copyright-original-code",
     zeroPublicClientAppLink: true,

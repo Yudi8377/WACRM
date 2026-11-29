@@ -4,16 +4,16 @@ import { MarketingLegalShell } from "@/components/legal-shell";
 export const metadata: Metadata = {
   title: "Kebijakan Privasi (UU PDP No. 27/2022) — WACRM Enterprise",
   description:
-    "Kebijakan privasi, perlindungan data pribadi UU PDP, integrasi Meta WhatsApp Cloud API, dan prosedur penghapusan data PT WACRM Digital Nusantara.",
+    "Kebijakan privasi, perlindungan data pribadi UU PDP, integrasi Meta WhatsApp Cloud API, dan prosedur penghapusan data WACRM Commercial OS (Dwi Wahyudi · NIB OSS 0501230020535).",
 };
 
 export default function MarketingPrivacyPage() {
   return (
     <MarketingLegalShell
       activePath="/privacy"
-      badge="Kepatuhan UU No. 27 Tahun 2022 (UU PDP) · Meta API · Payment Gateway"
+      badge="Kepatuhan UU No. 27 Tahun 2022 (UU PDP) · NIB OSS 0501230020535 · Meta API"
       title="Kebijakan Privasi & Perlindungan Data Pribadi"
-      subtitle="Komitmen resmi PT WACRM Digital Nusantara terhadap keamanan, kerahasiaan, dan transparansi pemrosesan data pribadi serta data bisnis pelanggan."
+      subtitle="Komitmen resmi WACRM Commercial OS (Dwi Wahyudi · NIB OSS 0501230020535 · KBLI 62090, Kota Mojokerto, Jawa Timur) terhadap keamanan, kerahasiaan, dan transparansi pemrosesan data pribadi serta data bisnis pelanggan."
       effectiveDate="26 November 2026"
     >
       <section className="space-y-2">
@@ -43,6 +43,16 @@ export default function MarketingPrivacyPage() {
         <h2 className="font-heading text-base font-bold text-zinc-900">4. Hak Subjek Data &amp; Penghapusan Data (Meta &amp; Google Play Compliance)</h2>
         <p>
           Anda berhak meminta akses, koreksi, ekspor data mandiri (Excel/CSV/JSON/PDF), maupun penghapusan permanen data akun dan tenant dengan mengirim permintaan ke <strong>privacy@wacrm.id</strong> (diproses maksimal <strong>7 × 24 jam kerja</strong> setelah verifikasi identitas pemilik akun).
+        </p>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-heading text-base font-bold text-zinc-900">5. Identitas Pengelola &amp; Kontak Resmi (OSS BKPM)</h2>
+        <p>
+          Platform WACRM Commercial OS dikelola secara resmi oleh <strong>Dwi Wahyudi</strong> berdasarkan Perizinan Berusaha Berbasis Risiko Sistem OSS Republik Indonesia — <strong>NIB: 0501230020535</strong> (Terbit 5 Januari 2023), <strong>KBLI 62090</strong> (<em>Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya</em>), beralamat usaha di <strong>Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa Timur 61316</strong>.
+        </p>
+        <p>
+          Kontak DPO &amp; layanan hukum: <strong>privacy@wacrm.id</strong> atau telepon/WhatsApp resmi <strong>+62 857-3077-0366</strong>.
         </p>
       </section>
     </MarketingLegalShell>

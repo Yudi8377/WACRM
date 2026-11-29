@@ -100,11 +100,11 @@ const TESTIMONIALS = [
 ];
 
 const TRUST_BADGES = [
+  { title: "NIB OSS Resmi", sub: "0501230020535 · KBLI 62090" },
   { title: "PSAK 72", sub: "Akuntansi Balance" },
-  { title: "AES-256-GCM", sub: "Enkripsi Data" },
-  { title: "TLS 1.3", sub: "Keamanan Koneksi" },
-  { title: "PostgreSQL RLS", sub: "Isolasi Multi-Tenant" },
-  { title: "Android v5.3.2", sub: "Signed Release APK" },
+  { title: "AES-256-GCM", sub: "Enkripsi & TLS 1.3" },
+  { title: "PostgreSQL RLS", sub: "Neon Cloud Auth" },
+  { title: "Android v5.3.5", sub: "R8 APK + Play AAB" },
   { title: "Windows .EXE", sub: "Offline Installer" },
 ];
 
@@ -193,10 +193,13 @@ export default function MadeCorporateEnterprisePage() {
       <div className="hidden border-b border-zinc-200 bg-[#F5F5F5] text-xs text-[#666666] lg:block">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-2">
           <div className="flex items-center gap-5">
-            <span className="inline-flex items-center gap-1.5">
+            <a
+              href="tel:+6285730770366"
+              className="inline-flex items-center gap-1.5 transition hover:text-[#00A885]"
+            >
               <Phone className="h-3.5 w-3.5 text-[#00A885]" />
-              Konsultan AI 24/7 Aktif
-            </span>
+              +62 857-3077-0366 · Konsultan AI 24/7
+            </a>
             <span className="inline-flex items-center gap-1.5">
               <Mail className="h-3.5 w-3.5 text-[#00A885]" />
               enterprise@wacrm.id
@@ -211,9 +214,9 @@ export default function MadeCorporateEnterprisePage() {
               Kebijakan Privasi (UU PDP No. 27/2022)
             </a>
             <span className="inline-flex items-center gap-1 font-semibold text-[#00A885]">
-              <Lock className="h-3.5 w-3.5" /> Akses Aplikasi Privat Terlindungi
+              <Lock className="h-3.5 w-3.5" /> NIB OSS 0501230020535
             </span>
-            <span className="text-[#888888]">WACRM Commercial OS v5.3.3</span>
+            <span className="text-[#888888]">WACRM Commercial OS v5.3.5</span>
           </div>
         </div>
       </div>
@@ -230,7 +233,7 @@ export default function MadeCorporateEnterprisePage() {
                 WACRM<span className="text-[#00A885]">.</span>
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-widest text-[#797979]">
-                Enterprise v5.3.2
+                Enterprise v5.3.5
               </div>
             </div>
           </a>
@@ -428,7 +431,7 @@ export default function MadeCorporateEnterprisePage() {
               {
                 icon: Smartphone,
                 title: "Adaptif Android, Tablet & Windows",
-                desc: "Dirancang responsif untuk layar HP Android, Tablet, Web Desktop, hingga installer native APK Android v5.3.2 & Windows .EXE.",
+                desc: "Dirancang adaptif penuh untuk layar HP Android (Edge-to-Edge Safe Insets), Tablet, dan Web Desktop — lengkap dengan APK Android v5.3.5 Signed Release (R8 1,98 MB, Play Protect Hardened & Google Play AAB), sinkronisasi akun Neon Cloud lintas perangkat, serta Windows Offline Installer .EXE.",
               },
             ].map((feat) => {
               const Icon = feat.icon;
@@ -544,8 +547,12 @@ export default function MadeCorporateEnterprisePage() {
 
               <p className="mt-5 text-sm leading-relaxed text-[#666666]">
                 Tidak perlu lagi membayar 5 aplikasi terpisah untuk chat WhatsApp, kasir toko,
-                manajemen gudang, absensi HRD, dan laporan pajak. PT WACRM Digital Nusantara
-                menyatukan seluruh siklus operasional bisnis Anda dalam satu sistem yang mulai dari{" "}
+                manajemen gudang, absensi HRD, dan laporan pajak. Dikembangkan secara resmi oleh{" "}
+                <strong className="text-[#222222]">Dwi Wahyudi</strong> (NIB OSS{" "}
+                <span className="font-mono font-semibold text-[#008C6F]">0501230020535</span> ·
+                KBLI 62090 Aktivitas Teknologi Informasi &amp; Jasa Komputer Lainnya), WACRM
+                Commercial OS v5.3.5 menyatukan seluruh siklus operasional bisnis Anda dalam satu
+                sistem yang adaptif di HP Android, Tablet, dan Windows — mulai dari{" "}
                 <strong className="text-[#222222]">Rp 0 Gratis Selamanya untuk UMKM</strong>.
               </p>
 
@@ -1026,17 +1033,32 @@ export default function MadeCorporateEnterprisePage() {
                 </span>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-                PT WACRM Digital Nusantara — Platform Enterprise Commercial OS v5.3.2 untuk CRM AI,
-                ERP Multi-Gudang FIFO, Kasir POS, HRD Payroll &amp; Akuntansi PSAK 72.
+                WACRM Commercial OS v5.3.5 — Dikelola oleh{" "}
+                <strong className="text-zinc-200">Dwi Wahyudi</strong> (NIB OSS:{" "}
+                <span className="font-mono text-[#00D4A8]">0501230020535</span> · KBLI 62090
+                Aktivitas Teknologi Informasi dan Jasa Komputer Lainnya) untuk CRM AI 24/7, ERP
+                Multi-Gudang FIFO, Kasir POS, HRD Payroll &amp; Akuntansi PSAK 72.
               </p>
               <div className="mt-4 space-y-2 text-xs text-zinc-400">
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#00A885]" />
-                  <span>Jakarta &amp; Jawa Timur, Indonesia</span>
+                <div className="flex items-start gap-2">
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00A885]" />
+                  <span>
+                    Jl. Randu Gede No. 7, Kel. Kedundung, Kec. Magersari, Kota Mojokerto, Jawa
+                    Timur 61316
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Globe className="h-3.5 w-3.5 shrink-0 text-[#00A885]" />
-                  <span>Cloud &amp; Native Android / Windows</span>
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-[#00A885]" />
+                  <a href="tel:+6285730770366" className="transition hover:text-[#00D4A8]">
+                    +62 857-3077-0366
+                  </a>
+                </div>
+                <div className="flex items-start gap-2">
+                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00A885]" />
+                  <span>
+                    OSS BKPM Terverifikasi (NIB · KBLI 62090 · K3L · Tata Ruang UMK · SPPL · Terbit
+                    5 Jan 2023)
+                  </span>
                 </div>
               </div>
             </div>
@@ -1089,11 +1111,20 @@ export default function MadeCorporateEnterprisePage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00A885]" />
-                  <span>Enkripsi TLS 1.3, AES-256-GCM &amp; RLS Multi-Tenant</span>
+                  <span>
+                    Enkripsi TLS 1.3, AES-256-GCM, Neon Cloud Auth Federation &amp; RLS Multi-Tenant
+                  </span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00A885]" />
-                  <span>Signed Release APK v5.3.2 &amp; Windows Offline Installer</span>
+                  <span>
+                    Signed Release APK v5.3.5 (1,98 MB + Google Play AAB) &amp; Windows Offline
+                    Installer .EXE
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00A885]" />
+                  <span>Adaptif HP Android, Tablet &amp; Desktop · Patuh UU PDP No. 27/2022</span>
                 </li>
               </ul>
             </div>
@@ -1104,8 +1135,8 @@ export default function MadeCorporateEnterprisePage() {
         <div className="border-t border-white/10 bg-[#1B1B1B] px-4 pb-20 pt-5 text-center text-xs text-zinc-400 sm:pb-5">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
             <span>
-              © {new Date().getFullYear()} PT WACRM Digital Nusantara · Pure-Free Original Enterprise
-              UI
+              © {new Date().getFullYear()} WACRM Commercial OS · Dwi Wahyudi (NIB OSS 0501230020535
+              · KBLI 62090)
             </span>
             <div className="flex flex-wrap items-center justify-center gap-3 text-[11px]">
               <a href="/privacy" className="text-zinc-300 transition hover:text-[#00D4A8]">

@@ -1,8 +1,8 @@
 {
   "name": "wacrm-enterprise-website",
-  "version": "5.3.1",
+  "version": "5.3.5",
   "private": true,
-  "description": "Official Pure-Free No-Copyright Enterprise Marketing & Gated Registration Website for WACRM by PT WACRM Digital Nusantara.",
+  "description": "Official Enterprise Marketing & Gated Registration Website for WACRM Commercial OS v5.3.5 (Dwi Wahyudi · NIB OSS 0501230020535 · KBLI 62090).",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3002",
     "build": "next build",

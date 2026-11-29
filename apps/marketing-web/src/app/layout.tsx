@@ -10,14 +10,14 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "WACRM Enterprise v5.3.2 — Platform CRM AI, ERP Gudang, POS & Akuntansi PSAK 72",
+  title: "WACRM Enterprise v5.3.5 — Platform CRM AI, ERP Gudang, POS & Akuntansi PSAK 72",
   description:
-    "Platform bisnis terpadu PT WACRM Digital Nusantara: 11 Agen AI WhatsApp CRM 24/7, ERP Multi-Cabang FIFO, Kasir POS QR/Barcode, HRD Payroll & Akuntansi PSAK 72. Responsif di HP Android, Tablet & Desktop.",
+    "Platform bisnis terpadu resmi WACRM (Dwi Wahyudi · NIB OSS 0501230020535 · KBLI 62090 Aktivitas Teknologi Informasi & Jasa Komputer Lainnya, Kota Mojokerto, Jawa Timur): 11 Agen AI WhatsApp CRM 24/7, ERP Multi-Cabang FIFO, Kasir POS QR/Barcode, HRD Payroll & Akuntansi PSAK 72. Adaptif HP Android v5.3.5, Tablet & Windows.",
   robots: { index: true, follow: true },
   openGraph: {
-    title: "WACRM Enterprise — Otomasi CRM AI, ERP, POS & Akuntansi PSAK 72",
+    title: "WACRM Enterprise v5.3.5 — Otomasi CRM AI, ERP, POS & Akuntansi PSAK 72",
     description:
-      "Satukan penjualan WhatsApp, stok multi-cabang, kasir POS, dan laporan keuangan PSAK 72 dalam satu platform Enterprise Indonesia.",
+      "Satukan penjualan WhatsApp, stok multi-cabang, kasir POS, dan laporan keuangan PSAK 72 dalam satu platform Enterprise Indonesia terverifikasi OSS NIB 0501230020535.",
     type: "website",
   },
 };

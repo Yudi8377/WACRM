@@ -42,7 +42,7 @@ export const COMMERCIAL_EDITIONS: EditionSpec[] = [
       "Inbox WhatsApp CRM & Katalog Produk",
       "Kasir POS Digital + Scan Barcode/QR",
       "Master Data Pelanggan & Laporan Harian",
-      "Akses Web & Android APK v5.3.2",
+      "Akses Web & Android APK v5.3.5 (Adaptif HP + Neon Cloud)",
     ],
     ctaLabel: "Daftar Gratis Sekarang",
   },
@@ -192,7 +192,7 @@ export const ENTERPRISE_FAQS = [
   },
   {
     q: "Bagaimana dengan kendala izin kamera, mikrofon, dan perangkat keras di Windows atau Android?",
-    a: "WACRM v5.3.1 dilengkapi Go-Commercial Offline Installer untuk Windows & Android APK Native yang secara otomatis mengonfigurasi kebijakan izin kamera (QR/Barcode scanner), mikrofon (Voice AI), USB/Serial printer thermal, serta Permissions-Policy browser sehingga langsung berfungsi tanpa konfigurasi rumit.",
+    a: "WACRM v5.3.5 dilengkapi Android APK Native Signed Release (1,98 MB teroptimasi R8, Google Play .AAB, izin kamera & mikrofon on-demand ramah Play Protect, layar adaptif Edge-to-Edge), sinkronisasi akun Neon Cloud lintas perangkat, serta Go-Commercial Windows Offline Installer .EXE untuk koneksi USB/Serial printer thermal secara instan.",
   },
   {
     q: "Apakah benar tersedia Edisi Starter UMKM Gratis Selamanya?",
