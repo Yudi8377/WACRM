@@ -1,29 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import {
+  AlertTriangle,
   Award,
   BarChart3,
   Briefcase,
   Building2,
   Calculator,
   CheckCircle2,
+  ClipboardList,
   Copy,
   Download,
   ExternalLink,
+  FileCheck2,
   FileSpreadsheet,
   Flame,
+  ImagePlus,
   Landmark,
   Layers,
   MapPin,
   Plus,
   Printer,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Sprout,
   Target,
+  Trash2,
   TrendingUp,
+  Upload,
   UserCheck,
   Users,
   X,
@@ -36,8 +44,10 @@ import {
   computeVillageAnalytics,
   DEFAULT_FORECAST_PARAMS,
   loadVillageEconomyState,
+  mergeLiveVillageOfficials,
   mergeLiveVillageProfiles,
   saveVillageEconomyState,
+  VILLAGE_ACTIVITY_CATEGORY_LABELS,
   VILLAGE_ACTIVITY_LABELS,
   VILLAGE_PACKAGES,
   VILLAGE_SECTOR_LABELS,
@@ -47,9 +57,15 @@ import {
   buildContextualVillageCsv,
   buildContextualVillageExcelHtml,
   buildContextualVillageReport,
+  buildOfficialKurLetterDoc,
+  buildOfficialSkuLetterDoc,
+  buildVillageCatalogPosterDoc,
   openContextualVillagePrintWindow,
+  sanitizeVillageLogoUrl,
 } from "@/lib/village-print-engine";
 import type {
+  VillageActivityCategory,
+  VillageActivityRecord,
   VillageActivityStatus,
   VillageBusinessCalcInput,
   VillageCommodityRecord,
@@ -143,13 +159,55 @@ const MENU_TABS: Array<{
     reportLabel: "Dokumen Proyeksi Ekonomi 1–5 Thn (RPJMDes/RKPDes)",
   },
   {
+    id: "activities",
+    label: "7. Kegiatan & Ketahanan Pangan",
+    shortLabel: "Kegiatan 20%",
+    icon: Sprout,
+    reportLabel: "Laporan Realisasi Kegiatan & Ketahanan Pangan 20% (LPJ)",
+  },
+  {
     id: "census_business",
-    label: "7. Sensus M11 & Skema Bisnis",
+    label: "8. Sensus M11 & Skema Bisnis",
     shortLabel: "Sensus & RAB",
     icon: Calculator,
     reportLabel: "Sensus BPS/BI M11 & Proposal RAB APBDes",
   },
 ];
+
+async function compressVillageLogoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file gambar logo."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File bukan format gambar yang valid (PNG/JPG/WebP)."));
+      img.onload = () => {
+        const maxDim = 320;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(48, Math.round((img.width || 240) * scale));
+        const height = Math.max(48, Math.round((img.height || 240) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        // Keep PNG transparency when small enough, otherwise fallback to WebP
+        let dataUrl = canvas.toDataURL("image/png");
+        if (dataUrl.length > 260_000) {
+          dataUrl = canvas.toDataURL("image/webp", 0.85);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function VillageEconomyView({
   profile,
@@ -183,8 +241,26 @@ export function VillageEconomyView({
   // Modals
   const [showVillageModal, setShowVillageModal] = useState(false);
   const [editingVillage, setEditingVillage] = useState<VillageOfficialProfile | null>(null);
+  const [editingDusunText, setEditingDusunText] = useState("");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [showProducerModal, setShowProducerModal] = useState(false);
   const [showCommodityModal, setShowCommodityModal] = useState(false);
+  const [showActivityModal, setShowActivityModal] = useState(false);
+
+  // Activity form state
+  const [aTitle, setATitle] = useState("");
+  const [aCategory, setACategory] = useState<VillageActivityCategory>("ketahanan_pangan");
+  const [aFunding, setAFunding] = useState<VillageActivityRecord["fundingSource"]>(
+    "Dana Desa 20% Ketahanan Pangan",
+  );
+  const [aBudget, setABudget] = useState("50000000");
+  const [aRealized, setARealized] = useState("35000000");
+  const [aUmkmCount, setAUmkmCount] = useState("20");
+  const [aCitizensCount, setACitizensCount] = useState("85");
+  const [aStatus, setAStatus] = useState<VillageActivityRecord["status"]>("berjalan");
+  const [aDateLabel, setADateLabel] = useState("Nov – Des 2026");
+  const [aPicName, setAPicName] = useState("Kasi Kesejahteraan & BUMDes");
+  const [aOutcome, setAOutcome] = useState("");
 
   // Producer form state
   const [pBizName, setPBizName] = useState("");
@@ -255,13 +331,26 @@ export function VillageEconomyView({
         const data = (await res.json()) as {
           remoteReachable?: boolean;
           profiles?: RemoteLiveVillageProfile[];
+          officials?: Array<Partial<VillageOfficialProfile>>;
         };
         const list = data.profiles ?? [];
+        const officials = data.officials ?? [];
         setLiveCount(list.length);
-        if (list.length > 0) {
-          updateStore((prev) => mergeLiveVillageProfiles(prev, list));
+        if (officials.length > 0 || list.length > 0) {
+          updateStore((prev) => {
+            let next = prev;
+            if (officials.length > 0) {
+              next = mergeLiveVillageOfficials(next, officials);
+            }
+            if (list.length > 0) {
+              next = mergeLiveVillageProfiles(next, list);
+            }
+            return next;
+          });
           if (!silent) {
-            onToast(`${list.length} profil UMKM Desa live tersinkron dari Neon PostgreSQL!`);
+            onToast(
+              `Sinkronisasi Neon berhasil (${list.length} UMKM live${officials.length > 0 ? ` · ${officials.length} profil/logo desa` : ""})!`,
+            );
           }
         } else if (!silent) {
           onToast(
@@ -300,8 +389,9 @@ export function VillageEconomyView({
         store.producers,
         store.commodities,
         forecastParams,
+        store.activities,
       ),
-    [activeVillage, forecastParams, store.commodities, store.producers],
+    [activeVillage, forecastParams, store.activities, store.commodities, store.producers],
   );
 
   const businessCalc = useMemo(
@@ -411,14 +501,19 @@ export function VillageEconomyView({
   function openEditVillageModal(existing?: VillageOfficialProfile) {
     if (existing) {
       setEditingVillage({ ...existing });
+      setEditingDusunText((existing.dusunList ?? []).join(", "));
     } else {
       const nextNum = store.villages.length + 1;
       const spec = VILLAGE_PACKAGES.desa_rintisan;
+      const defaultDusuns = ["Dusun Krajan", "Dusun Tengah", "Dusun Selatan"];
+      setEditingDusunText(defaultDusuns.join(", "));
       setEditingVillage({
         id: `vil-${Date.now().toString(36)}`,
         villageCode: `DESA-JTM-00${nextNum}`,
         accessPin: `20260${nextNum}`,
         villageName: "",
+        villageTagline: "",
+        logoDataUrl: "",
         kecamatan: "",
         kabupaten: "Kab. Kediri",
         provinsi: "Jawa Timur",
@@ -426,11 +521,12 @@ export function VillageEconomyView({
         phone: "",
         email: "",
         kepalaDesaName: "",
+        kepalaDesaNip: "",
         sekdesName: "",
         bumdesName: "",
         bumdesDirectorName: "",
         suratPrefix: `410/EKON-DS0${nextNum}`,
-        dusunList: ["Dusun Krajan", "Dusun Tengah", "Dusun Selatan"],
+        dusunList: defaultDusuns,
         packageId: "desa_rintisan",
         maxUmkmQuota: spec.defaultMaxUmkm,
         contractStartDate: new Date().toISOString().slice(0, 10),
@@ -445,6 +541,26 @@ export function VillageEconomyView({
     setShowVillageModal(true);
   }
 
+  async function handleLogoFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !editingVillage) return;
+    if (file.size > 5 * 1024 * 1024) {
+      onToast("Ukuran file logo maksimal 5 MB.", "error");
+      return;
+    }
+    setUploadingLogo(true);
+    try {
+      const dataUrl = await compressVillageLogoFile(file);
+      setEditingVillage((prev) => (prev ? { ...prev, logoDataUrl: dataUrl } : prev));
+      onToast("Logo Desa berhasil dimuat! Klik Simpan Profil Desa untuk menerapkan ke Kop Surat & Katalog.");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Gagal memproses gambar logo.", "error");
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = "";
+    }
+  }
+
   function handleSaveVillageProfile(e: FormEvent) {
     e.preventDefault();
     if (!editingVillage) return;
@@ -456,10 +572,15 @@ export function VillageEconomyView({
       onToast("Kode Desa & Nama Desa wajib diisi.", "error");
       return;
     }
+    const parsedDusuns = editingDusunText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     const saved: VillageOfficialProfile = {
       ...editingVillage,
       villageCode: cleanCode,
       villageName: editingVillage.villageName.trim(),
+      dusunList: parsedDusuns.length > 0 ? parsedDusuns : editingVillage.dusunList,
     };
     updateStore((prev) => {
       const exists = prev.villages.some((v) => v.id === saved.id);
@@ -472,8 +593,102 @@ export function VillageEconomyView({
         activeVillageCode: saved.villageCode,
       };
     });
+
+    // Persist Official Village Profile + Uploaded Village Logo to Neon PostgreSQL
+    void fetch("/api/village", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(saved),
+    }).catch(() => undefined);
+
     setShowVillageModal(false);
-    onToast(`Profil ${saved.villageName} (${saved.villageCode}) & Kop Surat Desa berhasil disimpan!`);
+    onToast(`Profil ${saved.villageName}, Logo Desa & Kop Surat Resmi berhasil disimpan & disinkronkan!`);
+  }
+
+  function handlePrintSkuLetter(producer: VillageProducerRecord) {
+    const doc = buildOfficialSkuLetterDoc(analytics, producer);
+    if (openContextualVillagePrintWindow(doc)) {
+      onToast(`Surat Keterangan Usaha (SKU) untuk "${producer.businessName}" siap dicetak!`);
+    } else {
+      onToast("Pop-up diblokir browser. Izinkan pop-up untuk mencetak SKU.", "error");
+    }
+  }
+
+  function handlePrintKurLetter(producer: VillageProducerRecord) {
+    const doc = buildOfficialKurLetterDoc(analytics, producer);
+    if (openContextualVillagePrintWindow(doc)) {
+      onToast(`Surat Rekomendasi KUR untuk "${producer.businessName}" siap dicetak!`);
+    } else {
+      onToast("Pop-up diblokir browser. Izinkan pop-up untuk mencetak Rekomendasi KUR.", "error");
+    }
+  }
+
+  function handlePrintCatalogPoster() {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://wacrm-publisher-hq.vercel.app";
+    const catalogUrl = `${origin}/desa/katalog?kode=${encodeURIComponent(activeVillage.villageCode)}`;
+    const doc = buildVillageCatalogPosterDoc(analytics, catalogUrl);
+    if (openContextualVillagePrintWindow(doc)) {
+      onToast(`Poster QR Katalog Produk Unggulan ${activeVillage.villageName} siap dicetak A4!`);
+    } else {
+      onToast("Pop-up diblokir browser. Izinkan pop-up untuk mencetak Poster QR.", "error");
+    }
+  }
+
+  function handleDeleteProducer(id: string, name: string) {
+    updateStore((prev) => ({
+      ...prev,
+      producers: prev.producers.filter((p) => p.id !== id),
+    }));
+    onToast(`Produsen "${name}" dihapus dari daftar desa.`);
+  }
+
+  function handleAddActivity(e: FormEvent) {
+    e.preventDefault();
+    if (!aTitle.trim()) return;
+    const rec: VillageActivityRecord = {
+      id: `act-${Date.now().toString(36)}`,
+      villageCode: activeVillage.villageCode,
+      title: aTitle.trim(),
+      category: aCategory,
+      fundingSource: aFunding,
+      budgetIdr: Math.max(0, Number.parseInt(aBudget, 10) || 0),
+      realizedIdr: Math.max(0, Number.parseInt(aRealized, 10) || 0),
+      beneficiaryUmkmCount: Math.max(0, Number.parseInt(aUmkmCount, 10) || 0),
+      beneficiaryCitizensCount: Math.max(0, Number.parseInt(aCitizensCount, 10) || 0),
+      status: aStatus,
+      dateLabel: aDateLabel.trim() || "2026",
+      picName: aPicName.trim() || activeVillage.sekdesName,
+      expectedOutcome: aOutcome.trim() || "Meningkatkan kapasitas produksi & serapan pasar UMKM desa.",
+    };
+    updateStore((prev) => ({
+      ...prev,
+      activities: [rec, ...prev.activities],
+    }));
+    setATitle("");
+    setAOutcome("");
+    setShowActivityModal(false);
+    onToast(`Kegiatan "${rec.title}" ditambahkan ke Buku Kegiatan & Ketahanan Pangan Desa!`);
+  }
+
+  function handleCycleActivityStatus(id: string) {
+    const order: VillageActivityRecord["status"][] = ["direncanakan", "berjalan", "selesai"];
+    updateStore((prev) => ({
+      ...prev,
+      activities: prev.activities.map((a) => {
+        if (a.id !== id) return a;
+        const nextIdx = (order.indexOf(a.status) + 1) % order.length;
+        return { ...a, status: order[nextIdx] };
+      }),
+    }));
+  }
+
+  function handleDeleteActivity(id: string) {
+    updateStore((prev) => ({
+      ...prev,
+      activities: prev.activities.filter((a) => a.id !== id),
+    }));
+    onToast("Kegiatan desa dihapus.");
   }
 
   function handleAddProducer(e: FormEvent) {
@@ -593,6 +808,7 @@ export function VillageEconomyView({
 
   const { kpis } = analytics;
   const activePkgSpec = VILLAGE_PACKAGES[activeVillage.packageId];
+  const activeSafeLogo = sanitizeVillageLogoUrl(activeVillage.logoDataUrl);
 
   // Multi-scenario SVG chart helper for Forecasting 1–5 Years
   const maxForecastGmv = Math.max(
@@ -607,59 +823,105 @@ export function VillageEconomyView({
       ====================================================================== */}
       <div className="rounded-3xl border border-teal-500/40 bg-gradient-to-br from-slate-900 via-teal-950/45 to-emerald-950/35 p-5 shadow-xl">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-3xl">
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-teal-400/40 bg-teal-500/15 px-3 py-1 text-[11px] font-extrabold text-teal-200">
-              <Landmark className="h-3.5 w-3.5" />
-              {mode === "village_portal"
-                ? `PORTAL COMMAND CENTER PEMERINTAH ${activeVillage.villageName.toUpperCase()}`
-                : "M12 · PROGRAM EKOSISTEM EKONOMI DESA & RADAR SENSUS UMKM (SMART VILLAGE)"}
-              <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 font-mono text-[10px] text-emerald-200">
-                {activeVillage.villageCode}
+          <div className="flex max-w-3xl items-start gap-3.5">
+            {/* Official Village Emblem / Logo Display */}
+            <button
+              type="button"
+              onClick={() => openEditVillageModal(activeVillage)}
+              title="Klik untuk mengganti Logo Desa & Kop Surat Resmi"
+              className="group relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-teal-400/50 bg-white/95 p-1.5 shadow-lg transition hover:border-emerald-300"
+            >
+              {activeSafeLogo ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={activeSafeLogo}
+                  alt={`Logo ${activeVillage.villageName}`}
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center text-teal-900">
+                  <Landmark className="h-6 w-6" />
+                  <span className="mt-0.5 text-[8px] font-extrabold leading-tight">LOGO DESA</span>
+                </div>
+              )}
+              <span className="absolute inset-x-0 bottom-0 bg-slate-950/80 py-0.5 text-[8px] font-bold text-emerald-300 opacity-0 transition group-hover:opacity-100">
+                Ubah Logo
               </span>
+            </button>
+            <div>
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-teal-400/40 bg-teal-500/15 px-3 py-1 text-[11px] font-extrabold text-teal-200">
+                <Landmark className="h-3.5 w-3.5" />
+                {mode === "village_portal"
+                  ? `PORTAL COMMAND CENTER PEMERINTAH ${activeVillage.villageName.toUpperCase()}`
+                  : "M12 · PROGRAM EKOSISTEM EKONOMI DESA & RADAR SENSUS UMKM (SMART VILLAGE)"}
+                <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 font-mono text-[10px] text-emerald-200">
+                  {activeVillage.villageCode}
+                </span>
+              </div>
+              <h2 className="mt-2 text-xl font-extrabold text-white md:text-2xl">
+                {activeVillage.villageName} · {activeVillage.kecamatan}, {activeVillage.kabupaten}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                Kepala Desa: <strong className="text-white">{activeVillage.kepalaDesaName}</strong> ·{" "}
+                {activeVillage.bumdesName} (<strong className="text-teal-200">{activeVillage.bumdesDirectorName}</strong>) ·
+                Paket <strong className="text-emerald-300">{activePkgSpec.name}</strong> (Kuota {kpis.totalRegisteredUmkm}/{activeVillage.maxUmkmQuota} UMKM · SDGs Desa 8: <strong className="text-cyan-300">{analytics.sdgsGoal8Score}/100</strong>)
+              </p>
             </div>
-            <h2 className="mt-2.5 text-xl font-extrabold text-white md:text-2xl">
-              {activeVillage.villageName} · {activeVillage.kecamatan}, {activeVillage.kabupaten}
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-300">
-              Kepala Desa: <strong className="text-white">{activeVillage.kepalaDesaName}</strong> ·{" "}
-              {activeVillage.bumdesName} (<strong className="text-teal-200">{activeVillage.bumdesDirectorName}</strong>) ·
-              Paket <strong className="text-emerald-300">{activePkgSpec.name}</strong> (Kuota {kpis.totalRegisteredUmkm}/{activeVillage.maxUmkmQuota} UMKM · Kontrak s.d. {activeVillage.contractEndDate})
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {mode === "publisher" && (
-              <>
-                <select
-                  aria-label="Pilih Desa Binaan"
-                  value={activeVillage.villageCode}
-                  onChange={(e) =>
-                    updateStore((prev) => ({ ...prev, activeVillageCode: e.target.value }))
-                  }
-                  className="rounded-xl border border-teal-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-teal-100 focus:border-teal-400 focus:outline-none"
-                >
-                  {store.villages.map((v) => (
-                    <option key={v.id} value={v.villageCode}>
-                      {v.villageCode} — {v.villageName} ({v.kabupaten})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => openEditVillageModal(activeVillage)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800"
-                >
-                  Edit Kop &amp; Profil Desa
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEditVillageModal()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-teal-400"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Tambah Desa Binaan
-                </button>
-              </>
+              <select
+                aria-label="Pilih Desa Binaan"
+                value={activeVillage.villageCode}
+                onChange={(e) =>
+                  updateStore((prev) => ({ ...prev, activeVillageCode: e.target.value }))
+                }
+                className="rounded-xl border border-teal-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-teal-100 focus:border-teal-400 focus:outline-none"
+              >
+                {store.villages.map((v) => (
+                  <option key={v.id} value={v.villageCode}>
+                    {v.villageCode} — {v.villageName} ({v.kabupaten})
+                  </option>
+                ))}
+              </select>
             )}
+
+            <button
+              type="button"
+              onClick={() => openEditVillageModal(activeVillage)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/40 bg-slate-900 px-3 py-2 text-xs font-bold text-teal-100 hover:bg-slate-800"
+            >
+              <ImagePlus className="h-3.5 w-3.5 text-emerald-300" />
+              Edit Kop, Logo &amp; Profil Desa
+            </button>
+
+            {mode === "publisher" && (
+              <button
+                type="button"
+                onClick={() => openEditVillageModal()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-teal-400"
+              >
+                <Plus className="h-3.5 w-3.5" /> Tambah Desa Binaan
+              </button>
+            )}
+
+            <a
+              href={`/desa/katalog?kode=${encodeURIComponent(activeVillage.villageCode)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" /> Katalog Publik Desa
+            </a>
+
+            <button
+              type="button"
+              onClick={handlePrintCatalogPoster}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
+            >
+              <QrCode className="h-3.5 w-3.5" /> Poster QR A4
+            </button>
 
             <button
               type="button"
@@ -738,6 +1000,64 @@ export function VillageEconomyView({
             "Laporan Eksekutif Kondisi Ekonomi Desa (Executive Brief Kades & BPD)",
             "Berisi kop Pemerintah Desa, indikator PDRB mikro desa, pemetaan kinerja per dusun, struktur sektor & kesimpulan rapat BPD/Kecamatan.",
           )}
+
+          {/* Radar Deteksi Dini (Early Warning System) + SDGs Desa 8 + Ketahanan Pangan */}
+          <div className="grid gap-3 lg:grid-cols-3">
+            <div className="rounded-2xl border border-teal-500/35 bg-gradient-to-br from-teal-950/60 to-slate-900 p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-extrabold uppercase text-teal-300">
+                  Indeks SDGs Desa Tujuan 8
+                </span>
+                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-extrabold text-emerald-300">
+                  {analytics.sdgsGoal8Score} / 100
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-teal-400 to-emerald-400"
+                  style={{ width: `${analytics.sdgsGoal8Score}%` }}
+                />
+              </div>
+              <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Ketahanan Pangan:</span>
+                <span className="font-extrabold text-emerald-300">
+                  {analytics.foodSecurity.statusLabel}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-amber-500/35 bg-amber-950/20 p-4 lg:col-span-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                <AlertTriangle className="h-3.5 w-3.5" /> Radar Deteksi Dini Ekonomi Desa (Aksi Prioritas Minggu Ini)
+              </div>
+              <div className="grid gap-2 md:grid-cols-3">
+                {analytics.earlyWarnings.map((w) => (
+                  <div
+                    key={w.id}
+                    className={`flex flex-col justify-between rounded-xl border p-2.5 text-[11px] ${
+                      w.severity === "critical"
+                        ? "border-rose-500/40 bg-rose-950/30"
+                        : w.severity === "warning"
+                          ? "border-amber-500/35 bg-slate-950/60"
+                          : "border-cyan-500/35 bg-cyan-950/25"
+                    }`}
+                  >
+                    <div>
+                      <div className="font-extrabold text-white">{w.title}</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-slate-300">{w.detail}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => selectTab(w.recommendedTab)}
+                      className="mt-2 w-full rounded-lg bg-slate-900 py-1 text-[10px] font-extrabold text-emerald-300 hover:bg-slate-800"
+                    >
+                      {w.actionLabel} →
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
 
           {/* 4 Main Executive KPI Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1069,6 +1389,7 @@ export function VillageEconomyView({
                   <th className="pb-2.5 text-right">Omzet &amp; Trx/Bln</th>
                   <th className="pb-2.5 text-right">Pekerja</th>
                   <th className="pb-2.5">Legalitas &amp; Inklusi</th>
+                  <th className="pb-2.5 text-right">Layanan Surat Resmi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
@@ -1133,6 +1454,34 @@ export function VillageEconomyView({
                             KUR
                           </span>
                         )}
+                      </div>
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintSkuLetter(p)}
+                          title="Cetak Surat Keterangan Usaha (SKU) Resmi Berkop & Berlogo Desa"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          <FileCheck2 className="h-3 w-3" /> SKU
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePrintKurLetter(p)}
+                          title="Cetak Surat Rekomendasi KUR Perbankan Berbasis Omzet Riil"
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/25"
+                        >
+                          <Award className="h-3 w-3" /> KUR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProducer(p.id, p.businessName)}
+                          title="Hapus produsen"
+                          className="rounded-lg border border-slate-800 p-1 text-slate-500 hover:border-rose-500/40 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -1330,6 +1679,7 @@ export function VillageEconomyView({
                     <th className="pb-2 text-right">Omzet Terverifikasi</th>
                     <th className="pb-2 text-right">Pekerja</th>
                     <th className="pb-2 text-center">Kesiapan Bank (NIB)</th>
+                    <th className="pb-2 text-right">Cetak Surat 1-Klik</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
@@ -1359,6 +1709,24 @@ export function VillageEconomyView({
                               Terbitkan NIB Dahulu
                             </span>
                           )}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handlePrintKurLetter(p)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-amber-300"
+                            >
+                              <Printer className="h-3 w-3" /> Surat KUR
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintSkuLetter(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                            >
+                              SKU
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1589,7 +1957,149 @@ export function VillageEconomyView({
       )}
 
       {/* =====================================================================
-          TAB 7: SENSUS RESMI M11 (BPS/BI) & KALKULATOR BISNIS / RAB APBDES
+          TAB 7: KEGIATAN DESA, KETAHANAN PANGAN (20% DANA DESA) & LPJ
+      ====================================================================== */}
+      {currentTab === "activities" && (
+        <div className="space-y-5">
+          {renderContextualPrintBar(
+            "activities",
+            "Laporan Realisasi Kegiatan Pemberdayaan UMKM & Ketahanan Pangan 20% (LPJ / Musdes)",
+            "Mencetak rekapitulasi pagu vs realisasi Dana Desa 20% Ketahanan Pangan, APBDes Pemberdayaan, penerima manfaat UMKM & status ketahanan pangan desa.",
+          )}
+
+          {/* Food Security Monitor + Dana Desa 20% KPIs */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/60 to-slate-900 p-4">
+              <div className="text-[11px] font-bold uppercase text-emerald-300">Status Ketahanan Pangan</div>
+              <div className="mt-1.5 text-base font-extrabold text-white">
+                {analytics.foodSecurity.statusLabel}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400">
+                {analytics.foodSecurity.foodProducersCount} produsen pangan · {analytics.foodSecurity.foodWorkersCount} pekerja warga
+              </div>
+            </div>
+            <div className="rounded-2xl border border-teal-500/35 bg-slate-900/90 p-4">
+              <div className="text-[11px] font-bold uppercase text-teal-300">Pasokan Pangan Desa / Bln</div>
+              <div className="mt-1.5 text-2xl font-extrabold text-white">
+                {analytics.foodSecurity.monthlyFoodSupplyUnits.toLocaleString("id-ID")}{" "}
+                <span className="text-xs font-semibold text-slate-400">unit</span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400">
+                Omzet pangan: <strong className="text-emerald-300">{fmtCompactRp(analytics.foodSecurity.monthlyFoodGmvIdr)}/bln</strong>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-amber-500/35 bg-slate-900/90 p-4">
+              <div className="text-[11px] font-bold uppercase text-amber-300">Serapan Dana Desa 20% Pangan</div>
+              <div className="mt-1.5 text-xl font-extrabold text-white">
+                {fmtCompactRp(analytics.foodSecurity.ketahananPanganRealizedIdr)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400">
+                dari Pagu {fmtCompactRp(analytics.foodSecurity.ketahananPanganBudgetIdr)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-cyan-500/35 bg-slate-900/90 p-4">
+              <div className="text-[11px] font-bold uppercase text-cyan-300">Total Program Pemberdayaan</div>
+              <div className="mt-1.5 text-2xl font-extrabold text-white">
+                {analytics.activities.length} Kegiatan
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400">
+                Menjangkau {analytics.activities.reduce((a, b) => a + b.beneficiaryUmkmCount, 0)} UMKM binaan
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-white">
+                <ClipboardList className="h-4 w-4 text-emerald-400" />
+                Buku Realisasi Program Ketahanan Pangan, Klinik Legalitas &amp; Pemberdayaan Desa
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Klik badge status kegiatan untuk memperbarui progres (Direncanakan → Berjalan → Selesai) untuk lampiran LPJ &amp; Musdes.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowActivityModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+            >
+              <Plus className="h-3.5 w-3.5" /> Catat Kegiatan Desa Baru
+            </button>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {analytics.activities.map((a) => {
+              const pct = a.budgetIdr > 0 ? Math.min(100, Math.round((a.realizedIdr / a.budgetIdr) * 100)) : 0;
+              return (
+                <div
+                  key={a.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/95 p-5"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded-full bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-teal-200">
+                        {VILLAGE_ACTIVITY_CATEGORY_LABELS[a.category]}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCycleActivityStatus(a.id)}
+                          title="Klik untuk ubah status progres"
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                            a.status === "selesai"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : a.status === "berjalan"
+                                ? "bg-cyan-500/20 text-cyan-200"
+                                : "bg-amber-500/20 text-amber-300"
+                          }`}
+                        >
+                          {a.status} ↻
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteActivity(a.id)}
+                          className="rounded-lg p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-300"
+                          title="Hapus kegiatan"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <h4 className="mt-2.5 text-sm font-extrabold text-white">{a.title}</h4>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Sumber: <strong className="text-amber-300">{a.fundingSource}</strong> · Jadwal: {a.dateLabel} · PIC: {a.picName}
+                    </p>
+                    <p className="mt-2 rounded-xl bg-slate-950/70 p-2.5 text-xs text-slate-300">
+                      {a.expectedOutcome}
+                    </p>
+                  </div>
+                  <div className="mt-4 space-y-2 border-t border-slate-800 pt-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-400">
+                        Realisasi: <strong className="text-emerald-300">{fmtRp(a.realizedIdr)}</strong> / {fmtRp(a.budgetIdr)}
+                      </span>
+                      <span className="font-extrabold text-white">{pct}%</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-400"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Penerima: <strong className="text-white">{a.beneficiaryUmkmCount} UMKM</strong></span>
+                      <span>Dampak Warga: <strong className="text-white">{a.beneficiaryCitizensCount} Orang</strong></span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 8: SENSUS RESMI M11 (BPS/BI) & KALKULATOR BISNIS / RAB APBDES
       ====================================================================== */}
       {currentTab === "census_business" && (
         <div className="space-y-6">
@@ -1923,7 +2433,120 @@ export function VillageEconomyView({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveVillageProfile} className="mt-4 space-y-3 text-xs">
+            <form onSubmit={handleSaveVillageProfile} className="mt-4 space-y-4 text-xs">
+              {/* ===============================================================
+                  CARD PICTURE — UPLOAD LOGO RESMI DESA / LAMBANG DAERAH
+              ================================================================ */}
+              <div className="rounded-2xl border border-teal-500/40 bg-gradient-to-br from-slate-950 via-teal-950/35 to-slate-950 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
+                      <ImagePlus className="h-4 w-4" />
+                      Card Picture · Logo Resmi Desa / Lambang Daerah
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Logo ini otomatis tampil di Header Portal Desa, Katalog Produk Publik, Poster QR A4, SKU, Surat KUR &amp; seluruh Kop Surat Laporan PDF A4.
+                    </p>
+                  </div>
+                  {sanitizeVillageLogoUrl(editingVillage.logoDataUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingVillage({ ...editingVillage, logoDataUrl: "" })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-900/50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Hapus Logo
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-3 grid items-center gap-4 sm:grid-cols-[136px_1fr]">
+                  {/* Square Logo Picture Card */}
+                  <label className="group relative flex aspect-square w-34 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-emerald-400/50 bg-white/95 p-2 text-center shadow-inner transition hover:border-emerald-300">
+                    {sanitizeVillageLogoUrl(editingVillage.logoDataUrl) ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={sanitizeVillageLogoUrl(editingVillage.logoDataUrl) ?? ""}
+                        alt="Preview Logo Desa"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center px-2 text-slate-700">
+                        <Upload className="h-7 w-7 text-teal-700" />
+                        <span className="mt-1.5 text-[10px] font-extrabold text-slate-900">
+                          Upload Logo Desa
+                        </span>
+                        <span className="mt-0.5 text-[9px] text-slate-500">PNG / JPG / WebP</span>
+                      </div>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={(e) => void handleLogoFileChange(e)}
+                      className="sr-only"
+                    />
+                    <span className="absolute inset-x-0 bottom-0 bg-slate-950/85 py-1 text-[9px] font-extrabold text-emerald-300 opacity-0 transition group-hover:opacity-100">
+                      {uploadingLogo ? "Memproses..." : "Pilih / Ganti Gambar"}
+                    </span>
+                  </label>
+
+                  {/* Live Miniature Kop Surat Official Preview */}
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl border border-slate-700 bg-white p-3 text-slate-900 shadow-sm">
+                      <div className="flex items-center gap-3 border-b-2 border-slate-900 pb-2">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-300 bg-slate-50 p-1">
+                          {sanitizeVillageLogoUrl(editingVillage.logoDataUrl) ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={sanitizeVillageLogoUrl(editingVillage.logoDataUrl) ?? ""}
+                              alt="Kop Logo"
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[7px] font-black leading-tight text-emerald-800">
+                              DESA<br />DIGITAL
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1 text-center">
+                          <div className="truncate text-[9px] font-bold uppercase text-slate-700">
+                            PEMERINTAH {(editingVillage.kabupaten || "KABUPATEN ...").toUpperCase()}
+                          </div>
+                          <div className="truncate text-[9px] font-bold uppercase text-slate-700">
+                            {(editingVillage.kecamatan || "KECAMATAN ...").toUpperCase()}
+                          </div>
+                          <div className="truncate text-[11px] font-black uppercase text-slate-950">
+                            PEMERINTAH {(editingVillage.villageName || "DESA ...").toUpperCase()}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-1 text-center text-[8.5px] text-slate-600">
+                        Pratinjau Kop Surat Resmi Cetak A4 / PDF · SKU · Rekomendasi KUR
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400">
+                        <Upload className="h-3.5 w-3.5" />
+                        {uploadingLogo
+                          ? "Mengompresi Logo..."
+                          : sanitizeVillageLogoUrl(editingVillage.logoDataUrl)
+                            ? "Ganti Gambar Logo"
+                            : "Pilih File Logo Desa"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={(e) => void handleLogoFileChange(e)}
+                          className="sr-only"
+                        />
+                      </label>
+                      <span className="text-[10px] text-slate-400">
+                        Otomatis dioptimasi &amp; disinkronkan ke Cloud Neon (transparan PNG didukung)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="block font-semibold text-slate-300">
                   Kode Desa *
@@ -2029,7 +2652,38 @@ export function VillageEconomyView({
                     className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
                   />
                 </label>
+                <label className="block font-semibold text-slate-300">
+                  NIP / Nomor SK Kepala Desa (Opsional di TTD SKU/Surat)
+                  <input
+                    value={editingVillage.kepalaDesaNip ?? ""}
+                    onChange={(e) =>
+                      setEditingVillage({ ...editingVillage, kepalaDesaNip: e.target.value })
+                    }
+                    placeholder="SK Bupati No. 188.45/..."
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Tagline / Slogan Unggulan Desa (Tampil di Katalog Publik)
+                  <input
+                    value={editingVillage.villageTagline ?? ""}
+                    onChange={(e) =>
+                      setEditingVillage({ ...editingVillage, villageTagline: e.target.value })
+                    }
+                    placeholder="Sentra Nanas Madu, Kopi & Agrowisata Lereng Kelud"
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
               </div>
+              <label className="block font-semibold text-slate-300">
+                Daftar Dusun / RW Desa (Pisahkan dengan koma)
+                <input
+                  value={editingDusunText}
+                  onChange={(e) => setEditingDusunText(e.target.value)}
+                  placeholder="Dusun Krajan, Dusun Sumberjo, Dusun Tegalrejo, Dusun Mulyorejo"
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                />
+              </label>
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="block font-semibold text-slate-300">
                   Paket Program Desa
@@ -2429,6 +3083,164 @@ export function VillageEconomyView({
                   className="rounded-xl bg-cyan-500 px-5 py-2 font-extrabold text-slate-950 hover:bg-cyan-400"
                 >
                   Simpan Komoditas
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL 4: CATAT KEGIATAN DESA & KETAHANAN PANGAN 20%
+      ====================================================================== */}
+      {showActivityModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-emerald-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-white">
+                Catat Kegiatan Pemberdayaan &amp; Ketahanan Pangan — {activeVillage.villageName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowActivityModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAddActivity} className="mt-4 space-y-3 text-xs">
+              <label className="block font-semibold text-slate-300">
+                Nama Kegiatan / Program Desa *
+                <input
+                  required
+                  value={aTitle}
+                  onChange={(e) => setATitle(e.target.value)}
+                  placeholder="Contoh: Bantuan Mesin Spinner & Rumah Kemasan UMKM Keripik"
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block font-semibold text-slate-300">
+                  Kategori Kegiatan
+                  <select
+                    value={aCategory}
+                    onChange={(e) => setACategory(e.target.value as VillageActivityCategory)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  >
+                    {(Object.keys(VILLAGE_ACTIVITY_CATEGORY_LABELS) as VillageActivityCategory[]).map(
+                      (k) => (
+                        <option key={k} value={k}>
+                          {VILLAGE_ACTIVITY_CATEGORY_LABELS[k]}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Sumber Pendanaan
+                  <select
+                    value={aFunding}
+                    onChange={(e) =>
+                      setAFunding(e.target.value as VillageActivityRecord["fundingSource"])
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  >
+                    <option value="Dana Desa 20% Ketahanan Pangan">Dana Desa 20% Ketahanan Pangan</option>
+                    <option value="APBDes Pemberdayaan">APBDes Pemberdayaan</option>
+                    <option value="Modal BUMDes">Modal BUMDes</option>
+                    <option value="CSR / Bantuan Dinas">CSR / Bantuan Dinas</option>
+                  </select>
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Pagu Anggaran (Rp)
+                  <input
+                    type="number"
+                    value={aBudget}
+                    onChange={(e) => setABudget(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Realisasi Serapan (Rp)
+                  <input
+                    type="number"
+                    value={aRealized}
+                    onChange={(e) => setARealized(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Penerima Manfaat (UMKM)
+                  <input
+                    type="number"
+                    value={aUmkmCount}
+                    onChange={(e) => setAUmkmCount(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Dampak Warga (Orang)
+                  <input
+                    type="number"
+                    value={aCitizensCount}
+                    onChange={(e) => setACitizensCount(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Jadwal Pelaksanaan
+                  <input
+                    value={aDateLabel}
+                    onChange={(e) => setADateLabel(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-300">
+                  Status Pelaksanaan
+                  <select
+                    value={aStatus}
+                    onChange={(e) =>
+                      setAStatus(e.target.value as VillageActivityRecord["status"])
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  >
+                    <option value="direncanakan">Direncanakan</option>
+                    <option value="berjalan">Sedang Berjalan</option>
+                    <option value="selesai">Selesai (Siap LPJ)</option>
+                  </select>
+                </label>
+              </div>
+              <label className="block font-semibold text-slate-300">
+                Pelaksana / PIC (Kasi / BUMDes / Kader)
+                <input
+                  value={aPicName}
+                  onChange={(e) => setAPicName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                />
+              </label>
+              <label className="block font-semibold text-slate-300">
+                Target Dampak &amp; Luaran (Output untuk LPJ / Musdes)
+                <textarea
+                  rows={2}
+                  value={aOutcome}
+                  onChange={(e) => setAOutcome(e.target.value)}
+                  placeholder="Contoh: Meningkatkan kapasitas produksi keripik nanas 2x lipat dan menambah 15 tenaga kerja ibu rumah tangga."
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowActivityModal(false)}
+                  className="rounded-xl border border-slate-700 px-4 py-2 font-bold text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-500 px-5 py-2 font-extrabold text-slate-950 hover:bg-emerald-400"
+                >
+                  Simpan Kegiatan Desa
                 </button>
               </div>
             </form>

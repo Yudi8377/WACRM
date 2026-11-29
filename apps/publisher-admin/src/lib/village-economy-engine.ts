@@ -1,11 +1,15 @@
 import type {
+  VillageActivityCategory,
+  VillageActivityRecord,
   VillageActivityStatus,
   VillageBusinessCalcInput,
   VillageBusinessCalcResult,
   VillageCommodityRecord,
   VillageComputedAnalytics,
   VillageDusunSummary,
+  VillageEarlyWarningItem,
   VillageEconomyStoreState,
+  VillageFoodSecuritySummary,
   VillageForecastParams,
   VillageForecastScenarioMetric,
   VillageForecastYearRow,
@@ -17,6 +21,15 @@ import type {
   VillageSectorId,
   VillageSectorSummary,
 } from "./village-economy-types";
+
+export const VILLAGE_ACTIVITY_CATEGORY_LABELS: Record<VillageActivityCategory, string> = {
+  ketahanan_pangan: "Ketahanan Pangan (20% Dana Desa)",
+  pelatihan_umkm: "Pelatihan & Pendampingan UMKM",
+  legalitas_halal_nib: "Klinik Legalitas (NIB / Halal / PIRT / QRIS)",
+  pasar_desa_pameran: "Pasar Desa, Bazar & Pameran Produk",
+  permodalan_bumdes: "Penguatan & Agregasi Modal BUMDes",
+  digitalisasi_sid: "Digitalisasi SID & Sensus UMKM",
+};
 
 export const VILLAGE_SECTOR_LABELS: Record<VillageSectorId, string> = {
   pertanian: "Pertanian & Hasil Bumi",
@@ -796,10 +809,104 @@ export function buildInitialVillageEconomyState(): VillageEconomyStoreState {
     },
   ];
 
+  const activities: VillageActivityRecord[] = [
+    {
+      id: "act-kdr-01",
+      villageCode: "DESA-KDR-001",
+      title: "Program Ketahanan Pangan 20% — Bibit Nanas Unggul, Pakan Petelur & Lumbung Beras Organik",
+      category: "ketahanan_pangan",
+      fundingSource: "Dana Desa 20% Ketahanan Pangan",
+      budgetIdr: 185_000_000,
+      realizedIdr: 162_500_000,
+      beneficiaryUmkmCount: 28,
+      beneficiaryCitizensCount: 145,
+      status: "berjalan",
+      dateLabel: "Jan – Des 2026",
+      picName: "Kasi Kesejahteraan & Gapoktan Tani Makmur",
+      expectedOutcome: "Meningkatkan kapasitas pasokan pangan desa +22% dan menjaga stabilitas harga hasil panen warga.",
+    },
+    {
+      id: "act-kdr-02",
+      villageCode: "DESA-KDR-001",
+      title: "Klinik 1-Hari Jadi NIB OSS, Sertifikasi Halal Gratis (SEHATI) & Aktivasi QRIS Massal",
+      category: "legalitas_halal_nib",
+      fundingSource: "APBDes Pemberdayaan",
+      budgetIdr: 18_500_000,
+      realizedIdr: 16_800_000,
+      beneficiaryUmkmCount: 36,
+      beneficiaryCitizensCount: 52,
+      status: "selesai",
+      dateLabel: "14 Oktober 2026",
+      picName: "Ahmad Fauzi, S.AP. (Sekdes) & Kader Digital",
+      expectedOutcome: "Target minimal 85% produsen aktif desa mengantongi NIB & QRIS untuk syarat pengajuan KUR & pemasaran modern.",
+    },
+    {
+      id: "act-kdr-03",
+      villageCode: "DESA-KDR-001",
+      title: "Penyertaan Modal Rumah Kemasan Vacuum & Etalase Oleh-Oleh BUMDes Agung Makmur",
+      category: "permodalan_bumdes",
+      fundingSource: "Modal BUMDes",
+      budgetIdr: 75_000_000,
+      realizedIdr: 68_000_000,
+      beneficiaryUmkmCount: 19,
+      beneficiaryCitizensCount: 44,
+      status: "berjalan",
+      dateLabel: "Mar – Nov 2026",
+      picName: "Rina Kartikasari, S.E. (Direktur BUMDes)",
+      expectedOutcome: "Menstandarkan kemasan keripik nanas, kopi & sambel pecel untuk masuk jaringan hotel & pusat oleh-oleh Kediri.",
+    },
+    {
+      id: "act-kdr-04",
+      villageCode: "DESA-KDR-001",
+      title: "Festival Panen Nanas, Pasar Tani & Pelatihan Jualan WhatsApp AI untuk Ibu-Ibu PKK",
+      category: "pasar_desa_pameran",
+      fundingSource: "CSR / Bantuan Dinas",
+      budgetIdr: 32_000_000,
+      realizedIdr: 12_000_000,
+      beneficiaryUmkmCount: 42,
+      beneficiaryCitizensCount: 320,
+      status: "direncanakan",
+      dateLabel: "18–20 Desember 2026",
+      picName: "PKK, Karang Taruna & BUMDes",
+      expectedOutcome: "Menghidupkan kembali produsen pasif/musiman dan membuka transaksi langsung dengan wisatawan akhir tahun.",
+    },
+    {
+      id: "act-mjk-01",
+      villageCode: "DESA-MJK-002",
+      title: "Ketahanan Pangan 20% — Greenhouse Hidroponik Slepi & Sentra Kopi Lereng Welirang",
+      category: "ketahanan_pangan",
+      fundingSource: "Dana Desa 20% Ketahanan Pangan",
+      budgetIdr: 140_000_000,
+      realizedIdr: 118_000_000,
+      beneficiaryUmkmCount: 18,
+      beneficiaryCitizensCount: 95,
+      status: "berjalan",
+      dateLabel: "Feb – Nov 2026",
+      picName: "Kasi Kesejahteraan & Kelompok Tani Slepi",
+      expectedOutcome: "Menyuplai sayur segar dan kopi lokal ke seluruh kafe & homestay kawasan wisata Trawas.",
+    },
+    {
+      id: "act-mjk-02",
+      villageCode: "DESA-MJK-002",
+      title: "Digitalisasi Tiket QRIS Wisata Sawah & Katalog Online UMKM Ketapanrame",
+      category: "digitalisasi_sid",
+      fundingSource: "APBDes Pemberdayaan",
+      budgetIdr: 22_000_000,
+      realizedIdr: 20_500_000,
+      beneficiaryUmkmCount: 24,
+      beneficiaryCitizensCount: 68,
+      status: "selesai",
+      dateLabel: "Agustus 2026",
+      picName: "Dwi Prasetyo, S.Kom. (Sekdes) & BUMDes",
+      expectedOutcome: "Transparansi pencatatan omzet wisata desa dan promosi produk oleh-oleh lewat QR di area wisata.",
+    },
+  ];
+
   return {
     villages,
     producers,
     commodities,
+    activities,
     activeVillageCode: villages[0].villageCode,
   };
 }
@@ -816,6 +923,7 @@ export function loadVillageEconomyState(): VillageEconomyStoreState {
       villages: parsed.villages,
       producers: parsed.producers ?? base.producers,
       commodities: parsed.commodities ?? base.commodities,
+      activities: parsed.activities && parsed.activities.length > 0 ? parsed.activities : base.activities,
       activeVillageCode: parsed.activeVillageCode || parsed.villages[0].villageCode,
     };
   } catch {
@@ -972,6 +1080,77 @@ export function mergeLiveVillageProfiles(
 }
 
 /**
+ * Merges official village metadata (including uploaded Village Logo, Kop Surat,
+ * Kepala Desa / BUMDes names & access PIN) synced from Neon PostgreSQL.
+ */
+export function mergeLiveVillageOfficials(
+  state: VillageEconomyStoreState,
+  remoteOfficials: Array<Partial<VillageOfficialProfile>>,
+): VillageEconomyStoreState {
+  if (!remoteOfficials || remoteOfficials.length === 0) return state;
+  const villages = [...state.villages];
+
+  for (const item of remoteOfficials) {
+    const code = String(item.villageCode ?? "").trim().toUpperCase();
+    if (!code) continue;
+    const idx = villages.findIndex((v) => v.villageCode === code);
+    if (idx >= 0) {
+      villages[idx] = {
+        ...villages[idx],
+        ...item,
+        villageCode: code,
+        dusunList:
+          Array.isArray(item.dusunList) && item.dusunList.length > 0
+            ? item.dusunList
+            : villages[idx].dusunList,
+      };
+    } else if (item.villageName) {
+      const spec = VILLAGE_PACKAGES[item.packageId ?? "desa_rintisan"];
+      villages.push({
+        id: item.id || `vil-cloud-${code.toLowerCase()}`,
+        villageCode: code,
+        accessPin: item.accessPin || "202601",
+        villageName: item.villageName,
+        villageTagline: item.villageTagline || "",
+        logoDataUrl: item.logoDataUrl,
+        kecamatan: item.kecamatan || "",
+        kabupaten: item.kabupaten || "",
+        provinsi: item.provinsi || "Jawa Timur",
+        balaiDesaAddress: item.balaiDesaAddress || "",
+        phone: item.phone || "",
+        email: item.email || "",
+        kepalaDesaName: item.kepalaDesaName || "Kepala Desa",
+        kepalaDesaNip: item.kepalaDesaNip || "",
+        sekdesName: item.sekdesName || "Sekretaris Desa",
+        bumdesName: item.bumdesName || `BUMDes ${item.villageName}`,
+        bumdesDirectorName: item.bumdesDirectorName || "Direktur BUMDes",
+        suratPrefix: item.suratPrefix || `410/${code}`,
+        dusunList:
+          Array.isArray(item.dusunList) && item.dusunList.length > 0
+            ? item.dusunList
+            : ["Dusun Krajan"],
+        packageId: item.packageId ?? "desa_rintisan",
+        maxUmkmQuota: item.maxUmkmQuota ?? spec.defaultMaxUmkm,
+        contractStartDate: item.contractStartDate || new Date().toISOString().slice(0, 10),
+        contractEndDate:
+          item.contractEndDate ||
+          new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        setupFeeIdr: item.setupFeeIdr ?? spec.defaultSetupFeeIdr,
+        annualFeeIdr: item.annualFeeIdr ?? spec.defaultAnnualFeeIdr,
+        bumdesRevSharePct: item.bumdesRevSharePct ?? spec.defaultBumdesRevSharePct,
+        totalPopulation: item.totalPopulation ?? 4500,
+        workingAgePopulation: item.workingAgePopulation ?? 2700,
+      });
+    }
+  }
+
+  return {
+    ...state,
+    villages,
+  };
+}
+
+/**
  * Generates a transparent 1–5 Year Village Economy Forecast across 3 scenarios
  * (Conservative / Baseline, Moderate / Pemdes Mentoring, Accelerated / Full BUMDes & Digitalization).
  */
@@ -1066,6 +1245,7 @@ export function computeVillageAnalytics(
   allProducers: VillageProducerRecord[],
   allCommodities: VillageCommodityRecord[],
   forecastParams: VillageForecastParams = DEFAULT_FORECAST_PARAMS,
+  allActivities: VillageActivityRecord[] = [],
 ): VillageComputedAnalytics {
   const producers = allProducers
     .filter((p) => p.villageCode === village.villageCode)
@@ -1074,6 +1254,8 @@ export function computeVillageAnalytics(
   const commodities = allCommodities
     .filter((c) => c.villageCode === village.villageCode)
     .sort((a, b) => b.monthlyGmvIdr - a.monthlyGmvIdr);
+
+  const activities = allActivities.filter((a) => a.villageCode === village.villageCode);
 
   const totalRegisteredUmkm = producers.length;
   const strongActiveCount = producers.filter((p) => p.activityStatus === "aktif_kuat").length;
@@ -1320,10 +1502,95 @@ export function computeVillageAnalytics(
     forecastParams,
   );
 
+  // Food Security (Ketahanan Pangan 20% Dana Desa) live aggregation
+  const foodSectors: VillageSectorId[] = ["pertanian", "peternakan_perikanan", "olahan_pangan"];
+  const foodProducers = producers.filter((p) => foodSectors.includes(p.sector));
+  const foodCommodities = commodities.filter((c) => foodSectors.includes(c.sector));
+  const foodActivities = activities.filter(
+    (a) => a.category === "ketahanan_pangan" || a.fundingSource === "Dana Desa 20% Ketahanan Pangan",
+  );
+  const monthlyFoodSupplyUnits = foodCommodities.reduce((acc, c) => acc + c.monthlyUnitsSold, 0);
+  const monthlyFoodGmvIdr = foodProducers.reduce((acc, p) => acc + p.monthlyGmvIdr, 0);
+  const foodWorkersCount = foodProducers.reduce(
+    (acc, p) => acc + p.permanentWorkers + p.seasonalWorkers,
+    0,
+  );
+  const foodSecurity: VillageFoodSecuritySummary = {
+    foodProducersCount: foodProducers.length,
+    foodCommoditiesCount: foodCommodities.length,
+    monthlyFoodSupplyUnits,
+    monthlyFoodGmvIdr,
+    foodWorkersCount,
+    statusLabel:
+      foodProducers.length >= 4 && monthlyFoodGmvIdr >= 100_000_000
+        ? "SURPLUS / SANGAT AMAN"
+        : foodProducers.length >= 2
+          ? "AMAN TERKENDALI"
+          : "PERLU PENGUATAN",
+    ketahananPanganBudgetIdr: foodActivities.reduce((a, b) => a + b.budgetIdr, 0),
+    ketahananPanganRealizedIdr: foodActivities.reduce((a, b) => a + b.realizedIdr, 0),
+  };
+
+  // Early Warning System (Radar Deteksi Dini Ekonomi Desa)
+  const earlyWarnings: VillageEarlyWarningItem[] = [];
+  if (passiveCount + needsMentoringCount > 0) {
+    earlyWarnings.push({
+      id: "ew-passive",
+      severity: passiveCount > 0 ? "critical" : "warning",
+      title: `${passiveCount} Produsen Pasif & ${needsMentoringCount} Perlu Pendampingan Segera`,
+      detail: `Segera tugaskan kader digital desa ke ${producers
+        .filter((p) => p.activityStatus === "pasif" || p.activityStatus === "perlu_pendampingan")
+        .slice(0, 2)
+        .map((p) => `${p.businessName} (${p.dusun})`)
+        .join(", ")} untuk pemulihan stok & pemasaran.`,
+      recommendedTab: "producers",
+      actionLabel: "Lihat Produsen Binaan",
+    });
+  }
+  const missingNib = producers.filter((p) => !p.hasNib).length;
+  const missingQris = producers.filter((p) => !p.hasQris).length;
+  if (missingNib > 0 || missingQris > 0) {
+    earlyWarnings.push({
+      id: "ew-legality",
+      severity: "warning",
+      title: `Gap Formalisasi: ${missingNib} UMKM Belum NIB · ${missingQris} Belum QRIS`,
+      detail:
+        "Jadwalkan Klinik 1-Hari Jadi NIB OSS & QRIS kolektif di Balai Desa agar UMKM siap menerima bantuan dinas & transaksi non-tunai.",
+      recommendedTab: "activities",
+      actionLabel: "Kelola Kegiatan Desa",
+    });
+  }
+  if (kurCandidateCount > 0) {
+    earlyWarnings.push({
+      id: "ew-kur",
+      severity: "info",
+      title: `${kurCandidateCount} UMKM Siap Dibuatkan SKU & Surat Rekomendasi KUR`,
+      detail:
+        "Riwayat transaksi terpantau sudah tersedia. Cetak 1-klik Surat Keterangan Usaha (SKU) & Rekomendasi KUR langsung dari Direktori Produsen.",
+      recommendedTab: "prospects",
+      actionLabel: "Cetak Rekomendasi KUR",
+    });
+  }
+
+  // SDGs Desa Tujuan 8 (Pertumbuhan Ekonomi Desa Merata) composite score 0-100
+  const sdgsGoal8Score = Math.min(
+    100,
+    Math.round(
+      digitalMaturityScore * 0.4 +
+        Math.min(100, workingAgeAbsorptionPct * 18) * 0.25 +
+        Math.min(100, femaleSharePct * 1.8) * 0.15 +
+        (foodSecurity.statusLabel === "SURPLUS / SANGAT AMAN" ? 95 : 75) * 0.2,
+    ),
+  );
+
   return {
     village,
     producers,
     commodities,
+    activities,
+    foodSecurity,
+    earlyWarnings,
+    sdgsGoal8Score,
     kpis: {
       totalRegisteredUmkm,
       activeUmkmCount,

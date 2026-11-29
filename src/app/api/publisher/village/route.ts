@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyPublisherSyncSecret } from "@/lib/publisher-sync";
 import {
+  listVillageOfficialProfiles,
   listVillageUmkmProfiles,
   normalizeVillageCode,
+  upsertVillageOfficialProfile,
   upsertVillageUmkmProfile,
 } from "@/lib/village-sync";
 
@@ -60,7 +62,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawCode = url.searchParams.get("code") || "";
   const villageCode = rawCode ? normalizeVillageCode(rawCode) : undefined;
-  const profiles = await listVillageUmkmProfiles(villageCode, 400);
+  const [profiles, officials] = await Promise.all([
+    listVillageUmkmProfiles(villageCode, 400),
+    listVillageOfficialProfiles(villageCode),
+  ]);
 
   return NextResponse.json({
     ok: true,
@@ -69,7 +74,42 @@ export async function GET(request: Request) {
     count: profiles.length,
     syncedAt: new Date().toISOString(),
     profiles,
+    officials,
   });
+}
+
+export async function PUT(request: Request) {
+  if (!verifyPublisherSyncSecret(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Unauthorized — X-Publisher-Sync-Secret tidak valid." },
+      { status: 401 },
+    );
+  }
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ ok: false, error: "Payload profil resmi desa tidak valid." }, { status: 400 });
+  }
+  const code = normalizeVillageCode(String(body.villageCode ?? ""));
+  if (code.length < 3) {
+    return NextResponse.json({ ok: false, error: "Kode Desa wajib diisi (min. 3 karakter)." }, { status: 400 });
+  }
+
+  // Validate logoDataUrl if present (safe image data URL or https URL, max 400KB)
+  if (typeof body.logoDataUrl === "string" && body.logoDataUrl.trim().length > 0) {
+    const logo = body.logoDataUrl.trim();
+    const isSafeData = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(logo);
+    const isSafeHttps = /^https:\/\/[^\s"'<>]+$/i.test(logo);
+    if ((!isSafeData && !isSafeHttps) || logo.length > 420_000) {
+      return NextResponse.json(
+        { ok: false, error: "Format logo desa tidak valid atau ukuran terlalu besar (maks. 300 KB)." },
+        { status: 400 },
+      );
+    }
+  }
+
+  const saved = await upsertVillageOfficialProfile(code, body);
+  return NextResponse.json({ ok: true, official: saved }, { status: 200 });
 }
 
 export async function POST(request: Request) {

@@ -50,12 +50,13 @@ export async function GET(request: Request) {
       });
     }
 
-    const payload = (await res.json()) as { profiles?: unknown[] };
+    const payload = (await res.json()) as { profiles?: unknown[]; officials?: unknown[] };
     return NextResponse.json({
       ok: true,
       remoteReachable: true,
       syncedAt: new Date().toISOString(),
       profiles: Array.isArray(payload.profiles) ? payload.profiles : [],
+      officials: Array.isArray(payload.officials) ? payload.officials : [],
     });
   } catch {
     return NextResponse.json({
@@ -63,7 +64,40 @@ export async function GET(request: Request) {
       remoteReachable: false,
       syncedAt: new Date().toISOString(),
       profiles: [],
+      officials: [],
     });
+  }
+}
+
+/**
+ * PUT /api/village
+ * Persists official village profile metadata (including Village Logo picture, Kop Surat,
+ * Kepala Desa / BUMDes names & access PIN) into Neon PostgreSQL so /desa & /desa/katalog
+ * stay synced across all devices.
+ */
+export async function PUT(request: Request) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ ok: false, error: "Payload profil resmi desa tidak valid." }, { status: 400 });
+  }
+
+  const baseUrl = getClientApiBaseUrl();
+  try {
+    const res = await fetch(`${baseUrl}/api/publisher/village`, {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        "x-publisher-sync-secret": getSyncSecret(),
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({ ok: res.ok }));
+    return NextResponse.json(data, { status: res.ok ? 200 : res.status });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal menyinkronkan profil & logo desa ke server Neon." },
+      { status: 502 },
+    );
   }
 }
 

@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { POST as postVillageProfile } from "@/app/api/village/profile/route";
-import { GET as getPublisherVillage, POST as postPublisherVillage } from "@/app/api/publisher/village/route";
+import {
+  GET as getPublisherVillage,
+  POST as postPublisherVillage,
+  PUT as putPublisherVillage,
+} from "@/app/api/publisher/village/route";
 import { getPublisherSyncSecret } from "@/lib/publisher-sync";
 import {
   listVillageUmkmProfiles,
@@ -123,5 +127,55 @@ describe("WACRM Village UMKM Profile Sync & Neon API Endpoints", () => {
     expect(postRes.status).toBe(201);
     const updatedList = await listVillageUmkmProfiles("DESA-KDR-001");
     expect(updatedList).toHaveLength(2);
+  });
+
+  it("persists and returns village_official_profiles including uploaded logoDataUrl via PUT/GET /api/publisher/village", async () => {
+    const sampleLogo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const putRes = await putPublisherVillage(
+      new Request("http://localhost/api/publisher/village", {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          "x-publisher-sync-secret": getPublisherSyncSecret(),
+        },
+        body: JSON.stringify({
+          villageCode: "DESA-KDR-001",
+          villageName: "Desa Sumberagung",
+          kepalaDesaName: "H. Sutrisno, S.Sos.",
+          logoDataUrl: sampleLogo,
+        }),
+      }),
+    );
+    expect(putRes.status).toBe(200);
+
+    // Rejects malicious javascript: logo URL
+    const badLogoRes = await putPublisherVillage(
+      new Request("http://localhost/api/publisher/village", {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          "x-publisher-sync-secret": getPublisherSyncSecret(),
+        },
+        body: JSON.stringify({
+          villageCode: "DESA-KDR-001",
+          logoDataUrl: "javascript:alert(1)",
+        }),
+      }),
+    );
+    expect(badLogoRes.status).toBe(400);
+
+    const getRes = await getPublisherVillage(
+      new Request("http://localhost/api/publisher/village?code=DESA-KDR-001", {
+        headers: { "x-publisher-sync-secret": getPublisherSyncSecret() },
+      }),
+    );
+    expect(getRes.status).toBe(200);
+    const data = (await getRes.json()) as {
+      ok: boolean;
+      officials: Array<{ villageCode: string; logoDataUrl?: string }>;
+    };
+    expect(data.ok).toBe(true);
+    expect(data.officials).toHaveLength(1);
+    expect(data.officials[0].logoDataUrl).toBe(sampleLogo);
   });
 });

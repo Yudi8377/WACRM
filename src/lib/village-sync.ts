@@ -71,6 +71,7 @@ const VALID_SECTORS: VillageSectorId[] = [
 
 const globalVillageStore = globalThis as unknown as {
   __wacrmVillageProfiles?: Map<string, LiveVillageUmkmRecord>;
+  __wacrmVillageOfficials?: Map<string, Record<string, unknown>>;
   __wacrmVillageTableReady?: boolean;
 };
 
@@ -81,8 +82,16 @@ function getMemoryStore(): Map<string, LiveVillageUmkmRecord> {
   return globalVillageStore.__wacrmVillageProfiles;
 }
 
+function getMemoryOfficialsStore(): Map<string, Record<string, unknown>> {
+  if (!globalVillageStore.__wacrmVillageOfficials) {
+    globalVillageStore.__wacrmVillageOfficials = new Map();
+  }
+  return globalVillageStore.__wacrmVillageOfficials;
+}
+
 export function resetMemoryVillageProfilesForTest(): void {
   globalVillageStore.__wacrmVillageProfiles?.clear();
+  globalVillageStore.__wacrmVillageOfficials?.clear();
 }
 
 export function normalizeVillageCode(raw: string): string {
@@ -130,6 +139,11 @@ async function ensureVillageTable(): Promise<boolean> {
       );
       CREATE INDEX IF NOT EXISTS idx_village_umkm_code
         ON village_umkm_profiles (village_code, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS village_official_profiles (
+        village_code TEXT PRIMARY KEY,
+        payload JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
     `);
     globalVillageStore.__wacrmVillageTableReady = true;
     return true;
@@ -394,3 +408,66 @@ export async function listVillageUmkmProfiles(
     .sort((a, b) => b.monthlyGmvIdr - a.monthlyGmvIdr || b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, safeLimit);
 }
+
+export async function upsertVillageOfficialProfile(
+  villageCode: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const code = normalizeVillageCode(villageCode);
+  const sanitized = {
+    ...payload,
+    villageCode: code,
+    updatedAt: new Date().toISOString(),
+  };
+
+  getMemoryOfficialsStore().set(code, sanitized);
+
+  const dbReady = await ensureVillageTable();
+  if (dbReady) {
+    try {
+      const pool = getDbPool();
+      await pool.query(
+        `INSERT INTO village_official_profiles (village_code, payload, updated_at)
+         VALUES ($1, $2::jsonb, now())
+         ON CONFLICT (village_code) DO UPDATE SET
+           payload = EXCLUDED.payload,
+           updated_at = now()`,
+        [code, JSON.stringify(sanitized)],
+      );
+    } catch {
+      // keep memory store
+    }
+  }
+
+  return sanitized;
+}
+
+export async function listVillageOfficialProfiles(
+  villageCode?: string,
+): Promise<Array<Record<string, unknown>>> {
+  const normalizedCode = villageCode ? normalizeVillageCode(villageCode) : "";
+  const dbReady = await ensureVillageTable();
+  if (dbReady) {
+    try {
+      const pool = getDbPool();
+      const res = normalizedCode
+        ? await pool.query(
+            `SELECT payload FROM village_official_profiles WHERE village_code = $1`,
+            [normalizedCode],
+          )
+        : await pool.query(
+            `SELECT payload FROM village_official_profiles ORDER BY updated_at DESC LIMIT 200`,
+          );
+      return res.rows
+        .map((r) => (r as { payload?: Record<string, unknown> }).payload)
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === "object"));
+    } catch {
+      // fall back to memory
+    }
+  }
+
+  return Array.from(getMemoryOfficialsStore().values()).filter(
+    (p) => !normalizedCode || String(p.villageCode ?? "") === normalizedCode,
+  );
+}
+

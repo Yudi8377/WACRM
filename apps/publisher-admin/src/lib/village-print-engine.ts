@@ -1,5 +1,6 @@
 import type { PublisherCompanyProfile } from "./publisher-types";
 import {
+  VILLAGE_ACTIVITY_CATEGORY_LABELS,
   VILLAGE_ACTIVITY_LABELS,
   VILLAGE_PACKAGES,
   VILLAGE_SECTOR_LABELS,
@@ -8,7 +9,20 @@ import type {
   VillageBusinessCalcResult,
   VillageComputedAnalytics,
   VillagePrintReportScope,
+  VillageProducerRecord,
 } from "./village-economy-types";
+
+export function sanitizeVillageLogoUrl(raw?: string | null): string | null {
+  const clean = (raw ?? "").trim();
+  if (!clean) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(clean)) {
+    return clean;
+  }
+  if (/^https:\/\/[^\s"'<>]+$/i.test(clean)) {
+    return clean;
+  }
+  return null;
+}
 
 export interface ContextualVillagePrintDocument {
   scope: VillagePrintReportScope;
@@ -54,9 +68,13 @@ function buildOfficialKopDesaHtml(
   lampiran: string,
 ): string {
   const { village } = analytics;
+  const safeLogo = sanitizeVillageLogoUrl(village.logoDataUrl);
+  const emblemHtml = safeLogo
+    ? `<div class="kop-emblem" style="padding:3px;background:#ffffff;border-color:#0f172a;"><img src="${safeLogo}" alt="Logo ${esc(village.villageName)}" style="width:100%;height:100%;object-fit:contain;border-radius:8px;" /></div>`
+    : `<div class="kop-emblem">DESA<br/>DIGITAL</div>`;
   return `
     <div class="kop-desa">
-      <div class="kop-emblem">DESA<br/>DIGITAL</div>
+      ${emblemHtml}
       <div class="kop-center">
         <div class="kop-line1">PEMERINTAH ${esc(village.kabupaten.toUpperCase())}</div>
         <div class="kop-line2">${esc(village.kecamatan.toUpperCase())}</div>
@@ -87,6 +105,10 @@ function buildOfficialSignatureBlock(
   rightName: string,
 ): string {
   const { village } = analytics;
+  const nipLine =
+    village.kepalaDesaNip && rightName === village.kepalaDesaName
+      ? `<div style="font-size:9px;color:#475569;margin-top:2px;">NIP / SK: ${esc(village.kepalaDesaNip)}</div>`
+      : "";
   return `
     <div class="sig-grid">
       <div class="sig-box">
@@ -100,6 +122,7 @@ function buildOfficialSignatureBlock(
         <div class="sig-role">${esc(rightRole)}</div>
         <div class="sig-space"></div>
         <div class="sig-name">${esc(rightName)}</div>
+        ${nipLine}
       </div>
     </div>
   `;
@@ -1142,6 +1165,138 @@ export function buildContextualVillageReport(params: {
   }
 
   // =========================================================================
+  // 7B. ACTIVITIES — Laporan Realisasi Kegiatan Desa, Ketahanan Pangan 20% & LPJ
+  // =========================================================================
+  if (scope === "activities") {
+    const docCode = buildSuratNumber(village.suratPrefix, "KEGIATAN-LPJ");
+    const title = `LAPORAN REALISASI KEGIATAN PEMBERDAYAAN UMKM & KETAHANAN PANGAN ${village.villageName.toUpperCase()}`;
+    const subtitle = "Pertanggungjawaban Serapan Dana Desa 20% Ketahanan Pangan, APBDes Pemberdayaan & Program BUMDes (Lampiran LPJ / LPPD / Musdes)";
+    const acts = analytics.activities;
+    const totalBudget = acts.reduce((a, b) => a + b.budgetIdr, 0);
+    const totalRealized = acts.reduce((a, b) => a + b.realizedIdr, 0);
+    const absorptionPct = totalBudget > 0 ? Math.round((totalRealized / totalBudget) * 100) : 0;
+    const totalBeneficiaryUmkm = acts.reduce((a, b) => a + b.beneficiaryUmkmCount, 0);
+
+    const rowsHtml = acts
+      .map((a, idx) => {
+        const pct = a.budgetIdr > 0 ? Math.round((a.realizedIdr / a.budgetIdr) * 100) : 0;
+        const statusCls =
+          a.status === "selesai" ? "pill-ok" : a.status === "berjalan" ? "pill-info" : "pill-warn";
+        return `
+          <tr>
+            <td class="ctr">${idx + 1}</td>
+            <td><strong>${esc(a.title)}</strong><br/><span style="font-size:9px;color:#475569;">${esc(VILLAGE_ACTIVITY_CATEGORY_LABELS[a.category])} · Jadwal: ${esc(a.dateLabel)}</span></td>
+            <td>${esc(a.fundingSource)}<br/><span style="font-size:9px;color:#64748b;">PIC: ${esc(a.picName)}</span></td>
+            <td class="num">${fmtRp(a.budgetIdr)}</td>
+            <td class="num"><strong>${fmtRp(a.realizedIdr)}</strong><br/><span style="font-size:9px;color:#047857;">Serapan ${pct}%</span></td>
+            <td class="num">${a.beneficiaryUmkmCount} UMKM<br/><span style="font-size:9px;color:#64748b;">${a.beneficiaryCitizensCount} warga</span></td>
+            <td class="ctr"><span class="pill ${statusCls}">${esc(a.status.toUpperCase())}</span></td>
+          </tr>`;
+      })
+      .join("");
+
+    const body = `
+      ${buildOfficialKopDesaHtml(analytics, docCode, "Laporan Realisasi Kegiatan Pemberdayaan Ekonomi, Ketahanan Pangan 20% Dana Desa & Serapan Anggaran", "1 Berkas Lampiran LPJ / Musdes")}
+      <div class="doc-banner">
+        <h1>${esc(title)}</h1>
+        <p>${esc(subtitle)}</p>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Pagu Kegiatan</div>
+          <div class="kpi-val">${fmtRp(totalBudget)}</div>
+          <div class="kpi-sub">${acts.length} Program Terdaftar</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Realisasi Serapan</div>
+          <div class="kpi-val">${fmtRp(totalRealized)}</div>
+          <div class="kpi-sub">Tingkat Serapan: ${absorptionPct}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Status Ketahanan Pangan</div>
+          <div class="kpi-val" style="font-size:11px;">${esc(analytics.foodSecurity.statusLabel)}</div>
+          <div class="kpi-sub">${analytics.foodSecurity.foodProducersCount} Produsen · ${analytics.foodSecurity.monthlyFoodSupplyUnits.toLocaleString("id-ID")} unit/bln</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Penerima Manfaat</div>
+          <div class="kpi-val">${totalBeneficiaryUmkm} UMKM</div>
+          <div class="kpi-sub">Indeks SDGs Desa 8: ${analytics.sdgsGoal8Score}/100</div>
+        </div>
+      </div>
+
+      <h2>I. Rekapitulasi Pelaksanaan Program Pemberdayaan &amp; Ketahanan Pangan Desa</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="ctr" style="width:28px;">No</th>
+            <th>Nama Kegiatan &amp; Kategori</th>
+            <th>Sumber Dana &amp; Pelaksana</th>
+            <th class="num">Pagu (IDR)</th>
+            <th class="num">Realisasi</th>
+            <th class="num">Manfaat</th>
+            <th class="ctr">Status</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml || `<tr><td colspan="7" class="ctr">Belum ada kegiatan desa yang dicatat.</td></tr>`}</tbody>
+      </table>
+
+      <div class="callout">
+        <strong>Evaluasi Ketahanan Pangan &amp; SDGs Desa Tujuan 8:</strong>
+        Sektor pangan ${esc(village.villageName)} ditopang oleh <strong>${analytics.foodSecurity.foodProducersCount} produsen pangan aktif</strong> dengan kapasitas pasokan <strong>${analytics.foodSecurity.monthlyFoodSupplyUnits.toLocaleString("id-ID")} unit/bulan</strong> (omzet pangan ${fmtRp(analytics.foodSecurity.monthlyFoodGmvIdr)}/bulan) dan menyerap <strong>${analytics.foodSecurity.foodWorkersCount} pekerja warga</strong>. Realisasi program ketahanan pangan &amp; pemberdayaan ini menjadi lampiran resmi LPJ APBDes dan bahan evaluasi Musyawarah Desa (Musdes).
+      </div>
+
+      ${buildOfficialSignatureBlock(
+        analytics,
+        `Sekretaris ${village.villageName} (PPKD)`,
+        village.sekdesName,
+        `Kepala ${village.villageName}`,
+        village.kepalaDesaName,
+      )}
+      <div class="footer-note">
+        <span>Dokumen Kontekstual Menu: Kegiatan Desa, Ketahanan Pangan 20% &amp; LPJ Pemberdayaan</span>
+        <span>${esc(docCode)} · Lampiran Resmi LPJ APBDes / LPPD / Musdes</span>
+      </div>
+    `;
+
+    return {
+      scope,
+      documentCode: docCode,
+      documentTitle: title,
+      subtitle,
+      filenameSlug: `lpj-kegiatan-ketahanan-pangan-${village.villageCode.toLowerCase()}-${dateStamp}`,
+      html: wrapA4PrintShell(title, body),
+      csvHeaders: [
+        "No",
+        "Nama Kegiatan",
+        "Kategori",
+        "Sumber Dana",
+        "Pagu Anggaran (IDR)",
+        "Realisasi (IDR)",
+        "Serapan (%)",
+        "Penerima UMKM",
+        "Penerima Warga",
+        "Status",
+        "Jadwal",
+        "Pelaksana / PIC",
+      ],
+      csvRows: acts.map((a, idx) => [
+        idx + 1,
+        a.title,
+        VILLAGE_ACTIVITY_CATEGORY_LABELS[a.category],
+        a.fundingSource,
+        a.budgetIdr,
+        a.realizedIdr,
+        a.budgetIdr > 0 ? Math.round((a.realizedIdr / a.budgetIdr) * 100) : 0,
+        a.beneficiaryUmkmCount,
+        a.beneficiaryCitizensCount,
+        a.status.toUpperCase(),
+        a.dateLabel,
+        a.picName,
+      ]),
+    };
+  }
+
+  // =========================================================================
   // 8. BUSINESS PROPOSAL — Proposal Penawaran & Simulasi RAB Program Desa
   // =========================================================================
   const pkgSpec = VILLAGE_PACKAGES[businessCalc?.input.packageId ?? village.packageId];
@@ -1345,4 +1500,260 @@ export function openContextualVillagePrintWindow(doc: ContextualVillagePrintDocu
   win.document.write(doc.html);
   win.document.close();
   return true;
+}
+
+/**
+ * 1-Click Official Village Economic Letter #1:
+ * SURAT KETERANGAN USAHA (SKU) RESMI BERBASIS DATA TRANSAKSI RIIL UMKM DESA
+ */
+export function buildOfficialSkuLetterDoc(
+  analytics: VillageComputedAnalytics,
+  producer: VillageProducerRecord,
+): ContextualVillagePrintDocument {
+  const { village } = analytics;
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const docCode = `470/${village.villageCode}/SKU/${dateStamp.replace(/-/g, "")}`;
+  const title = `SURAT KETERANGAN USAHA (SKU) — ${producer.businessName.toUpperCase()}`;
+  const subtitle = `Penerbitan Resmi Pemerintah ${village.villageName} Berbasis Verifikasi Sistem Ekonomi Desa`;
+  const totalWorkers = producer.permanentWorkers + producer.seasonalWorkers;
+
+  const body = `
+    ${buildOfficialKopDesaHtml(analytics, docCode, `Surat Keterangan Usaha (SKU) atas nama ${producer.ownerName} — ${producer.businessName}`, "-")}
+    <div style="text-align:center;margin:14px 0 12px;">
+      <div style="font-size:15px;font-weight:900;text-decoration:underline;letter-spacing:0.6px;color:#0f172a;">SURAT KETERANGAN USAHA (SKU)</div>
+      <div style="font-size:11px;font-weight:700;color:#475569;margin-top:2px;">Nomor: ${esc(docCode)}</div>
+    </div>
+    <p style="text-align:justify;">
+      Yang bertanda tangan di bawah ini Kepala <strong>${esc(village.villageName)}</strong>, ${esc(village.kecamatan)}, ${esc(village.kabupaten)}, ${esc(village.provinsi)}, menerangkan dengan sesungguhnya bahwa pelaku usaha berikut tercatat aktif dan berdomisili di wilayah ${esc(village.villageName)}:
+    </p>
+    <table>
+      <tbody>
+        <tr><td style="width:210px;"><strong>Nama Pemilik / Penanggung Jawab</strong></td><td><strong>${esc(producer.ownerName)}</strong></td></tr>
+        <tr><td><strong>Nama Usaha / UMKM</strong></td><td><strong>${esc(producer.businessName)}</strong></td></tr>
+        <tr><td><strong>Alamat Lokasi Usaha</strong></td><td>${esc(producer.dusun)}, ${esc(village.villageName)}, ${esc(village.kecamatan)}, ${esc(village.kabupaten)}</td></tr>
+        <tr><td><strong>Nomor Telepon / WhatsApp</strong></td><td>${esc(producer.phone)}</td></tr>
+        <tr><td><strong>Sektor &amp; Jenis Produk Utama</strong></td><td>${esc(VILLAGE_SECTOR_LABELS[producer.sector])} — ${esc(producer.mainProduct)}</td></tr>
+        <tr><td><strong>Status Keaktifan Usaha (Terpantau)</strong></td><td><span class="pill pill-ok">${esc(VILLAGE_ACTIVITY_LABELS[producer.activityStatus])}</span> (${producer.monthlyOrders} transaksi/bulan terverifikasi WACRM Desa)</td></tr>
+        <tr><td><strong>Penyerapan Tenaga Kerja Warga</strong></td><td>${totalWorkers} orang (${producer.permanentWorkers} pekerja tetap, ${producer.seasonalWorkers} harian/musiman)</td></tr>
+        <tr><td><strong>Kelengkapan Legalitas Saat Ini</strong></td><td>NIB: ${producer.hasNib ? "Sudah Terdaftar" : "Dalam Proses"} · PIRT: ${producer.hasPirt ? "Ada" : "Belum"} · Halal: ${producer.hasHalal ? "Ada" : "Belum"} · QRIS: ${producer.hasQris ? "Aktif" : "Belum"}</td></tr>
+      </tbody>
+    </table>
+    <p style="text-align:justify;">
+      Demikian Surat Keterangan Usaha (SKU) ini dibuat dengan sebenarnya berdasarkan pendataan Sistem Informasi Ekonomi ${esc(village.villageName)} untuk dapat dipergunakan sebagaimana mestinya (pengurusan NIB OSS, Sertifikasi Halal/PIRT, pembukaan QRIS, pengajuan KUR Perbankan, maupun kemitraan pemasaran).
+    </p>
+    ${buildOfficialSignatureBlock(
+      analytics,
+      `Sekretaris ${village.villageName}`,
+      village.sekdesName,
+      `Kepala ${village.villageName}`,
+      village.kepalaDesaName,
+    )}
+    <div class="footer-note">
+      <span>Layanan Surat Ekonomi Desa: Surat Keterangan Usaha (SKU)</span>
+      <span>${esc(docCode)} · Terverifikasi Command Center ${esc(village.villageName)}</span>
+    </div>
+  `;
+
+  return {
+    scope: "producers",
+    documentCode: docCode,
+    documentTitle: title,
+    subtitle,
+    filenameSlug: `sku-${producer.businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${dateStamp}`,
+    html: wrapA4PrintShell(title, body),
+    csvHeaders: ["Nomor SKU", "Pemilik", "Nama Usaha", "Dusun", "Produk Utama", "Status", "Tenaga Kerja"],
+    csvRows: [
+      [docCode, producer.ownerName, producer.businessName, producer.dusun, producer.mainProduct, VILLAGE_ACTIVITY_LABELS[producer.activityStatus], totalWorkers],
+    ],
+  };
+}
+
+/**
+ * 1-Click Official Village Economic Letter #2:
+ * SURAT REKOMENDASI KREDIT USAHA RAKYAT (KUR) / PERMODALAN PERBANKAN BERBASIS OMZET RIIL
+ */
+export function buildOfficialKurLetterDoc(
+  analytics: VillageComputedAnalytics,
+  producer: VillageProducerRecord,
+): ContextualVillagePrintDocument {
+  const { village } = analytics;
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const docCode = `580/${village.villageCode}/REK-KUR/${dateStamp.replace(/-/g, "")}`;
+  const title = `SURAT REKOMENDASI KUR & PERMODALAN — ${producer.businessName.toUpperCase()}`;
+  const subtitle = `Rekomendasi Resmi Pemerintah ${village.villageName} & ${village.bumdesName} Berbasis Riwayat Omzet Terverifikasi`;
+  const totalWorkers = producer.permanentWorkers + producer.seasonalWorkers;
+  const estimatedRecommendedPlafond = Math.max(
+    10_000_000,
+    Math.min(100_000_000, Math.round((producer.monthlyGmvIdr * 3) / 5_000_000) * 5_000_000),
+  );
+
+  const body = `
+    ${buildOfficialKopDesaHtml(analytics, docCode, `Rekomendasi Fasilitasi Kredit Usaha Rakyat (KUR) / Permodalan UMKM bagi ${producer.businessName}`, "1 Lembar Profil Transaksi Terverifikasi")}
+    <div style="text-align:center;margin:14px 0 12px;">
+      <div style="font-size:14.5px;font-weight:900;text-decoration:underline;letter-spacing:0.5px;color:#0f172a;">SURAT REKOMENDASI KREDIT USAHA RAKYAT (KUR) / PERMODALAN UMKM</div>
+      <div style="font-size:11px;font-weight:700;color:#475569;margin-top:2px;">Nomor: ${esc(docCode)}</div>
+    </div>
+    <p style="text-align:justify;">
+      Kepada Yth. Pimpinan Bank Penyalur KUR (BRI / Bank Jatim / Bank Mandiri / BNI / BPD) / Lembaga Permodalan Mitra di Tempat.<br/>
+      Berdasarkan pemantauan transaksi riil dan aktivitas usaha pada Sistem Command Center Ekonomi <strong>${esc(village.villageName)}</strong>, kami merekomendasikan pelaku UMKM binaan desa berikut untuk memperoleh fasilitasi pembiayaan modal kerja / investasi alat produksi:
+    </p>
+    <table>
+      <tbody>
+        <tr><td style="width:220px;"><strong>Nama Usaha &amp; Pemilik</strong></td><td><strong>${esc(producer.businessName)}</strong> (Pemilik: ${esc(producer.ownerName)})</td></tr>
+        <tr><td><strong>Lokasi Dusun &amp; Kontak</strong></td><td>${esc(producer.dusun)}, ${esc(village.villageName)} · WA: ${esc(producer.phone)}</td></tr>
+        <tr><td><strong>Bidang &amp; Produk Unggulan</strong></td><td>${esc(VILLAGE_SECTOR_LABELS[producer.sector])} — ${esc(producer.mainProduct)}</td></tr>
+        <tr><td><strong>Omzet Bulanan Terverifikasi Sistem</strong></td><td><strong>${fmtRp(producer.monthlyGmvIdr)} / bulan</strong> (Est. ${fmtRp(producer.monthlyGmvIdr * 12)} / tahun)</td></tr>
+        <tr><td><strong>Volume Transaksi &amp; Inklusi QRIS</strong></td><td>${producer.monthlyOrders} transaksi/bulan · Pangsa QRIS: ${producer.qrisSharePct}% · Pembeli Luar Desa: ${producer.outsideVillageSalesPct}%</td></tr>
+        <tr><td><strong>Dampak Serapan Tenaga Kerja Desa</strong></td><td>${totalWorkers} warga (${producer.permanentWorkers} tetap, ${producer.seasonalWorkers} musiman · Payroll ${fmtRp(producer.monthlyPayrollIdr)}/bln)</td></tr>
+        <tr><td><strong>Indikasi Plafon Layak (3× Omzet Bln)</strong></td><td><strong>${fmtRp(estimatedRecommendedPlafond)}</strong> (tetap mengikuti analisis kredit pihak perbankan)</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <strong>Catatan Pendampingan ${esc(village.bumdesName)}:</strong>
+      Pelaku usaha tersebut merupakan mitra binaan aktif ${esc(village.villageName)} dengan pencatatan digital rutin pada platform WACRM Desa. ${esc(village.bumdesName)} siap mendampingi agregasi pemasaran produk untuk menjaga kelancaran arus kas pembayaran angsuran.
+    </div>
+    ${buildOfficialSignatureBlock(
+      analytics,
+      `Direktur ${village.bumdesName}`,
+      village.bumdesDirectorName,
+      `Kepala ${village.villageName}`,
+      village.kepalaDesaName,
+    )}
+    <div class="footer-note">
+      <span>Layanan Surat Ekonomi Desa: Rekomendasi KUR Berbasis Omzet Terverifikasi</span>
+      <span>${esc(docCode)} · ${esc(village.villageName)}</span>
+    </div>
+  `;
+
+  return {
+    scope: "prospects",
+    documentCode: docCode,
+    documentTitle: title,
+    subtitle,
+    filenameSlug: `rekomendasi-kur-${producer.businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${dateStamp}`,
+    html: wrapA4PrintShell(title, body),
+    csvHeaders: ["Nomor Surat", "Nama Usaha", "Pemilik", "Dusun", "Omzet Bulanan", "Order/Bln", "Indikasi Plafon KUR"],
+    csvRows: [
+      [docCode, producer.businessName, producer.ownerName, producer.dusun, producer.monthlyGmvIdr, producer.monthlyOrders, estimatedRecommendedPlafond],
+    ],
+  };
+}
+
+/**
+ * Deterministic visual QR-style SVG badge + printable A4 Village Showcase Poster
+ * pointing citizens & tourists to `/desa/katalog?kode=...`.
+ */
+function buildSimpleQrSvg(seedText: string): string {
+  const size = 21;
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const rects: string[] = [];
+  const isFinder = (r: number, c: number) =>
+    (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      let dark = false;
+      if (isFinder(r, c)) {
+        const lr = r < 7 ? r : r - (size - 7);
+        const lc = c < 7 ? c : c - (size - 7);
+        dark =
+          lr === 0 ||
+          lr === 6 ||
+          lc === 0 ||
+          lc === 6 ||
+          (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+      } else {
+        const bit = Math.abs(Math.imul(hash ^ (r * 31 + c * 17), 2654435761)) % 7;
+        dark = bit < 3;
+      }
+      if (dark) {
+        rects.push(`<rect x="${c * 8 + 8}" y="${r * 8 + 8}" width="8" height="8" fill="#0f172a" />`);
+      }
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 184" width="164" height="164" style="background:#fff;border:2px solid #0f172a;border-radius:12px;">${rects.join("")}</svg>`;
+}
+
+export function buildVillageCatalogPosterDoc(
+  analytics: VillageComputedAnalytics,
+  catalogUrl: string,
+): ContextualVillagePrintDocument {
+  const { village, commodities } = analytics;
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const safeLogo = sanitizeVillageLogoUrl(village.logoDataUrl);
+  const title = `POSTER KATALOG PRODUK UNGGULAN ${village.villageName.toUpperCase()}`;
+  const subtitle = "Poster Promosi Siap Cetak A4 untuk Balai Desa, Pasar Desa, Pos Wisata & Pameran Pemda";
+
+  const top5Html = commodities
+    .slice(0, 5)
+    .map(
+      (c, i) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #cbd5e1;border-radius:10px;padding:10px 14px;background:#f8fafc;">
+        <div>
+          <div style="font-size:12px;font-weight:800;color:#0f172a;">#${i + 1} ${esc(c.commodityName)}</div>
+          <div style="font-size:10px;color:#475569;">${esc(VILLAGE_SECTOR_LABELS[c.sector])} · ${c.activeProducersCount} Produsen Aktif Desa</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:12px;font-weight:900;color:#047857;">Mulai ${fmtRp(c.avgPriceIdr)}</div>
+          <div style="font-size:9.5px;color:#64748b;">per ${esc(c.unitLabel)}</div>
+        </div>
+      </div>`,
+    )
+    .join("");
+
+  const body = `
+    <div style="border:3px solid #065f46;border-radius:18px;padding:22px;background:linear-gradient(180deg,#ecfdf5 0%,#ffffff 35%);">
+      <div style="text-align:center;">
+        ${
+          safeLogo
+            ? `<img src="${safeLogo}" alt="Logo ${esc(village.villageName)}" style="width:74px;height:74px;object-fit:contain;margin:0 auto 8px;display:block;" />`
+            : `<div style="width:68px;height:68px;border-radius:16px;background:#065f46;color:#fff;font-weight:900;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-bottom:8px;">DESA<br/>DIGITAL</div>`
+        }
+        <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;color:#047857;">BELANJA LANGSUNG DARI PRODUSEN &amp; UMKM WARGA</div>
+        <h1 style="margin:4px 0 2px;font-size:24px;font-weight:900;color:#064e3b;">KATALOG PRODUK UNGGULAN ${esc(village.villageName.toUpperCase())}</h1>
+        <div style="font-size:12px;font-weight:700;color:#334155;">${esc(village.kecamatan)}, ${esc(village.kabupaten)} · Dikelola bersama ${esc(village.bumdesName)}</div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:190px 1fr;gap:18px;align-items:center;margin:20px 0;background:#ffffff;border:2px solid #059669;border-radius:14px;padding:16px;">
+        <div style="text-align:center;">
+          ${buildSimpleQrSvg(catalogUrl)}
+          <div style="font-size:9.5px;font-weight:800;color:#065f46;margin-top:6px;">PINDAI / BUKA KATALOG ONLINE</div>
+        </div>
+        <div>
+          <div style="font-size:14px;font-weight:900;color:#0f172a;">Pesan Langsung Produk Asli ${esc(village.villageName)} via WhatsApp!</div>
+          <p style="font-size:11px;color:#475569;margin:6px 0 10px;">
+            Dukung ekonomi lokal warga desa. Tersedia pembayaran tunai maupun <strong>QRIS</strong>, siap pengiriman lokal maupun luar kota melalui agregasi <strong>${esc(village.bumdesName)}</strong>.
+          </p>
+          <div style="background:#f1f5f9;border-radius:8px;padding:8px 10px;font-family:monospace;font-size:10.5px;font-weight:700;color:#0f172a;word-break:break-all;">
+            ${esc(catalogUrl)}
+          </div>
+          <div style="margin-top:8px;font-size:11px;font-weight:700;color:#047857;">
+            Hotline Balai Desa / BUMDes: ${esc(village.phone)} · Kode Desa: ${esc(village.villageCode)}
+          </div>
+        </div>
+      </div>
+
+      <div style="font-size:12px;font-weight:900;color:#064e3b;margin-bottom:8px;">5 KOMODITAS PRIMADONA ${esc(village.villageName.toUpperCase())}:</div>
+      <div style="display:grid;gap:8px;">${top5Html}</div>
+
+      <div style="margin-top:16px;text-align:center;font-size:10px;color:#64748b;">
+        Pemerintah ${esc(village.villageName)} · ${esc(village.balaiDesaAddress)} · Didukung Sistem WACRM Desa Digital
+      </div>
+    </div>
+  `;
+
+  return {
+    scope: "commodities",
+    documentCode: `POSTER-${village.villageCode}`,
+    documentTitle: title,
+    subtitle,
+    filenameSlug: `poster-qr-katalog-${village.villageCode.toLowerCase()}-${dateStamp}`,
+    html: wrapA4PrintShell(title, body),
+    csvHeaders: ["Komoditas", "Harga Rata-Rata", "URL Katalog Desa"],
+    csvRows: commodities.slice(0, 5).map((c) => [c.commodityName, c.avgPriceIdr, catalogUrl]),
+  };
 }

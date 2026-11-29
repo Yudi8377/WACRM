@@ -235,7 +235,8 @@ const EMS_MODULES: EmsNavModule[] = [
       { id: "workforce", label: "4. Tenaga Kerja & SDM Desa" },
       { id: "prospects", label: "5. Prospek & Rekomendasi KUR" },
       { id: "forecasting", label: "6. Forecasting 1–5 Thn (RPJMDes)" },
-      { id: "census_business", label: "7. Sensus M11 & Kalkulator RAB" },
+      { id: "activities", label: "7. Kegiatan & Ketahanan Pangan" },
+      { id: "census_business", label: "8. Sensus M11 & Kalkulator RAB" },
     ],
   },
   {

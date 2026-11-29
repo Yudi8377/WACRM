@@ -8,7 +8,9 @@ import { buildInitialPublisherState, loadPublisherState } from "@/lib/publisher-
 import {
   buildInitialVillageEconomyState,
   loadVillageEconomyState,
+  mergeLiveVillageOfficials,
 } from "@/lib/village-economy-engine";
+import { sanitizeVillageLogoUrl } from "@/lib/village-print-engine";
 import type { VillageOfficialProfile } from "@/lib/village-economy-types";
 
 function VillagePortalClient() {
@@ -38,6 +40,17 @@ function VillagePortalClient() {
     if (initialKode) {
       setKodeInput(initialKode);
     }
+
+    // Hydrate synced Village Official Profiles (including uploaded Village Logos & updated PINs) from Neon
+    void fetch("/api/village", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { officials?: Array<Partial<VillageOfficialProfile>> } | null) => {
+        if (data?.officials && data.officials.length > 0) {
+          const merged = mergeLiveVillageOfficials(loadedV, data.officials);
+          setVillages(merged.villages);
+        }
+      })
+      .catch(() => undefined);
   }, [initialKode]);
 
   function handleUnlock(e: FormEvent) {
@@ -88,19 +101,33 @@ function VillagePortalClient() {
     );
   }
 
+  const previewVillage = villages.find((v) => v.villageCode === kodeInput.trim().toUpperCase());
+  const previewLogo = sanitizeVillageLogoUrl(previewVillage?.logoDataUrl);
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-teal-950/35 to-slate-950 p-4 text-slate-100">
       <div className="w-full max-w-lg rounded-3xl border border-teal-500/35 bg-slate-900/95 p-6 shadow-2xl md:p-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 shadow-lg">
-            <Landmark className="h-6 w-6" />
-          </div>
+          {previewLogo ? (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-emerald-400/50 bg-white p-1 shadow-lg">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewLogo}
+                alt={`Logo ${previewVillage?.villageName ?? "Desa"}`}
+                className="h-full w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 shadow-lg">
+              <Landmark className="h-6 w-6" />
+            </div>
+          )}
           <div>
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-300">
               Portal Terisolasi Pemerintah Desa &amp; BUMDes
             </div>
             <h1 className="text-xl font-extrabold text-white">
-              WACRM Command Center Ekonomi Desa
+              {previewVillage ? previewVillage.villageName : "WACRM Command Center Ekonomi Desa"}
             </h1>
           </div>
         </div>

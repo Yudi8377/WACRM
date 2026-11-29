@@ -6,12 +6,17 @@ import {
   buildInitialVillageEconomyState,
   calculateVillageBusinessModel,
   computeVillageAnalytics,
+  mergeLiveVillageOfficials,
   mergeLiveVillageProfiles,
 } from "./village-economy-engine";
 import {
   buildContextualVillageCsv,
   buildContextualVillageExcelHtml,
   buildContextualVillageReport,
+  buildOfficialKurLetterDoc,
+  buildOfficialSkuLetterDoc,
+  buildVillageCatalogPosterDoc,
+  sanitizeVillageLogoUrl,
 } from "./village-print-engine";
 import type { VillagePrintReportScope } from "./village-economy-types";
 
@@ -139,13 +144,21 @@ describe("M12 Program Ekonomi Desa — Analytics, Forecasting 1–5 Thn & B2G Ca
     expect(calc.villageEconomicRoiMultiple).toBeGreaterThan(5);
   });
 
-  it("generates strictly NON-GENERIC contextual A4 HTML, CSV, and Excel reports for all 8 menu scopes", () => {
+  it("generates strictly NON-GENERIC contextual A4 HTML, CSV, and Excel reports for all 9 menu scopes", () => {
     const state = buildInitialVillageEconomyState();
     const pubProfile = buildInitialPublisherState().profile;
+    const sampleLogo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const villageWithLogo = {
+      ...state.villages[0],
+      logoDataUrl: sampleLogo,
+      kepalaDesaNip: "SK-BUP-2026-01",
+    };
     const analytics = computeVillageAnalytics(
-      state.villages[0],
+      villageWithLogo,
       state.producers,
       state.commodities,
+      undefined,
+      state.activities,
     );
     const bizCalc = calculateVillageBusinessModel(buildDefaultBusinessCalcInput("desa_maju_bumdes"));
 
@@ -156,6 +169,7 @@ describe("M12 Program Ekonomi Desa — Analytics, Forecasting 1–5 Thn & B2G Ca
       "workforce",
       "prospects",
       "forecasting",
+      "activities",
       "census_m11",
       "business_proposal",
     ];
@@ -181,10 +195,12 @@ describe("M12 Program Ekonomi Desa — Analytics, Forecasting 1–5 Thn & B2G Ca
       expect(doc.html).toContain(htmlEscapedTitle);
       expect(doc.csvRows.length).toBeGreaterThan(0);
 
-      // Every village-government report must carry official Pemerintah Desa Kop Surat & Kepala Desa signature
+      // Every village-government report must carry official Pemerintah Desa Kop Surat, uploaded Village Logo & Kepala Desa signature
       if (scope !== "business_proposal") {
         expect(doc.html).toContain(analytics.village.villageName.toUpperCase());
         expect(doc.html).toContain(analytics.village.kepalaDesaName);
+        expect(doc.html).toContain(sampleLogo);
+        expect(doc.html).toContain("SK-BUP-2026-01");
       } else {
         expect(doc.html).toContain("Rincian Anggaran Biaya (RAB)");
         expect(doc.html).toContain(pubProfile.companyName.toUpperCase());
@@ -197,9 +213,58 @@ describe("M12 Program Ekonomi Desa — Analytics, Forecasting 1–5 Thn & B2G Ca
       expect(xls).toContain(htmlEscapedTitle);
     }
 
-    // Prove zero generic duplication across all 8 menu reports
+    // Prove zero generic duplication across all 9 menu reports
     expect(titles.size).toBe(scopes.length);
     expect(codes.size).toBe(scopes.length);
     expect(headerSignatures.size).toBe(scopes.length);
+  });
+
+  it("generates 1-click official SKU letter, KUR recommendation, QR Catalog Poster, SDGs/Food Security & safely sanitizes logo URLs", () => {
+    const state = buildInitialVillageEconomyState();
+    const safePng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    expect(sanitizeVillageLogoUrl(safePng)).toBe(safePng);
+    expect(sanitizeVillageLogoUrl("javascript:alert(1)")).toBeNull();
+
+    const synced = mergeLiveVillageOfficials(state, [
+      {
+        villageCode: "DESA-KDR-001",
+        logoDataUrl: safePng,
+        villageTagline: "Sentra Nanas Madu Lereng Kelud",
+      },
+    ]);
+    const village = synced.villages[0];
+    expect(village.logoDataUrl).toBe(safePng);
+
+    const analytics = computeVillageAnalytics(
+      village,
+      synced.producers,
+      synced.commodities,
+      undefined,
+      synced.activities,
+    );
+    expect(analytics.foodSecurity.foodProducersCount).toBeGreaterThan(0);
+    expect(analytics.foodSecurity.ketahananPanganBudgetIdr).toBeGreaterThan(0);
+    expect(analytics.earlyWarnings.length).toBeGreaterThan(0);
+    expect(analytics.sdgsGoal8Score).toBeGreaterThan(0);
+    expect(analytics.sdgsGoal8Score).toBeLessThanOrEqual(100);
+
+    const producer = analytics.producers[0];
+    const skuDoc = buildOfficialSkuLetterDoc(analytics, producer);
+    expect(skuDoc.html).toContain("SURAT KETERANGAN USAHA (SKU)");
+    expect(skuDoc.html).toContain(producer.businessName);
+    expect(skuDoc.html).toContain(safePng);
+
+    const kurDoc = buildOfficialKurLetterDoc(analytics, producer);
+    expect(kurDoc.html).toContain("SURAT REKOMENDASI KREDIT USAHA RAKYAT (KUR)");
+    expect(kurDoc.html).toContain(village.bumdesName);
+    expect(kurDoc.html).toContain(safePng);
+
+    const posterDoc = buildVillageCatalogPosterDoc(
+      analytics,
+      "https://wacrm-publisher-hq.vercel.app/desa/katalog?kode=DESA-KDR-001",
+    );
+    expect(posterDoc.html).toContain("KATALOG PRODUK UNGGULAN");
+    expect(posterDoc.html).toContain("<svg");
+    expect(posterDoc.html).toContain(safePng);
   });
 });

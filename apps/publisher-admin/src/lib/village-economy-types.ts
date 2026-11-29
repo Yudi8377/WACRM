@@ -25,6 +25,7 @@ export type VillageMenuTabId =
   | "workforce"
   | "prospects"
   | "forecasting"
+  | "activities"
   | "census_business";
 
 export type VillagePrintReportScope =
@@ -34,14 +35,65 @@ export type VillagePrintReportScope =
   | "workforce"
   | "prospects"
   | "forecasting"
+  | "activities"
   | "census_m11"
   | "business_proposal";
+
+export type VillageActivityCategory =
+  | "ketahanan_pangan"
+  | "pelatihan_umkm"
+  | "legalitas_halal_nib"
+  | "pasar_desa_pameran"
+  | "permodalan_bumdes"
+  | "digitalisasi_sid";
+
+export interface VillageActivityRecord {
+  id: string;
+  villageCode: string;
+  title: string;
+  category: VillageActivityCategory;
+  fundingSource:
+    | "Dana Desa 20% Ketahanan Pangan"
+    | "APBDes Pemberdayaan"
+    | "Modal BUMDes"
+    | "CSR / Bantuan Dinas";
+  budgetIdr: number;
+  realizedIdr: number;
+  beneficiaryUmkmCount: number;
+  beneficiaryCitizensCount: number;
+  status: "direncanakan" | "berjalan" | "selesai";
+  dateLabel: string;
+  picName: string;
+  expectedOutcome: string;
+}
+
+export interface VillageEarlyWarningItem {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+  recommendedTab: VillageMenuTabId;
+  actionLabel: string;
+}
+
+export interface VillageFoodSecuritySummary {
+  foodProducersCount: number;
+  foodCommoditiesCount: number;
+  monthlyFoodSupplyUnits: number;
+  monthlyFoodGmvIdr: number;
+  foodWorkersCount: number;
+  statusLabel: "SURPLUS / SANGAT AMAN" | "AMAN TERKENDALI" | "PERLU PENGUATAN";
+  ketahananPanganBudgetIdr: number;
+  ketahananPanganRealizedIdr: number;
+}
 
 export interface VillageOfficialProfile {
   id: string;
   villageCode: string;
   accessPin: string;
   villageName: string;
+  villageTagline?: string;
+  logoDataUrl?: string;
   kecamatan: string;
   kabupaten: string;
   provinsi: string;
@@ -49,6 +101,7 @@ export interface VillageOfficialProfile {
   phone: string;
   email: string;
   kepalaDesaName: string;
+  kepalaDesaNip?: string;
   sekdesName: string;
   bumdesName: string;
   bumdesDirectorName: string;
@@ -187,6 +240,10 @@ export interface VillageComputedAnalytics {
   village: VillageOfficialProfile;
   producers: VillageProducerRecord[];
   commodities: VillageCommodityRecord[];
+  activities: VillageActivityRecord[];
+  foodSecurity: VillageFoodSecuritySummary;
+  earlyWarnings: VillageEarlyWarningItem[];
+  sdgsGoal8Score: number;
   kpis: {
     totalRegisteredUmkm: number;
     activeUmkmCount: number;
@@ -278,5 +335,6 @@ export interface VillageEconomyStoreState {
   villages: VillageOfficialProfile[];
   producers: VillageProducerRecord[];
   commodities: VillageCommodityRecord[];
+  activities: VillageActivityRecord[];
   activeVillageCode: string;
 }
