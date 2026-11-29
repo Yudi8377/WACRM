@@ -131,20 +131,20 @@ export function OverviewView({
         <button
           type="button"
           onClick={() => onNavigate("economics")}
-          className="group flex items-start justify-between gap-4 rounded-2xl border border-cyan-500/35 bg-gradient-to-br from-cyan-950/45 via-slate-900 to-indigo-950/40 p-4 text-left transition hover:border-cyan-400"
+          className="group flex items-start justify-between gap-4 rounded-2xl border border-cyan-500/35 bg-gradient-to-br from-cyan-950/45 via-slate-900 to-emerald-950/35 p-4 text-left transition hover:border-emerald-400"
         >
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[10px] font-extrabold text-cyan-200">
-              <TrendingUp className="h-3 w-3" /> BARU · ECONOMIC INTELLIGENCE RADAR
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-200">
+              <TrendingUp className="h-3 w-3" /> STANDAR BPS · DINAS KOPERASI &amp; UKM · DISPERINDAG · BANK INDONESIA
             </div>
             <h3 className="mt-2 text-sm font-extrabold text-white">
-              Statistik Ekonomi UMKM, Tren Produk, Pasar &amp; Perilaku Pembeli
+              Laporan Riset Pasar, Sensus Ekonomi UMKM &amp; Kesimpulan Strategi Marketing AI
             </h3>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
-              Indeks permintaan kategori produk, pergeseran QRIS vs COD, kanal penjualan terlaris, pertumbuhan regional Indonesia &amp; ekspor laporan CSV 1-klik.
+              Dataset agregat ekosistem untuk Sensus Ekonomi BPS, Dinas Koperasi &amp; UKM, Disperindag, Inklusi QRIS Bank Indonesia, Bank KUR, Modul Edukasi Riset Pasar UMKM, Radar Tren Produk &amp; ekspor A4 PDF / 6-Sheet Excel.
             </p>
           </div>
-          <ArrowUpRight className="h-5 w-5 shrink-0 text-cyan-400 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          <ArrowUpRight className="h-5 w-5 shrink-0 text-emerald-400 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
         </button>
       </div>
 
