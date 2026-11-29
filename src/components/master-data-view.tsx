@@ -78,6 +78,7 @@ interface MasterDataViewProps {
   adapter: WorkspaceAdapter;
   editionId?: AppEditionId;
   provisionedPack?: ProvisionedIndustryPack | null;
+  blueprintRevision?: number;
   storeProfile?: StoreBusinessProfile;
   products: ErpProductRecord[];
   suppliers: ErpSupplierRecord[];
@@ -143,6 +144,7 @@ export function MasterDataView({
   adapter,
   editionId = "starter",
   provisionedPack = null,
+  blueprintRevision = 0,
   storeProfile,
   products,
   suppliers,
@@ -174,26 +176,36 @@ export function MasterDataView({
     loadLocalMasterData(adapter.tenantId, businessContext.modelId),
   );
 
-  // Re-adapt Master Data whenever tenant, edition, or resolved business model changes
+  // Re-adapt Master Data whenever tenant, edition, provisioned pack, or blueprint revision updates
   useEffect(() => {
+    void blueprintRevision;
     const loaded = loadLocalMasterData(adapter.tenantId, businessContext.modelId);
     // If Publisher HQ pushed custom categories/units for this subscribed tenant, merge safely
     if (
       !businessContext.adaptationLocked &&
       provisionedPack?.customCategories?.length &&
-      loaded.categories.every((c) => !c.id.startsWith("custom-"))
+      loaded.categories.every((c) => !c.id.startsWith("custom-") && !c.id.startsWith("ai-cat-"))
     ) {
       const merged: LocalMasterDataState = {
         ...loaded,
         categories: provisionedPack.customCategories,
         units: provisionedPack.customUnits?.length ? provisionedPack.customUnits : loaded.units,
+        couriers: provisionedPack.customCouriers?.length
+          ? provisionedPack.customCouriers
+          : loaded.couriers,
       };
       setLocalMaster(merged);
     } else {
       setLocalMaster(loaded);
     }
     setProductGroupFilter("all");
-  }, [adapter.tenantId, businessContext.modelId, businessContext.adaptationLocked, provisionedPack]);
+  }, [
+    adapter.tenantId,
+    businessContext.modelId,
+    businessContext.adaptationLocked,
+    provisionedPack,
+    blueprintRevision,
+  ]);
 
   const showCouriersTab = md.showCouriersTab || localMaster.couriers.length > 0;
 

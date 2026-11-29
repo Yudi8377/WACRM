@@ -38,6 +38,7 @@ const ProvisionSchema = z.object({
   templateId: z.string().min(2).max(120),
   templateCode: z.string().min(2).max(60),
   templateName: z.string().min(2).max(180),
+  blueprintVersion: z.number().int().min(1).default(1),
   modelId: z.enum([
     "retail_trade",
     "media_agency",
@@ -82,7 +83,22 @@ const ProvisionSchema = z.object({
       }),
     )
     .default([]),
-  aiPromptContext: z.string().max(2000).default(""),
+  customCouriers: z
+    .array(
+      z.object({
+        id: z.string(),
+        code: z.string(),
+        name: z.string(),
+        serviceType: z.string(),
+        baseRate: z.number(),
+        estimatedDays: z.string(),
+        isActive: z.boolean(),
+        codSupported: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  aiPromptContext: z.string().max(2500).default(""),
+  systemBlueprint: z.any().optional(),
   provisionedBy: z.string().max(120).default("Publisher HQ"),
   provisionedAt: z.string().optional(),
 });

@@ -534,6 +534,17 @@ export function VerticalOperationsView({
                 ))}
               </div>
             )}
+            {resolvedContext.operations?.workflowStages?.length ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] opacity-90">
+                <span className="font-bold">Alur Operasi Template:</span>
+                {resolvedContext.operations.workflowStages.map((stage, i) => (
+                  <span key={stage} className="inline-flex items-center gap-1">
+                    {i > 0 && <span className="opacity-60">→</span>}
+                    <span className="rounded bg-black/20 px-1.5 py-0.5 font-semibold">{stage}</span>
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
           {editionId !== "sovereign" && onUpgradeRequest && (
             <button

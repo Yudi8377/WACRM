@@ -69,6 +69,7 @@ import {
   saveProvisionedIndustryPack,
   type ProvisionedIndustryPack,
 } from "@/lib/business-context-engine";
+import { syncWorkspaceWithProvisionedBlueprint } from "@/lib/industry-blueprint-sync";
 import type { WorkspaceAdapter, WorkspaceSnapshot } from "@/lib/workspace-adapter";
 import { notifyAndroid } from "@/components/pwa-register";
 import { AiAgentsView } from "@/components/ai-agents-view";
@@ -152,6 +153,7 @@ export function WorkspaceApp({
   const [companionOpenSignal, setCompanionOpenSignal] = useState(0);
   const [compactMode, setCompactMode] = useState(false);
   const [showAllModules, setShowAllModules] = useState(false);
+  const [blueprintRevision, setBlueprintRevision] = useState(0);
   const [provisionedPack, setProvisionedPack] = useState<ProvisionedIndustryPack | null>(() =>
     loadProvisionedIndustryPack(adapter.tenantId),
   );
@@ -178,26 +180,36 @@ export function WorkspaceApp({
   const editionId: AppEditionId = resolvedEntitlement.editionId;
   const licenseMaxSeats: number | null = resolvedEntitlement.licenseMaxSeats;
 
-  // Auto-pull Publisher HQ post-payment provisioned industry template for subscribed tenants
+  // Auto-pull Publisher HQ post-payment provisioned industry template & auto-update WACRM subsystems
   useEffect(() => {
     if (editionId === "starter") return;
     let cancelled = false;
-    const params = new URLSearchParams();
-    params.set("tenantId", adapter.tenantId);
-    if (activeAccountEmail) params.set("email", activeAccountEmail);
-    if (resolvedEntitlement.activeLicense?.licenseKey) {
-      params.set("licenseKey", resolvedEntitlement.activeLicense.licenseKey);
+    const pullAndApply = () => {
+      const params = new URLSearchParams();
+      params.set("tenantId", adapter.tenantId);
+      if (activeAccountEmail) params.set("email", activeAccountEmail);
+      if (resolvedEntitlement.activeLicense?.licenseKey) {
+        params.set("licenseKey", resolvedEntitlement.activeLicense.licenseKey);
+      }
+      fetch(`/api/publisher/industry-provisioning?${params.toString()}`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; provisionedPack?: ProvisionedIndustryPack | null } | null) => {
+          if (cancelled || !data?.provisionedPack) return;
+          saveProvisionedIndustryPack(adapter.tenantId, data.provisionedPack);
+          setProvisionedPack(data.provisionedPack);
+        })
+        .catch(() => undefined);
+    };
+    pullAndApply();
+    const onFocus = () => pullAndApply();
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
     }
-    fetch(`/api/publisher/industry-provisioning?${params.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { ok?: boolean; provisionedPack?: ProvisionedIndustryPack | null } | null) => {
-        if (cancelled || !data?.provisionedPack) return;
-        saveProvisionedIndustryPack(adapter.tenantId, data.provisionedPack);
-        setProvisionedPack(data.provisionedPack);
-      })
-      .catch(() => undefined);
     return () => {
       cancelled = true;
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onFocus);
+      }
     };
   }, [adapter.tenantId, activeAccountEmail, editionId, resolvedEntitlement.activeLicense?.licenseKey]);
 
@@ -383,6 +395,24 @@ export function WorkspaceApp({
     setTimeout(() => setToast((curr) => (curr?.text === text ? null : curr)), 4000);
   }, []);
 
+  // Apply dynamic system blueprint updates (Master Data, Accounting COA/Tax, Menus, AI) non-destructively
+  useEffect(() => {
+    if (editionId === "starter" || !provisionedPack) return;
+    const synced = syncWorkspaceWithProvisionedBlueprint({
+      tenantId: adapter.tenantId,
+      storeProfile,
+      pack: provisionedPack,
+    });
+    if (synced.changed) {
+      setStoreProfile(synced.updatedStoreProfile);
+      setBlueprintRevision((r) => r + 1);
+      const ver = synced.syncRecord?.blueprintVersion ?? 1;
+      showToast(
+        `Sistem WACRM diperbarui otomatis sesuai Template "${provisionedPack.templateName}" v${ver} (Menu, Master Data, Akuntansi COA & AI)!`,
+      );
+    }
+  }, [adapter.tenantId, editionId, provisionedPack, storeProfile, showToast]);
+
   const triggerCompanion = useCallback((prompt: string, speakImmediately = true) => {
     setCompanionTrigger({ id: Date.now(), prompt, speakImmediately });
   }, []);
@@ -471,12 +501,14 @@ export function WorkspaceApp({
     if (nextProvisionedPack && nextEdition !== "starter") {
       saveProvisionedIndustryPack(adapter.tenantId, nextProvisionedPack);
       setProvisionedPack(nextProvisionedPack);
-      const updatedStore: StoreBusinessProfile = {
-        ...storeProfile,
-        businessModel: nextProvisionedPack.modelId,
-      };
-      saveStoreProfile(adapter.tenantId, updatedStore);
-      setStoreProfile(updatedStore);
+      const synced = syncWorkspaceWithProvisionedBlueprint({
+        tenantId: adapter.tenantId,
+        storeProfile,
+        pack: nextProvisionedPack,
+        force: true,
+      });
+      setStoreProfile(synced.updatedStoreProfile);
+      setBlueprintRevision((r) => r + 1);
     } else if (nextEdition === "starter") {
       setProvisionedPack(null);
     }
@@ -1150,6 +1182,7 @@ export function WorkspaceApp({
                     adapter={adapter}
                     editionId={editionId}
                     provisionedPack={editionId === "starter" ? null : provisionedPack}
+                    blueprintRevision={blueprintRevision}
                     storeProfile={storeProfile}
                     products={snapshot.products}
                     suppliers={snapshot.suppliers}
@@ -1384,6 +1417,8 @@ export function WorkspaceApp({
                   <AccountingView
                     adapter={adapter}
                     editionId={editionId}
+                    businessContext={businessContext}
+                    provisionedPack={editionId === "starter" ? null : provisionedPack}
                     storeProfile={storeProfile}
                     entries={snapshot.accountingEntries}
                     orders={snapshot.orders}
@@ -1542,6 +1577,7 @@ export function WorkspaceApp({
         <AiCompanion
           adapter={adapter}
           editionId={editionId}
+          provisionedPack={editionId === "starter" ? null : provisionedPack}
           userName={commercialUser?.displayName}
           snapshot={snapshot}
           storeProfile={storeProfile}

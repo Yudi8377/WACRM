@@ -29,6 +29,12 @@ import {
   printViaWifiHtml,
   renderFinancialReportPrintHtml,
 } from "@/lib/printer";
+import {
+  getDefaultAccountingBlueprint,
+  type BusinessContextProfile,
+  type ProvisionedIndustryPack,
+} from "@/lib/business-context-engine";
+import { loadTenantAccountingBlueprint } from "@/lib/industry-blueprint-sync";
 import { SovereignAccountingSuite } from "@/components/sovereign-corporate-panels";
 import type { AppEditionId, ErpProductRecord } from "@/lib/crm-types";
 import type { WorkspaceAdapter } from "@/lib/workspace-adapter";
@@ -36,6 +42,8 @@ import type { WorkspaceAdapter } from "@/lib/workspace-adapter";
 interface AccountingViewProps {
   adapter: WorkspaceAdapter;
   editionId?: AppEditionId;
+  businessContext?: BusinessContextProfile;
+  provisionedPack?: ProvisionedIndustryPack | null;
   storeProfile: StoreBusinessProfile;
   entries: AccountingEntryRecord[];
   orders: PosOrderRecord[];
@@ -51,6 +59,8 @@ const PAGE_SIZE = 8;
 export function AccountingView({
   adapter,
   editionId = "starter",
+  businessContext,
+  provisionedPack = null,
   storeProfile,
   entries,
   orders,
@@ -61,17 +71,38 @@ export function AccountingView({
   onToast,
 }: AccountingViewProps) {
   const isSovereign = editionId === "sovereign";
+  const accountingBlueprint = useMemo(() => {
+    if (editionId === "starter") {
+      return getDefaultAccountingBlueprint("retail_trade");
+    }
+    return (
+      businessContext?.accounting ??
+      provisionedPack?.systemBlueprint?.accounting ??
+      loadTenantAccountingBlueprint(adapter.tenantId) ??
+      getDefaultAccountingBlueprint(businessContext?.modelId ?? "retail_trade")
+    );
+  }, [editionId, businessContext, provisionedPack, adapter.tenantId]);
+
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selectedEntryNumber, setSelectedEntryNumber] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [showPrintStudio, setShowPrintStudio] = useState(false);
+  const [showCoaDrawer, setShowCoaDrawer] = useState(false);
 
   const [kind, setKind] = useState<"expense" | "income" | "capital">("expense");
-  const [categoryName, setCategoryName] = useState("Operasional & Pengiriman");
+  const [categoryName, setCategoryName] = useState(
+    () => accountingBlueprint.expenseCategories[0] || "Operasional & Pengiriman",
+  );
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const suggestedCategoriesForKind = useMemo(() => {
+    if (kind === "income") return accountingBlueprint.incomeCategories;
+    if (kind === "capital") return accountingBlueprint.capitalCategories;
+    return accountingBlueprint.expenseCategories;
+  }, [kind, accountingBlueprint]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -174,6 +205,29 @@ export function AccountingView({
               ? "Pembukuan Double-Entry, Neraca PSAK, SPT Pajak & Rasio Korporat"
               : "Pembukuan Operasional, Buku Kas & Laba Rugi Ringkas"}
           </h2>
+          {editionId !== "starter" && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-0.5 font-bold text-indigo-200">
+                Bagan Akun &amp; Pajak: {businessContext?.shortLabel ?? "Adaptif"}
+                {provisionedPack
+                  ? ` · ${provisionedPack.templateCode} v${provisionedPack.blueprintVersion ?? 1}`
+                  : ""}
+              </span>
+              <span className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-slate-300">
+                PPN {(accountingBlueprint.taxProfile.defaultPpnRate * 100).toFixed(0)}% ·{" "}
+                {accountingBlueprint.taxProfile.defaultPphLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCoaDrawer((v) => !v)}
+                className="font-bold text-emerald-300 underline hover:text-emerald-200"
+              >
+                {showCoaDrawer
+                  ? "Sembunyikan Bagan Akun (COA)"
+                  : `Lihat ${accountingBlueprint.coaAccounts.length} Akun COA Bidang Usaha`}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -355,6 +409,44 @@ export function AccountingView({
         </table>
       </div>
 
+      {/* Dynamic Industry COA & Tax Profile Panel */}
+      {showCoaDrawer && editionId !== "starter" && (
+        <div className="rounded-2xl border border-indigo-500/30 bg-slate-900/95 p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+            <div>
+              <div className="font-extrabold text-indigo-200">
+                Bagan Akun (Chart of Accounts) &amp; Profil Pajak —{" "}
+                {provisionedPack?.templateName ?? businessContext?.fullLabel ?? "Sektor Aktif"}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-400">
+                {accountingBlueprint.taxProfile.notes}
+              </div>
+            </div>
+            <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
+              Auto-Sync dari Template Publisher HQ
+            </span>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {accountingBlueprint.coaAccounts.map((acc) => (
+              <div
+                key={acc.code}
+                className="rounded-xl border border-slate-800 bg-slate-950/75 px-3 py-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-extrabold text-emerald-300">
+                    {acc.code}
+                  </span>
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
+                    {acc.type}
+                  </span>
+                </div>
+                <div className="mt-1 text-[11px] font-semibold text-white">{acc.name}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Pagination */}
       <PaginationBar dark page={page} pageSize={PAGE_SIZE} totalItems={filtered.length} onPageChange={setPage} />
 
@@ -383,7 +475,21 @@ export function AccountingView({
             <form onSubmit={handleCreateEntry} className="mt-4 space-y-3 text-xs">
               <label className="block">
                 Jenis Transaksi
-                <select value={kind} onChange={(e) => setKind(e.target.value as "expense" | "income" | "capital")} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white">
+                <select
+                  value={kind}
+                  onChange={(e) => {
+                    const nextKind = e.target.value as "expense" | "income" | "capital";
+                    setKind(nextKind);
+                    const nextList =
+                      nextKind === "income"
+                        ? accountingBlueprint.incomeCategories
+                        : nextKind === "capital"
+                          ? accountingBlueprint.capitalCategories
+                          : accountingBlueprint.expenseCategories;
+                    if (nextList[0]) setCategoryName(nextList[0]);
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                >
                   <option value="expense">Beban Operasional (Debit Beban / Kredit Kas)</option>
                   <option value="income">Pendapatan Lain (Debit Kas / Kredit Pendapatan)</option>
                   <option value="capital" disabled={!isSovereign}>
@@ -393,7 +499,23 @@ export function AccountingView({
               </label>
               <label className="block">
                 Kategori Akun *
-                <input required value={categoryName} onChange={(e) => setCategoryName(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+                <div className="mt-1.5 mb-2 flex flex-wrap gap-1.5">
+                  {suggestedCategoriesForKind.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryName(cat)}
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                        categoryName === cat
+                          ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                          : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <input required value={categoryName} onChange={(e) => setCategoryName(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
               </label>
               <label className="block">
                 Nominal (Rp) *

@@ -3,6 +3,7 @@ import type {
   AppEditionId,
   BusinessModelId,
   MasterCategoryRecord,
+  MasterCourierRecord,
   MasterUnitRecord,
   StoreBusinessProfile,
   VillageSectorId,
@@ -14,6 +15,66 @@ export type IndustryAdaptationTier =
   | "enterprise_adaptive"
   | "sovereign_full";
 
+export interface CoaAccountPreset {
+  code: string;
+  name: string;
+  type: "asset" | "liability" | "equity" | "revenue" | "cogs" | "expense";
+}
+
+export interface AccountingTaxProfile {
+  defaultPpnRate: number; // e.g. 0.11 or 0
+  defaultPphLabel: string; // e.g. "PPh 23 Jasa 2%", "PPh Final UMKM 0.5%", "PPh Final 4(2) Konstruksi 2.65%"
+  defaultPphRate: number;
+  notes: string;
+}
+
+export interface AccountingBlueprintConfig {
+  incomeCategories: string[];
+  expenseCategories: string[];
+  capitalCategories: string[];
+  coaAccounts: CoaAccountPreset[];
+  taxProfile: AccountingTaxProfile;
+}
+
+export interface OperationsBlueprintConfig {
+  kpiLabels: [string, string, string, string];
+  workflowStages: string[];
+  defaultOrderLabel: string;
+}
+
+export interface VoiceQuickPrompt {
+  label: string;
+  prompt: string;
+}
+
+export interface DynamicSystemBlueprint {
+  blueprintVersion: number;
+  generatedByAi?: boolean;
+  aiSummary?: string;
+  shortLabel?: string;
+  fullLabel?: string;
+  tagline?: string;
+  nav?: Partial<AdaptiveNavConfig>;
+  masterData?: {
+    heading?: string;
+    subtitle?: string;
+    productsTabLabel?: string;
+    suppliersTabLabel?: string;
+    customersTabLabel?: string;
+    categoriesTabLabel?: string;
+    couriersTabLabel?: string;
+    showCouriersTab?: boolean;
+    showQrArrivalButton?: boolean;
+    emptyProductsHint?: string;
+  };
+  accounting?: AccountingBlueprintConfig;
+  operations?: OperationsBlueprintConfig;
+  voiceQuickPrompts?: VoiceQuickPrompt[];
+  seoHeadline?: string;
+  seoPrimaryKeyword?: string;
+  seoKeywords?: string[];
+}
+
 export interface ProvisionedIndustryPack {
   id: string;
   tenantId: string;
@@ -22,6 +83,7 @@ export interface ProvisionedIndustryPack {
   templateId: string;
   templateCode: string;
   templateName: string;
+  blueprintVersion?: number;
   modelId: BusinessModelId;
   editionId: Exclude<AppEditionId, "starter">;
   paymentStatus: "verified_paid" | "trial_authorized";
@@ -31,7 +93,9 @@ export interface ProvisionedIndustryPack {
   documentTemplates: string[];
   customCategories?: MasterCategoryRecord[];
   customUnits?: MasterUnitRecord[];
+  customCouriers?: MasterCourierRecord[];
   aiPromptContext?: string;
+  systemBlueprint?: DynamicSystemBlueprint;
   provisionedBy: string;
   provisionedAt: string;
 }
@@ -207,11 +271,188 @@ export interface BusinessContextProfile {
   nav: AdaptiveNavConfig;
   masterData: AdaptiveMasterDataConfig;
   seoDefaults: AdaptiveSeoDefaults;
+  accounting?: AccountingBlueprintConfig;
+  operations?: OperationsBlueprintConfig;
+  voiceQuickPrompts?: VoiceQuickPrompt[];
   adaptationTier?: IndustryAdaptationTier;
   adaptationLocked?: boolean;
   detectedRecommendedModelId?: BusinessModelId;
   provisionedPack?: ProvisionedIndustryPack | null;
   tierMeta?: EditionIndustryAdaptationMeta;
+}
+
+export function getDefaultAccountingBlueprint(modelId: BusinessModelId): AccountingBlueprintConfig {
+  switch (modelId) {
+    case "media_agency":
+      return {
+        incomeCategories: [
+          "Pendapatan Advertorial & Publikasi",
+          "Pendapatan Kontrak MOU Instansi",
+          "Pendapatan Banner & Display Ads",
+          "Pendapatan Liputan Video & Event",
+        ],
+        expenseCategories: [
+          "Honor Kontributor & Wartawan",
+          "Operasional Redaksi & Liputan",
+          "Server Hosting & Domain Portal",
+          "Komisi Marketing & Agensi",
+          "Gaji Tim Redaksi & Admin",
+        ],
+        capitalCategories: ["Modal Kerja Perusahaan Pers", "Setoran Pemegang Saham"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Operasional Redaksi", type: "asset" },
+          { code: "1201", name: "Piutang Iklan & MOU Instansi", type: "asset" },
+          { code: "2101", name: "Utang Honor Kontributor & Pajak", type: "liability" },
+          { code: "3101", name: "Modal Disetor & Laba Ditahan", type: "equity" },
+          { code: "4101", name: "Pendapatan Advertorial & Kontrak MOU", type: "revenue" },
+          { code: "5101", name: "Biaya Produksi Liputan & Honor Wartawan", type: "cogs" },
+          { code: "6101", name: "Beban Server, Promosi & Operasional Kantor", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0.11,
+          defaultPphLabel: "PPh 23 Jasa Periklanan/Media 2%",
+          defaultPphRate: 0.02,
+          notes: "Berlaku potongan PPh 23 2% untuk transaksi instansi/badan & PPN 11% (jika PKP).",
+        },
+      };
+    case "custom_manufacturing":
+    case "construction_property":
+      return {
+        incomeCategories: [
+          "Termin DP Proyek & SPK",
+          "Termin Progres Produksi / Lapangan",
+          "Pelunasan Proyek & BAST",
+          "Jasa Survey & Pemasangan",
+        ],
+        expenseCategories: [
+          "Pembelian Bahan Baku (Semen/Besi/Fiberglass/Material)",
+          "Upah Borongan Tukang & Workshop",
+          "Transportasi & Pengiriman Material",
+          "Sewa Scaffolding / Alat Kerja",
+          "Operasional Listrik & Bengkel",
+        ],
+        capitalCategories: ["Modal Proyek & Pembelian Cetakan/Mesin", "Setoran Modal Pemilik"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Proyek", type: "asset" },
+          { code: "1201", name: "Piutang Termin Proyek", type: "asset" },
+          { code: "1301", name: "Persediaan Bahan Baku & WIP", type: "asset" },
+          { code: "2101", name: "Uang Muka Klien (DP) & Utang Supplier", type: "liability" },
+          { code: "4101", name: "Pendapatan Kontrak Proyek & Fabrikasi", type: "revenue" },
+          { code: "5101", name: "HPP Bahan Baku & Upah Tukang Langsung", type: "cogs" },
+          { code: "6101", name: "Beban Overhead Workshop & Survey", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0.11,
+          defaultPphLabel:
+            modelId === "construction_property"
+              ? "PPh Final Pasal 4(2) Jasa Konstruksi 2.65%"
+              : "PPh 23 Jasa Fabrikasi/Pemasangan 2%",
+          defaultPphRate: modelId === "construction_property" ? 0.0265 : 0.02,
+          notes: "Sesuaikan faktur termin DP/progres dengan potongan pajak jasa konstruksi/fabrikasi.",
+        },
+      };
+    case "rental_hospitality":
+      return {
+        incomeCategories: [
+          "Pendapatan Sewa Unit / Kamar / Alat",
+          "Pendapatan Paket Sewa Bulanan / Kontrak",
+          "Denda Keterlambatan & Overtime",
+          "Jasa Mobilisasi / Antar-Jemput Unit",
+        ],
+        expenseCategories: [
+          "BBM / Solar & Utilitas Listrik-Air",
+          "Perawatan, Servis & Sparepart Unit",
+          "Gaji Operator / Driver / Housekeeping",
+          "Asuransi & Pajak Aset/Kendaraan",
+          "Promosi & Komisi Agen",
+        ],
+        capitalCategories: ["Investasi Pembelian Unit/Armada Baru", "Modal Kerja Pemilik"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Operasional", type: "asset" },
+          { code: "1201", name: "Piutang Sewa & Kontrak", type: "asset" },
+          { code: "1501", name: "Aset Tetap Armada / Unit Sewa", type: "asset" },
+          { code: "2102", name: "Deposit Jaminan Pelanggan (Titipan)", type: "liability" },
+          { code: "4101", name: "Pendapatan Sewa Harian/Bulanan", type: "revenue" },
+          { code: "5101", name: "Biaya BBM, Operator & Perawatan Unit", type: "cogs" },
+          { code: "6101", name: "Beban Depresiasi & Administrasi", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0.11,
+          defaultPphLabel: "PPh 23 Sewa Harta/Alat 2%",
+          defaultPphRate: 0.02,
+          notes: "Deposit jaminan dicatat sebagai kewajiban titipan (bukan pendapatan) hingga diselesaikan.",
+        },
+      };
+    case "clinic_service_booking":
+    case "professional_services":
+    case "education_training":
+      return {
+        incomeCategories: [
+          "Pendapatan Jasa / Layanan Utama",
+          "Pendapatan Paket Membership / Retainer / SPP",
+          "Pendapatan Produk Pendukung / Modul / Obat",
+          "Biaya Pendaftaran & Konsultasi",
+        ],
+        expenseCategories: [
+          "Honor Dokter / Konsultan / Pengajar / Terapis",
+          "Pembelian Bahan Habis Pakai / Modul",
+          "Sewa Ruang & Utilitas Kantor/Klinik",
+          "Gaji Staf Administrasi & CS",
+          "Promosi Digital & Branding",
+        ],
+        capitalCategories: ["Modal Awal Klinik/Lembaga/Firma", "Dana Pengembangan Fasilitas"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Operasional", type: "asset" },
+          { code: "1201", name: "Piutang Klien / Pasien / SPP", type: "asset" },
+          { code: "2101", name: "Pendapatan Diterima di Muka (Paket/SPP)", type: "liability" },
+          { code: "4101", name: "Pendapatan Jasa & Retainer", type: "revenue" },
+          { code: "5101", name: "Biaya Tenaga Ahli & Bahan Layanan", type: "cogs" },
+          { code: "6101", name: "Beban Operasional & Utilitas", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: modelId === "professional_services" ? 0.11 : 0,
+          defaultPphLabel:
+            modelId === "professional_services"
+              ? "PPh 23 Jasa Konsultan 2%"
+              : "Bebas PPN (Jasa Kesehatan/Pendidikan) · PPh 21/Final",
+          defaultPphRate: modelId === "professional_services" ? 0.02 : 0.005,
+          notes: "Jasa medis & pendidikan umumnya dikecualikan dari PPN sesuai ketentuan pajak RI.",
+        },
+      };
+    default:
+      return {
+        incomeCategories: [
+          "Penjualan Produk / Paket Utama",
+          "Penjualan Grosir / B2B / Reseller",
+          "Pendapatan Ongkir & COD",
+          "Pendapatan Lain-Lain",
+        ],
+        expenseCategories: [
+          "Pembelian Stok Barang / Bahan Baku",
+          "Operasional & Pengiriman Kurir",
+          "Gaji Karyawan & Komisi Sales",
+          "Sewa Tempat, Listrik & Internet",
+          "Biaya Iklan & Promosi",
+        ],
+        capitalCategories: ["Setoran Modal Awal Pemilik", "Tambahan Modal Kerja"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Usaha", type: "asset" },
+          { code: "1201", name: "Piutang Pelanggan & COD", type: "asset" },
+          { code: "1301", name: "Persediaan Barang Dagang", type: "asset" },
+          { code: "2101", name: "Utang Supplier", type: "liability" },
+          { code: "3101", name: "Modal Pemilik", type: "equity" },
+          { code: "4101", name: "Pendapatan Penjualan", type: "revenue" },
+          { code: "5101", name: "Harga Pokok Penjualan (HPP)", type: "cogs" },
+          { code: "6101", name: "Beban Operasional Usaha", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0.11,
+          defaultPphLabel: "PPh Final UMKM 0.5% (PP 55/2022)",
+          defaultPphRate: 0.005,
+          notes: "UMKM dengan omzet di bawah Rp 4,8M/tahun dapat memanfaatkan PPh Final 0.5%.",
+        },
+      };
+  }
 }
 
 const LEGACY_RETAIL_CATEGORY_IDS = new Set(["cat-1", "cat-2", "cat-3", "cat-4", "cat-5"]);
@@ -1219,6 +1460,7 @@ export function resolveBusinessContext(
     const retailBase = BUSINESS_CONTEXT_PROFILES.retail_trade;
     return {
       ...retailBase,
+      accounting: getDefaultAccountingBlueprint("retail_trade"),
       autoDetected: false,
       detectionReason:
         "Mode Standar UMKM — aktifkan langganan Growth Pro, Enterprise AI, atau Sovereign Corporate (Full) untuk membuka penyesuaian bidang usaha.",
@@ -1230,10 +1472,11 @@ export function resolveBusinessContext(
     };
   }
 
-  // Priority 1 (Subscribed Paid/Verified): Publisher HQ Provisioned Industry Pack
+  // Priority 1 (Subscribed Paid/Verified): Publisher HQ Provisioned Industry Pack + Dynamic System Blueprint!
   const pack = options?.provisionedPack ?? null;
   if (pack && BUSINESS_CONTEXT_PROFILES[pack.modelId]) {
     const base = BUSINESS_CONTEXT_PROFILES[pack.modelId];
+    const bp = pack.systemBlueprint;
     const customCategories =
       Array.isArray(pack.customCategories) && pack.customCategories.length > 0
         ? pack.customCategories
@@ -1242,15 +1485,45 @@ export function resolveBusinessContext(
       Array.isArray(pack.customUnits) && pack.customUnits.length > 0
         ? pack.customUnits
         : base.masterData.defaultUnits;
+
+    const mergedNav: AdaptiveNavConfig = {
+      hiddenTabs: bp?.nav?.hiddenTabs ?? base.nav.hiddenTabs,
+      priorityCoreOrder: bp?.nav?.priorityCoreOrder ?? base.nav.priorityCoreOrder,
+      labelOverrides: {
+        ...base.nav.labelOverrides,
+        ...(bp?.nav?.labelOverrides ?? {}),
+      },
+    };
+
+    const mergedMasterData: AdaptiveMasterDataConfig = {
+      ...base.masterData,
+      ...(bp?.masterData ?? {}),
+      defaultCategories: customCategories,
+      defaultUnits: customUnits,
+    };
+
+    const mergedSeoDefaults: AdaptiveSeoDefaults = bp?.seoHeadline
+      ? {
+          industryLabel: bp.fullLabel || pack.templateName,
+          primaryKeyword: bp.seoPrimaryKeyword || base.seoDefaults.primaryKeyword,
+          titleTemplate: (b, c) => `${b} — ${bp.seoHeadline} di ${c}`,
+          descriptionTemplate: (b, c) =>
+            `${b} (${pack.templateName}) di ${c}. ${bp.tagline || bp.aiSummary || "Layanan profesional & konsultasi cepat via WhatsApp."}`,
+        }
+      : base.seoDefaults;
+
     return {
       ...base,
-      masterData: {
-        ...base.masterData,
-        defaultCategories: customCategories,
-        defaultUnits: customUnits,
-      },
+      shortLabel: bp?.shortLabel || base.shortLabel,
+      fullLabel: bp?.fullLabel || pack.templateName || base.fullLabel,
+      nav: mergedNav,
+      masterData: mergedMasterData,
+      seoDefaults: mergedSeoDefaults,
+      accounting: bp?.accounting ?? getDefaultAccountingBlueprint(pack.modelId),
+      operations: bp?.operations,
+      voiceQuickPrompts: bp?.voiceQuickPrompts,
       autoDetected: false,
-      detectionReason: `Template Publisher HQ aktif (${pack.templateName} · ${pack.editionId.toUpperCase()})`,
+      detectionReason: `Template Publisher HQ aktif (${pack.templateName} · v${pack.blueprintVersion ?? 1} · ${pack.editionId.toUpperCase()})`,
       adaptationTier: tierMeta?.tier ?? "enterprise_adaptive",
       adaptationLocked: false,
       detectedRecommendedModelId: pack.modelId,
@@ -1264,6 +1537,7 @@ export function resolveBusinessContext(
     const base = BUSINESS_CONTEXT_PROFILES[storeProfile.businessModel];
     return {
       ...base,
+      accounting: getDefaultAccountingBlueprint(base.modelId),
       autoDetected: false,
       detectionReason: `Dipilih pengguna (${base.shortLabel})`,
       adaptationTier: tierMeta?.tier ?? "sovereign_full",
@@ -1278,6 +1552,7 @@ export function resolveBusinessContext(
   const base = BUSINESS_CONTEXT_PROFILES[inferred.modelId];
   return {
     ...base,
+    accounting: getDefaultAccountingBlueprint(base.modelId),
     autoDetected: true,
     detectionReason: inferred.reason,
     adaptationTier: tierMeta?.tier ?? "sovereign_full",

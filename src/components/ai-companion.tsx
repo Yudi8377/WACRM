@@ -17,7 +17,10 @@ import {
   processCompanionTurn,
   type CompanionPendingAction,
 } from "@/lib/ai-companion-engine";
-import { resolveBusinessContext } from "@/lib/business-context-engine";
+import {
+  resolveBusinessContext,
+  type ProvisionedIndustryPack,
+} from "@/lib/business-context-engine";
 import { formatIdr, type AppEditionId, type StoreBusinessProfile } from "@/lib/crm-types";
 import { editionHasFeature } from "@/lib/editions";
 import { getAndroidBridge } from "@/lib/printer";
@@ -44,6 +47,7 @@ interface CompanionMessage {
 interface AiCompanionProps {
   adapter: WorkspaceAdapter;
   editionId?: AppEditionId;
+  provisionedPack?: ProvisionedIndustryPack | null;
   userName?: string;
   snapshot: WorkspaceSnapshot;
   storeProfile: StoreBusinessProfile;
@@ -92,6 +96,7 @@ function getShortSpokenGreeting(storeName: string, userName?: string): string {
 export function AiCompanion({
   adapter,
   editionId = "starter",
+  provisionedPack = null,
   userName,
   snapshot,
   storeProfile,
@@ -104,8 +109,12 @@ export function AiCompanion({
 }: AiCompanionProps) {
   const autonomousActionsUnlocked = editionHasFeature(editionId, "voice_companion_24_7");
   const businessContext = useMemo(
-    () => resolveBusinessContext(storeProfile, snapshot.workspaceName, { editionId }),
-    [storeProfile, snapshot.workspaceName, editionId],
+    () =>
+      resolveBusinessContext(storeProfile, snapshot.workspaceName, {
+        editionId,
+        provisionedPack,
+      }),
+    [storeProfile, snapshot.workspaceName, editionId, provisionedPack],
   );
   const [open, setOpen] = useState(false);
   const showFloatingFab = useSyncExternalStore(
@@ -541,6 +550,17 @@ export function AiCompanion({
   }
 
   const quickPrompts = useMemo(() => {
+    // Dynamic AI custom template voice prompts take top priority when subscribed!
+    if (
+      !businessContext.adaptationLocked &&
+      businessContext.voiceQuickPrompts &&
+      businessContext.voiceQuickPrompts.length > 0
+    ) {
+      return [
+        "Selamat pagi, apa kabar?",
+        ...businessContext.voiceQuickPrompts.map((p) => p.prompt),
+      ];
+    }
     if (businessContext.modelId === "media_agency" && !businessContext.adaptationLocked) {
       return [
         "Selamat pagi, apa kabar?",
@@ -567,7 +587,11 @@ export function AiCompanion({
       "Kasih ide promo hari ini",
       "Panduan hubungkan WhatsApp Cloud API Meta",
     ];
-  }, [businessContext.modelId, businessContext.adaptationLocked]);
+  }, [
+    businessContext.modelId,
+    businessContext.adaptationLocked,
+    businessContext.voiceQuickPrompts,
+  ]);
 
   return (
     <>

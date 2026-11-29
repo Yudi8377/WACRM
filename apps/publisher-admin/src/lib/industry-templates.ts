@@ -32,6 +32,81 @@ export interface TemplateUnitPreset {
   name: string;
 }
 
+export interface TemplateCourierPreset {
+  id: string;
+  code: string;
+  name: string;
+  serviceType: string;
+  baseRate: number;
+  estimatedDays: string;
+  isActive: boolean;
+  codSupported?: boolean;
+}
+
+export interface CoaAccountPreset {
+  code: string;
+  name: string;
+  type: "asset" | "liability" | "equity" | "revenue" | "cogs" | "expense";
+}
+
+export interface AccountingTaxProfile {
+  defaultPpnRate: number;
+  defaultPphLabel: string;
+  defaultPphRate: number;
+  notes: string;
+}
+
+export interface AccountingBlueprintConfig {
+  incomeCategories: string[];
+  expenseCategories: string[];
+  capitalCategories: string[];
+  coaAccounts: CoaAccountPreset[];
+  taxProfile: AccountingTaxProfile;
+}
+
+export interface OperationsBlueprintConfig {
+  kpiLabels: [string, string, string, string];
+  workflowStages: string[];
+  defaultOrderLabel: string;
+}
+
+export interface VoiceQuickPrompt {
+  label: string;
+  prompt: string;
+}
+
+export interface DynamicSystemBlueprint {
+  blueprintVersion: number;
+  generatedByAi?: boolean;
+  aiSummary?: string;
+  shortLabel?: string;
+  fullLabel?: string;
+  tagline?: string;
+  nav?: {
+    hiddenTabs?: string[];
+    priorityCoreOrder?: string[];
+    labelOverrides?: Record<string, { label: string; shortLabel: string }>;
+  };
+  masterData?: {
+    heading?: string;
+    subtitle?: string;
+    productsTabLabel?: string;
+    suppliersTabLabel?: string;
+    customersTabLabel?: string;
+    categoriesTabLabel?: string;
+    couriersTabLabel?: string;
+    showCouriersTab?: boolean;
+    showQrArrivalButton?: boolean;
+    emptyProductsHint?: string;
+  };
+  accounting?: AccountingBlueprintConfig;
+  operations?: OperationsBlueprintConfig;
+  voiceQuickPrompts?: VoiceQuickPrompt[];
+  seoHeadline?: string;
+  seoPrimaryKeyword?: string;
+  seoKeywords?: string[];
+}
+
 export interface PublisherIndustryTemplate {
   id: string;
   code: string;
@@ -41,13 +116,17 @@ export interface PublisherIndustryTemplate {
   tagline: string;
   targetBusinesses: string;
   isCustom?: boolean;
+  generatedByAi?: boolean;
+  blueprintVersion?: number;
   proTools: string[];
   enterpriseTools: string[];
   sovereignFullTools: string[];
   documentTemplates: string[];
   defaultCategories: TemplateCategoryPreset[];
   defaultUnits: TemplateUnitPreset[];
+  defaultCouriers?: TemplateCourierPreset[];
   aiPromptContext: string;
+  systemBlueprint?: DynamicSystemBlueprint;
   updatedAt: string;
 }
 
@@ -61,6 +140,7 @@ export interface TenantIndustryProvisionRecord {
   templateId: string;
   templateCode: string;
   templateName: string;
+  blueprintVersion: number;
   modelId: PublisherBusinessModelId;
   editionId: PaidSubscriptionEdition;
   paymentStatus: "verified_paid" | "trial_authorized";
@@ -70,7 +150,9 @@ export interface TenantIndustryProvisionRecord {
   documentTemplates: string[];
   customCategories: TemplateCategoryPreset[];
   customUnits: TemplateUnitPreset[];
+  customCouriers?: TemplateCourierPreset[];
   aiPromptContext: string;
+  systemBlueprint?: DynamicSystemBlueprint;
   provisionedBy: string;
   provisionedAt: string;
   syncStatus: "synced_to_wacrm" | "saved_locally";
@@ -798,6 +880,9 @@ export function buildProvisionRecordForTenant(input: {
     input.editionId,
   );
 
+  const blueprintVersion =
+    input.template.blueprintVersion ?? input.template.systemBlueprint?.blueprintVersion ?? 1;
+
   const record: TenantIndustryProvisionRecord = {
     id: `prov-${input.tenant.id}-${input.template.modelId}-${Date.now()}`,
     tenantId: input.tenant.id,
@@ -806,6 +891,7 @@ export function buildProvisionRecordForTenant(input: {
     templateId: input.template.id,
     templateCode: input.template.code,
     templateName: input.template.name,
+    blueprintVersion,
     modelId: input.template.modelId,
     editionId: input.editionId,
     paymentStatus: "verified_paid",
@@ -815,7 +901,11 @@ export function buildProvisionRecordForTenant(input: {
     documentTemplates,
     customCategories: input.template.defaultCategories,
     customUnits: input.template.defaultUnits,
+    customCouriers: input.template.defaultCouriers,
     aiPromptContext: input.template.aiPromptContext,
+    systemBlueprint: input.template.systemBlueprint
+      ? { ...input.template.systemBlueprint, blueprintVersion }
+      : undefined,
     provisionedBy: input.provisionedBy.trim() || "Publisher HQ",
     provisionedAt: new Date().toISOString(),
     syncStatus: "saved_locally",
