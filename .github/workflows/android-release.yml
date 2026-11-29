@@ -104,8 +104,9 @@ jobs:
           if [ -z "${WACRM_BASE_URL}" ] || echo "${WACRM_BASE_URL}" | grep -qi "wacrm-seven-dusky.vercel.app"; then
             WACRM_BASE_URL="https://wacrm-commercial.dwahyudi8377.workers.dev"
           fi
-          echo "=== COMPILING CLEAN UNSIGNED RELEASE APK FOR BASE URL: ${WACRM_BASE_URL} ==="
+          echo "=== COMPILING CLEAN UNSIGNED RELEASE APK & PLAY STORE AAB FOR BASE URL: ${WACRM_BASE_URL} ==="
           gradle clean assembleRelease --no-daemon -PWACRM_BASE_URL="${WACRM_BASE_URL}" -PANDROID_MANUAL_SIGN=true
+          gradle bundleRelease --no-daemon -PWACRM_BASE_URL="${WACRM_BASE_URL}"
           mkdir -p dist
 
           BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
@@ -132,7 +133,10 @@ jobs:
             --out dist/wacrm-android.apk \
             dist/wacrm-aligned.apk
 
-          cp dist/wacrm-android.apk dist/wacrm-android-v5.3.4-signed.apk
+          cp dist/wacrm-android.apk dist/wacrm-android-v5.3.5-signed.apk
+          if [ -f "app/build/outputs/bundle/release/app-release.aab" ]; then
+            cp app/build/outputs/bundle/release/app-release.aab dist/wacrm-android-v5.3.5-playstore.aab
+          fi
           rm -f dist/wacrm-aligned.apk
 
           echo "=== GATE 1: VERIFYING APK SIGNATURE (v1/v2/v3) ==="
@@ -161,7 +165,6 @@ jobs:
 
               info = zf.getinfo("resources.arsc")
               assert info.compress_type == zipfile.ZIP_STORED, f"resources.arsc must be STORED (0), got {info.compress_type}"
-              # Compute exact data offset from local file header (30 bytes + filename len + extra len)
               lh_offset = info.header_offset
               _, _, _, _, _, _, _, _, _, fname_len, extra_len = struct.unpack_from("<IHHHHHIIIHH", data, lh_offset)
               data_offset = lh_offset + 30 + fname_len + extra_len
@@ -174,24 +177,25 @@ jobs:
           BADGING=$("${BUILD_TOOLS}/aapt2" dump badging dist/wacrm-android.apk)
           echo "$BADGING" | head -n 25
           echo "$BADGING" | grep -q "package: name='com.wacrm.android'"
-          echo "$BADGING" | grep -q "versionCode='12'"
-          echo "$BADGING" | grep -q "versionName='5.3.4'"
+          echo "$BADGING" | grep -q "versionCode='13'"
+          echo "$BADGING" | grep -q "versionName='5.3.5'"
           if echo "$BADGING" | grep -q "application-debuggable"; then
             echo "::error::Release APK must NOT have application-debuggable set!"
             exit 1
           fi
 
-          (cd dist && sha256sum wacrm-android.apk wacrm-android-v5.3.4-signed.apk > SHA256SUMS-android.txt)
+          (cd dist && sha256sum wacrm-android.apk wacrm-android-v5.3.5-signed.apk wacrm-android-v5.3.5-playstore.aab > SHA256SUMS-android.txt)
           cat dist/SHA256SUMS-android.txt
           ls -lh dist/
 
-      - name: Upload Signed Release APK Artifact
+      - name: Upload Signed Release APK & Play Store AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: wacrm-android-v5.3.4-signed-apk
+          name: wacrm-android-v5.3.5-signed-apk
           path: |
             android/dist/wacrm-android.apk
-            android/dist/wacrm-android-v5.3.4-signed.apk
+            android/dist/wacrm-android-v5.3.5-signed.apk
+            android/dist/wacrm-android-v5.3.5-playstore.aab
             android/dist/SHA256SUMS-android.txt
           retention-days: 30
 
@@ -200,34 +204,35 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="android-v5.3.4"
-          TITLE="WACRM Android v5.3.4 — Fix Instalasi Android (Clean Single-Pass ZipAlign+Sign v1/v2/v3 + Cloudflare Edge CDN)"
+          TAG="android-v5.3.5"
+          TITLE="WACRM Android v5.3.5 — Adaptive Android Viewport + Neon Cloud Login Fix + Play Protect Hardening + Play Store AAB"
           NOTES=$(cat <<'EOF'
-          Aplikasi Android native Kotlin **WACRM v5.3.4** (Package ID resmi `com.wacrm.android`, `versionCode 12`, `minSdk 24 / Android 7.0+`, `targetSdk 34 / Android 14–15`) yang terhubung langsung ke **https://wacrm-commercial.dwahyudi8377.workers.dev/**.
+          Aplikasi Android native Kotlin **WACRM v5.3.5** (Package ID resmi `com.wacrm.android`, `versionCode 13`, `minSdk 24 / Android 7.0+`, `targetSdk 34 / Android 14–15`) yang terhubung langsung ke **https://wacrm-commercial.dwahyudi8377.workers.dev/**.
 
-          Perbaikan Kritis Instalasi v5.3.4:
-          - **Clean Single-Pass Alignment & Signing:** APK dibangun unsigned, diselaraskan 4-byte (`zipalign -p 4` terverifikasi `zipalign -c -v 4` + `resources.arsc` STORED & 4-byte aligned untuk Android 11–15), lalu ditandatangani satu kali penuh dengan APK Signature Scheme v1 + v2 + v3.
-          - **Bebas Korupsi Unduhan (0ms Cloudflare Edge Static CDN):** Berkas APK sekarang dikirim langsung melalui Cloudflare Edge Static Asset (`/downloads/WACRM-v5.3.4-Android.apk`) sehingga tidak lagi memicu HTTP 500 / pemotongan stream pada Workers Free Tier.
-          - **Sinkronisasi Penuh UX/UI Commercial OS + Kebijakan Privasi (UU PDP No. 27/2022):** Langsung memuat tampilan korporat `https://wacrm-commercial.dwahyudi8377.workers.dev/` beserta akses resmi `https://wacrm-commercial.dwahyudi8377.workers.dev/privacy`.
+          Pembaruan Kritis v5.3.5:
+          - **Adaptive Android Display (Edge-to-Edge Safe Insets + Crisp Viewport):** Menambahkan `WindowInsetsCompat` (status bar, punch-hole cutout, navigation bar & soft keyboard IME) serta kalibrasi `textZoom = 100` & anti-overflow agar seluruh tampilan adaptif sempurna di semua layar HP Android.
+          - **Play Protect Security Hardening + Play Store AAB:** Menghapus izin usang/berisiko tinggi (`READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `BLUETOOTH_SCAN`, `BLUETOOTH_ADMIN`, `USE_FINGERPRINT`), menonaktifkan `allowBackup`, menghapus permintaan izin agresif saat pertama buka, mengaktifkan R8 release optimization, serta menyertakan berkas **`.aab` (Android App Bundle)** siap unggah ke Google Play Console.
+          - **Sinkronisasi Login Akun Neon Cloud Lintas Perangkat:** Akun lama yang sudah terdaftar sebelumnya maupun pendaftaran baru langsung terverifikasi dari Neon PostgreSQL lintas Web & Android.
 
           - **wacrm-android.apk**: APK Release Signed resmi siap instal langsung di HP Android.
-          - **wacrm-android-v5.3.4-signed.apk**: Salinan berversi untuk arsip distribusi.
+          - **wacrm-android-v5.3.5-signed.apk**: Salinan berversi untuk arsip distribusi.
+          - **wacrm-android-v5.3.5-playstore.aab**: Android App Bundle resmi siap unggah ke Google Play Console (menghilangkan peringatan sideload Play Protect secara permanen).
           - **SHA256SUMS-android.txt**: Checksum integritas resmi.
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/wacrm-android.apk dist/wacrm-android-v5.3.4-signed.apk dist/SHA256SUMS-android.txt --clobber
+            gh release upload "$TAG" dist/wacrm-android.apk dist/wacrm-android-v5.3.5-signed.apk dist/wacrm-android-v5.3.5-playstore.aab dist/SHA256SUMS-android.txt --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" dist/wacrm-android.apk dist/wacrm-android-v5.3.4-signed.apk dist/SHA256SUMS-android.txt \
+            gh release create "$TAG" dist/wacrm-android.apk dist/wacrm-android-v5.3.5-signed.apk dist/wacrm-android-v5.3.5-playstore.aab dist/SHA256SUMS-android.txt \
               --title "$TITLE" \
               --notes "$NOTES" \
               --latest \
               --target "${{ github.sha }}"
           fi
 
-          # Also refresh legacy tags so older bookmarks download the verified v5.3.4 APK
-          for LEGACY_TAG in android-v5.3.3 android-v5.3.2 android-v4.0.0; do
+          # Also refresh legacy tags so older bookmarks download the verified v5.3.5 APK
+          for LEGACY_TAG in android-v5.3.4 android-v5.3.3 android-v5.3.2 android-v4.0.0; do
             if gh release view "$LEGACY_TAG" >/dev/null 2>&1; then
               gh release upload "$LEGACY_TAG" dist/wacrm-android.apk --clobber || true
             fi

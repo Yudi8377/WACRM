@@ -28,8 +28,8 @@ android {
         applicationId = "com.wacrm.android"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "5.3.4"
+        versionCode = 13
+        versionName = "5.3.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "WACRM_BASE_URL", "\"$wacrmBaseUrl\"")
@@ -57,11 +57,11 @@ android {
 
     buildTypes {
         release {
-            // Keep release APK non-debuggable and preserve all WebView @JavascriptInterface,
-            // FileProvider & BiometricPrompt reflection cleanly across Android 7.0–15 devices.
+            // Production release build: non-debuggable, R8 optimized, resource-shrunk,
+            // with proguard-rules.pro preserving WacrmJsBridge @JavascriptInterface, FileProvider & BiometricPrompt.
             isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

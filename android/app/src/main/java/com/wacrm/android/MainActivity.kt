@@ -58,6 +58,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.webkit.PermissionRequest
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -264,6 +266,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        val rootContainer = findViewById<View>(R.id.root_container)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
         webView = findViewById(R.id.wacrm_webview)
         swipeRefresh = findViewById(R.id.swipe_refresh)
         progressBar = findViewById(R.id.loading_progress)
@@ -303,8 +316,9 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
         } else {
+            // Do NOT prompt for Camera/Mic/Bluetooth at startup (Play Protect & Android best practice).
+            // Permissions are requested strictly on-demand when the user triggers QR, Voice AI, or Thermal Print.
             loadInitialPage()
-            maybeBootstrapHardwarePermissions()
         }
     }
 
@@ -314,6 +328,9 @@ class MainActivity : AppCompatActivity() {
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
+        webView.isHorizontalScrollBarEnabled = false
+
         with(webView.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -321,6 +338,11 @@ class MainActivity : AppCompatActivity() {
             loadsImagesAutomatically = true
             useWideViewPort = true
             loadWithOverviewMode = true
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            textZoom = 100
+            layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             allowFileAccess = false
             allowContentAccess = true
             mediaPlaybackRequiresUserGesture = false
@@ -797,24 +819,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
-    }
-
-    private fun maybeBootstrapHardwarePermissions() {
-        val alreadyBootstrapped = prefs.getBoolean("hardware_permissions_bootstrapped_v531", false)
-        val missing = collectMissingCoreHardwarePermissions()
-        if (alreadyBootstrapped || missing.isEmpty()) return
-
-        prefs.edit().putBoolean("hardware_permissions_bootstrapped_v531", true).apply()
-        AlertDialog.Builder(this)
-            .setTitle("Setup Awal Perangkat WACRM v5.3")
-            .setMessage(
-                "Agar QR Scanner Kamera Belakang, Asisten Suara AI (Mikrofon), dan Notifikasi Order langsung aktif tanpa hambatan, izinkan akses perangkat sekarang."
-            )
-            .setPositiveButton("Izinkan Semua Sekarang") { _, _ ->
-                mediaPermissionsLauncher.launch(missing.toTypedArray())
-            }
-            .setNegativeButton("Nanti", null)
-            .show()
     }
 
     private fun collectMissingCoreHardwarePermissions(): MutableList<String> {
