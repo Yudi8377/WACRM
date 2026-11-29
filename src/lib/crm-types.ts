@@ -385,6 +385,36 @@ export interface SovereignCorporateConfig {
   dedicatedDbRegion?: string;
 }
 
+export type VillageSectorId =
+  | "pertanian"
+  | "peternakan_perikanan"
+  | "olahan_pangan"
+  | "kerajinan_konveksi"
+  | "perdagangan_warung"
+  | "jasa_wisata"
+  | "bumdes_koperasi";
+
+export interface VillageUmkmProfile {
+  villageCode: string;
+  villageName: string;
+  dusun: string;
+  kecamatan: string;
+  kabupaten: string;
+  sector: VillageSectorId;
+  mainProduct: string;
+  permanentWorkers: number;
+  seasonalWorkers: number;
+  femaleWorkers: number;
+  monthlyPayrollIdr: number;
+  monthlyCapacityUnits: number;
+  hasNib: boolean;
+  hasPirt: boolean;
+  hasHalal: boolean;
+  hasQris: boolean;
+  needsKurFinancing: boolean;
+  syncedAt?: string;
+}
+
 export interface StoreBusinessProfile {
   businessName: string;
   businessTagline: string;
@@ -397,6 +427,7 @@ export interface StoreBusinessProfile {
   defaultCourier: string;
   socialHandles?: SocialChannelHandles;
   sovereignConfig?: SovereignCorporateConfig;
+  villageProfile?: VillageUmkmProfile;
 }
 
 export interface MasterCategoryRecord {

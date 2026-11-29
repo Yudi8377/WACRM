@@ -24,6 +24,7 @@ interface EconomicRadarViewProps {
   emsState?: PublisherEmsState;
   activeSub?: string;
   onSelectSub?: (sub: string) => void;
+  onOpenVillageProgram?: () => void;
   loading: boolean;
   onRefresh: () => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
@@ -39,6 +40,7 @@ export function EconomicRadarView({
   emsState,
   activeSub = "census_research",
   onSelectSub,
+  onOpenVillageProgram,
   loading,
   onRefresh,
   onToast,
@@ -71,12 +73,34 @@ export function EconomicRadarView({
   }
 
   const censusBlock = (
-    <EconomicCensusHqSection
-      report={report}
-      profile={profile}
-      emsState={emsState}
-      onToast={onToast}
-    />
+    <>
+      {onOpenVillageProgram && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 via-slate-900 to-emerald-950/50 px-4 py-3.5">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-teal-200">
+              <Landmark className="h-4 w-4 text-emerald-400" />
+              Integrasi Khusus Pemerintah Desa &amp; BUMDes (M12 · Program Ekonomi Desa Digital)
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-300">
+              Punya tawaran Program Desa? Buka modul khusus M12 berisi produk terlaris desa, produsen aktif, penyerapan tenaga kerja, forecasting 1–5 tahun RPJMDes, cetak laporan kontekstual per menu &amp; Portal Kades terisolasi.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenVillageProgram}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-400 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-teal-300"
+          >
+            Buka M12 Program Ekonomi Desa <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <EconomicCensusHqSection
+        report={report}
+        profile={profile}
+        emsState={emsState}
+        onToast={onToast}
+      />
+    </>
   );
 
   if (!report) {

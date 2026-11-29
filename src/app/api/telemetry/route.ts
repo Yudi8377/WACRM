@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordMarketSignal, recordUsageEvent } from "@/lib/publisher-intelligence";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
+import { recordVillageTransactionSignal } from "@/lib/village-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,6 +62,13 @@ export async function POST(request: Request) {
       buyerHour: d.buyerHour ?? new Date().getHours(),
       repeatBuyer: d.repeatBuyer,
     });
+    if (d.tenantEmail) {
+      await recordVillageTransactionSignal({
+        tenantEmail: d.tenantEmail,
+        orderValueIdr: d.orderValueIdr,
+        isQris: d.paymentMethod === "qris",
+      });
+    }
   } else {
     await recordUsageEvent({
       tenantEmail: d.tenantEmail || "guest@umkm.id",

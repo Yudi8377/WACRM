@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   KeyRound,
+  Landmark,
   LayoutDashboard,
   LineChart,
   Lock,
@@ -71,6 +72,8 @@ import { PublisherSettingsView } from "./publisher-settings-view";
 import { PublisherAiHubView, type AiHubSubModule } from "./publisher-ai-hub-view";
 import { PublisherHrRbacView, type HrSubModule } from "./publisher-hr-rbac-view";
 import { EmsRecordCommandBar } from "./ems-record-command-bar";
+import { VillageEconomyView } from "./village-economy-view";
+import type { VillageMenuTabId } from "@/lib/village-economy-types";
 
 type PublisherTabId =
   | "overview"
@@ -84,6 +87,7 @@ type PublisherTabId =
   | "forecasting"
   | "usage_voc"
   | "economics"
+  | "village_economy"
   | "settings";
 
 interface EmsSubNav {
@@ -219,8 +223,24 @@ const EMS_MODULES: EmsNavModule[] = [
     ],
   },
   {
-    id: "settings",
+    id: "village_economy",
     code: "M12",
+    label: "Program Ekonomi Desa",
+    shortLabel: "Desa Digital",
+    icon: Landmark,
+    subModules: [
+      { id: "overview", label: "1. Ringkasan Eksekutif Desa" },
+      { id: "commodities", label: "2. Produk & Komoditas Terlaris" },
+      { id: "producers", label: "3. Produsen & UMKM Aktif" },
+      { id: "workforce", label: "4. Tenaga Kerja & SDM Desa" },
+      { id: "prospects", label: "5. Prospek & Rekomendasi KUR" },
+      { id: "forecasting", label: "6. Forecasting 1–5 Thn (RPJMDes)" },
+      { id: "census_business", label: "7. Sensus M11 & Kalkulator RAB" },
+    ],
+  },
+  {
+    id: "settings",
+    code: "M13",
     label: "Entitas, Integrasi & Installer",
     shortLabel: "Sistem",
     icon: Settings,
@@ -1236,8 +1256,31 @@ export function PublisherEmsApp() {
                 emsState={state}
                 activeSub={activeSub === "radar" ? "radar" : "census_research"}
                 onSelectSub={(s) => setActiveSub(s)}
+                onOpenVillageProgram={() => selectModuleAndSub("village_economy", "overview")}
                 loading={loadingIntel}
                 onRefresh={() => void syncIntelligenceReport(false)}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === "village_economy" && (
+              <VillageEconomyView
+                profile={state.profile}
+                mode="publisher"
+                activeSub={
+                  ([
+                    "overview",
+                    "commodities",
+                    "producers",
+                    "workforce",
+                    "prospects",
+                    "forecasting",
+                    "census_business",
+                  ].includes(activeSub)
+                    ? activeSub
+                    : "overview") as VillageMenuTabId
+                }
+                onSelectSub={(sub) => setActiveSub(sub)}
                 onToast={showToast}
               />
             )}
