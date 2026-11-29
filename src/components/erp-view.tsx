@@ -726,7 +726,7 @@ export function ErpView({
                     <input required type="number" min={0} value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder="Harga Jual *" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                     <input type="number" min={0} value={costPrice} onChange={(e) => setCostPrice(e.target.value)} placeholder="Harga Modal / HPP" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <input type="number" min={0} disabled={modalMode === "edit"} value={stockQty} onChange={(e) => setStockQty(e.target.value)} placeholder="Stok" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white disabled:opacity-60" />
                     <input type="number" min={0} value={minStock} onChange={(e) => setMinStock(e.target.value)} placeholder="Min Stok" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                     <input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Satuan" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />

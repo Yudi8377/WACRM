@@ -473,24 +473,24 @@ export function WorkspaceApp({
     : "--:--";
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#F5F5F5]">
-      {/* TOP BAR (Unified WACRM Enterprise Brand Chrome) */}
-      <header className="safe-top flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-3.5 shadow-xs md:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex h-dvh w-full max-w-[100vw] flex-col overflow-hidden bg-[#F5F5F5]">
+      {/* TOP BAR (Unified WACRM Enterprise Brand Chrome — Adaptive for 360px+ Android) */}
+      <header className="safe-top flex h-13 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2.5 shadow-xs sm:h-14 sm:px-4 md:px-5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
             onClick={() => setTab("inbox")}
-            className="flex shrink-0 items-center gap-2 text-left"
+            className="flex shrink-0 items-center gap-1.5 text-left sm:gap-2"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-md bg-[#00A885] font-heading text-sm font-extrabold text-white shadow-xs">
               W
             </span>
             <div className="flex items-center gap-1.5">
-              <span className="font-heading text-base font-extrabold tracking-tight text-[#222222]">
+              <span className="font-heading text-sm font-extrabold tracking-tight text-[#222222] sm:text-base">
                 WACRM<span className="text-[#00A885]">.</span>
               </span>
               <span className="hidden rounded bg-[#222222] px-1.5 py-0.5 text-[10px] font-bold text-[#00D4A8] sm:inline">
-                v5.3.2
+                v5.3.5
               </span>
             </div>
           </button>
@@ -499,7 +499,7 @@ export function WorkspaceApp({
             type="button"
             onClick={() => setTab("settings")}
             title="Klik untuk ubah profil toko/usaha"
-            className="truncate font-heading text-sm font-bold text-[#222222] hover:text-[#00A885]"
+            className="min-w-0 truncate font-heading text-xs font-bold text-[#222222] hover:text-[#00A885] sm:text-sm"
           >
             {storeProfile.businessName}
           </button>
@@ -520,7 +520,7 @@ export function WorkspaceApp({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => {
@@ -598,11 +598,12 @@ export function WorkspaceApp({
               type="button"
               disabled={signingOut}
               onClick={() => void handleSignOutClick()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 disabled:opacity-50"
+              aria-label="Keluar (Sign Out) dari sesi WACRM"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 disabled:opacity-50 sm:px-3"
               title="Keluar (Sign Out) dari sesi WACRM"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>{signingOut ? "Keluar..." : "Sign Out"}</span>
+              <span className="hidden min-[400px]:inline">{signingOut ? "Keluar..." : "Sign Out"}</span>
             </button>
           ) : (
             <Link
@@ -725,7 +726,7 @@ export function WorkspaceApp({
 
             <div>
               <p className="mb-1.5 px-3 font-heading text-[10px] font-extrabold uppercase tracking-wider text-[#222222]">
-                Platform &amp; Edisi v5.3.2
+                Platform &amp; Edisi v5.3.5
               </p>
               <div className="space-y-1">
                 {NAV_ITEMS.filter((n) => n.group === "platform").map((item) => {
@@ -1285,7 +1286,10 @@ export function WorkspaceApp({
       </div>
 
       {/* MOBILE / ANDROID SCROLLABLE BOTTOM NAVIGATION BAR */}
-      <nav className="safe-bottom flex overflow-x-auto border-t border-zinc-200 bg-white md:hidden">
+      <nav
+        aria-label="Navigasi modul mobile"
+        className="safe-bottom no-scrollbar flex shrink-0 snap-x overflow-x-auto border-t border-zinc-200 bg-white md:hidden"
+      >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -1295,9 +1299,9 @@ export function WorkspaceApp({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`relative flex min-w-[66px] shrink-0 flex-col items-center justify-center gap-0.5 px-2 py-2 text-[10px] font-semibold transition ${
+              className={`relative flex min-w-[68px] shrink-0 snap-start flex-col items-center justify-center gap-0.5 px-2 py-2.5 text-[10px] font-semibold transition ${
                 active
-                  ? "bg-[#E6F7F3] text-[#008C6F]"
+                  ? "border-t-2 border-[#00A885] bg-[#E6F7F3] text-[#008C6F]"
                   : access.allowed
                     ? "text-[#666666]"
                     : "text-[#999999]"

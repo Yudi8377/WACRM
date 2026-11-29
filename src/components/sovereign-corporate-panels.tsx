@@ -1557,7 +1557,7 @@ function SovereignErpSuiteInner({
       {/* SUB-TAB 5: STOCK OPNAME / CYCLE COUNT AUDIT */}
       {erpSubTab === "stock_opname" && (
         <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-3 text-xs">
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3">
               <div className="text-[11px] text-slate-400">Akurasi Stok Gudang</div>
               <div className="mt-1 font-mono text-lg font-extrabold text-emerald-300">

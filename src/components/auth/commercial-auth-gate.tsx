@@ -273,29 +273,31 @@ export function CommercialAuthGate({
       }
 
       // 2. Try Durable Neon Commercial Tenant Registry Sign-In (works across devices & after cache clear!)
+      let serverAuthError: string | null = null;
       try {
         const commRes = await fetch("/api/auth/commercial-signin", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ email: cleanEmail, password: loginPassword }),
         });
-        if (commRes.ok) {
-          const commData = (await commRes.json()) as {
-            ok?: boolean;
-            tenant?: {
-              id: string;
-              fullName: string;
-              businessName: string;
-              email: string;
-              phone?: string;
-              city?: string;
-              editionId: "starter" | "pro" | "enterprise" | "sovereign";
-              licenseStatus: string;
-              licenseKey?: string | null;
-              trialStartedAt?: string;
-              trialEndsAt?: string;
-            };
+        const commData = (await commRes.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          tenant?: {
+            id: string;
+            fullName: string;
+            businessName: string;
+            email: string;
+            phone?: string;
+            city?: string;
+            editionId: "starter" | "pro" | "enterprise" | "sovereign";
+            licenseStatus: string;
+            licenseKey?: string | null;
+            trialStartedAt?: string;
+            trialEndsAt?: string;
           };
+        } | null;
+        if (commRes.ok && commData?.ok && commData.tenant) {
           if (commData.ok && commData.tenant) {
             const t = commData.tenant;
             const hasPaid = Boolean(t.licenseKey && t.licenseStatus === "active");
@@ -335,6 +337,8 @@ export function CommercialAuthGate({
             });
             return;
           }
+        } else if (commData?.error) {
+          serverAuthError = commData.error;
         }
       } catch {
         // Offline / transient network fallback below
@@ -343,7 +347,7 @@ export function CommercialAuthGate({
       // 3. Local registered commercial account auth (works offline too)
       const localRes = authenticateLocalCommercialAccount(cleanEmail, loginPassword);
       if (!localRes.ok || !localRes.account) {
-        setError(localRes.error || "Email atau kata sandi tidak valid.");
+        setError(serverAuthError || localRes.error || "Email atau kata sandi tidak valid.");
         return;
       }
 
@@ -617,23 +621,23 @@ export function CommercialAuthGate({
     <div className="flex min-h-screen flex-col bg-[#F5F5F5] text-[#444444]">
       <CorporateNavbar activeHref="/" />
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 items-start gap-8 px-4 py-8 lg:grid-cols-12 lg:items-center lg:px-6 lg:py-12">
-        {/* LEFT COLUMN: Commercial Value Proposition + 14-Day UMKM Trial Info + Editions */}
-        <section className="made-fade-in space-y-6 lg:col-span-7">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 items-start gap-6 px-3 py-5 sm:gap-8 sm:px-6 sm:py-8 lg:grid-cols-12 lg:items-center lg:py-12">
+        {/* LEFT COLUMN (Desktop) / SECOND ON ANDROID MOBILE so Portal Akun is immediately visible */}
+        <section className="made-fade-in order-2 min-w-0 space-y-5 sm:space-y-6 lg:order-1 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#00A885]/30 bg-[#E6F7F3] px-3.5 py-1.5 font-heading text-xs font-bold text-[#008C6F]">
-              <Sparkles className="h-3.5 w-3.5 text-[#00A885]" />
-              UMKM Gratis Selamanya · Trial 14h Growth Pro · Trial 7h Enterprise
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#00A885]/30 bg-[#E6F7F3] px-3 py-1.5 font-heading text-[11px] font-bold text-[#008C6F] sm:px-3.5 sm:text-xs">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#00A885]" />
+              UMKM Gratis Selamanya · Trial 14h Pro · Trial 7h Enterprise
             </span>
             {clientPlatform === "android" && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#222222]/20 bg-[#222222] px-3 py-1.5 font-heading text-xs font-bold text-[#00D4A8]">
-                <Smartphone className="h-3.5 w-3.5" /> Aplikasi Android WACRM v5.3.2
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#222222]/20 bg-[#222222] px-3 py-1.5 font-heading text-[11px] font-bold text-[#00D4A8] sm:text-xs">
+                <Smartphone className="h-3.5 w-3.5 shrink-0" /> Aplikasi Android WACRM v5.3.5
               </span>
             )}
           </div>
 
           <div>
-            <h1 className="font-heading text-3xl font-extrabold tracking-tight text-[#222222] sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
+            <h1 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-[#222222] sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
               Satu Platform untuk{" "}
               <span className="text-[#00A885]">CRM AI 24/7</span>, POS QR, ERP &amp; Akuntansi PSAK 72
             </h1>
@@ -724,7 +728,7 @@ export function CommercialAuthGate({
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
                     <a
                       href="/privacy"
-                      className="inline-flex items-center gap-1 rounded bg-[#E6F7F3] px-2.5 py-1 font-mono font-bold text-[#008C6F] transition hover:bg-[#00A885] hover:text-white"
+                      className="inline-flex max-w-full items-center gap-1 break-all rounded bg-[#E6F7F3] px-2.5 py-1 font-mono text-[10px] font-bold text-[#008C6F] transition hover:bg-[#00A885] hover:text-white sm:text-[11px]"
                     >
                       https://wacrm-commercial.dwahyudi8377.workers.dev/privacy
                     </a>
@@ -802,11 +806,11 @@ export function CommercialAuthGate({
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Commercial Sign Up / Sign In / Forgot Password */}
-        <section className="made-fade-in lg:col-span-5">
+        {/* RIGHT COLUMN (Desktop) / FIRST ON ANDROID MOBILE: Commercial Sign Up / Sign In / Forgot Password */}
+        <section className="made-fade-in order-1 min-w-0 lg:order-2 lg:col-span-5">
           <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl">
             {/* Dark Charcoal Brand Top Accent Strip */}
-            <div className="flex items-center justify-between bg-[#222222] px-6 py-3.5 text-white">
+            <div className="flex items-center justify-between bg-[#222222] px-4 py-3 text-white sm:px-6 sm:py-3.5">
               <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 items-center justify-center rounded bg-[#00A885] font-heading text-xs font-extrabold text-white">
                   W
@@ -816,11 +820,11 @@ export function CommercialAuthGate({
                 </span>
               </div>
               <span className="rounded-full bg-[#00A885]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#00D4A8]">
-                v5.3.2
+                v5.3.5
               </span>
             </div>
 
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               {/* Mode Switcher Tabs */}
               <div className="grid grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-[#F5F5F5] p-1 font-heading text-xs font-bold">
                 <button
@@ -961,7 +965,7 @@ export function CommercialAuthGate({
                     <span className="block text-xs font-semibold text-[#333333]">
                       Pilih Paket Mulai Anda *
                     </span>
-                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <div className="grid grid-cols-1 gap-1.5 text-[11px] min-[380px]:grid-cols-3">
                       {(
                         [
                           { id: "starter", title: "Starter UMKM", sub: "Gratis Selamanya" },
@@ -1342,7 +1346,7 @@ export function CommercialAuthGate({
                     <ShieldCheck className="h-3.5 w-3.5 text-[#00A885]" />
                     Enkripsi TLS 1.3 &amp; AES-256-GCM
                   </span>
-                  <span className="font-mono text-[#888888]">WACRM v5.3.3</span>
+                  <span className="font-mono text-[#888888]">WACRM v5.3.5</span>
                 </div>
                 <p className="text-center text-[10px] leading-relaxed text-[#666666]">
                   Dengan mendaftar atau masuk, Anda menyetujui{" "}

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
-const APK_VERSION = "5.3.4";
-const APK_VERSION_CODE = 12;
+const APK_VERSION = "5.3.5";
+const APK_VERSION_CODE = 13;
 const APK_FILENAME = `WACRM-v${APK_VERSION}-Android.apk`;
 const STATIC_APK_PATH = `/downloads/${APK_FILENAME}`;
 const APK_CONTENT_TYPE = "application/vnd.android.package-archive";

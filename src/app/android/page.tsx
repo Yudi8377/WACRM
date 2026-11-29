@@ -48,95 +48,95 @@ export default function AndroidPage() {
     <div className="flex min-h-screen flex-col bg-[#F5F5F5] text-[#444444]">
       <CorporateNavbar activeHref="/android" />
 
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex items-center justify-between">
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-3 py-5 sm:space-y-6 sm:px-6 sm:py-8">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#00A885] hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00A885] hover:underline sm:text-sm"
           >
             <ArrowLeft className="h-4 w-4" />
             Kembali ke Portal Aplikasi
           </Link>
           <Link
             href="/demo"
-            className="rounded bg-[#00A885] px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#008C6F]"
+            className="rounded bg-[#00A885] px-3.5 py-2 font-heading text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#008C6F]"
           >
             Buka Web App
           </Link>
         </div>
 
         {/* Hero */}
-        <section className="rounded-2xl bg-[#222222] p-7 text-white shadow-xl">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-            <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-[#00A885] font-heading text-4xl font-extrabold text-white shadow-lg">
+        <section className="rounded-2xl bg-[#222222] p-5 text-white shadow-xl sm:p-7">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#00A885] font-heading text-3xl font-extrabold text-white shadow-lg sm:h-20 sm:w-20 sm:text-4xl">
               W
             </span>
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00A885]/20 px-3 py-1 font-heading text-xs font-bold text-[#00D4A8]">
-                <Smartphone className="h-3.5 w-3.5" />
-                Go-Commercial Suite v5.3.4 · Clean Single-Pass Signed Release APK (v1/v2/v3)
+            <div className="min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00A885]/20 px-3 py-1 font-heading text-[11px] font-bold text-[#00D4A8] sm:text-xs">
+                <Smartphone className="h-3.5 w-3.5 shrink-0" />
+                Go-Commercial Suite v5.3.5 · Adaptive Android UI + Play Protect Hardened
               </span>
-              <h1 className="font-heading mt-2.5 text-2xl font-extrabold sm:text-3xl">
-                Pusat Installer Resmi WACRM v5.3.4 (Android APK &amp; Windows Offline Bundle)
+              <h1 className="font-heading mt-2.5 text-xl font-extrabold sm:text-3xl">
+                Pusat Installer Resmi WACRM v5.3.5 (Android APK, Play Store AAB &amp; Windows)
               </h1>
-              <p className="mt-1.5 text-sm text-zinc-300">
-                APK Release resmi <strong>com.wacrm.android v5.3.4</strong> terhubung langsung ke{" "}
-                <strong className="text-[#00D4A8]">https://wacrm-commercial.dwahyudi8377.workers.dev/</strong>,
-                dikirim langsung via Cloudflare Edge Static CDN (anti gagal / anti korupsi unduhan),
-                terverifikasi 4-byte <code className="font-mono text-[#00D4A8]">zipalign</code> &amp;{" "}
-                <code className="font-mono text-[#00D4A8]">resources.arsc</code> Android 11–15, serta
-                tanda tangan v1+v2+v3 dan akses resmi Kebijakan Privasi (UU PDP No. 27/2022).
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-300 sm:text-sm">
+                APK Release resmi <strong>com.wacrm.android v5.3.5</strong> terhubung ke{" "}
+                <strong className="break-all text-[#00D4A8]">https://wacrm-commercial.dwahyudi8377.workers.dev/</strong>{" "}
+                dengan tampilan adaptif layar HP Android (Edge-to-Edge Safe Insets), sinkronisasi
+                login akun Neon Cloud lintas perangkat, izin minimal patuh Play Protect &amp; UU PDP,
+                R8 optimization, serta verifikasi 4-byte <code className="font-mono text-[#00D4A8]">zipalign</code> &amp;{" "}
+                <code className="font-mono text-[#00D4A8]">resources.arsc</code> Android 7–15.
               </p>
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-5 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:flex-wrap sm:gap-3">
             <a
-              href="/downloads/WACRM-v5.3.4-Android.apk"
-              download="WACRM-v5.3.4-Android.apk"
-              className="inline-flex items-center gap-2 rounded bg-[#00A885] px-5 py-3 font-heading text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#008C6F]"
+              href="/downloads/WACRM-v5.3.5-Android.apk"
+              download="WACRM-v5.3.5-Android.apk"
+              className="inline-flex w-full items-center justify-center gap-2 rounded bg-[#00A885] px-5 py-3 font-heading text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#008C6F] sm:w-auto"
             >
-              <Download className="h-4 w-4" />
-              Unduh APK Android Resmi (Signed Release v5.3.4)
+              <Download className="h-4 w-4 shrink-0" />
+              Unduh APK Android Resmi (Signed Release v5.3.5)
             </a>
             <a
               href="/downloads/WACRM-v5.3-Commercial-Offline-Installer-Bundle.zip"
               download
-              className="inline-flex items-center gap-2 rounded border border-white/25 bg-white/10 px-5 py-3 font-heading text-xs font-extrabold uppercase tracking-wider text-white transition hover:bg-white/20"
+              className="inline-flex w-full items-center justify-center gap-2 rounded border border-white/25 bg-white/10 px-5 py-3 font-heading text-xs font-extrabold uppercase tracking-wider text-white transition hover:bg-white/20 sm:w-auto"
             >
-              <Download className="h-4 w-4" />
-              Unduh Bundle Offline Installer (Windows + Android ADB)
+              <Download className="h-4 w-4 shrink-0" />
+              Bundle Offline Installer (Windows + ADB)
             </a>
             {deferredPrompt ? (
               <button
                 type="button"
                 onClick={() => void triggerInstall()}
-                className="inline-flex items-center gap-2 rounded border border-[#00D4A8]/50 bg-[#00A885]/20 px-5 py-3 font-heading text-xs font-bold uppercase tracking-wider text-[#00D4A8] hover:bg-[#00A885]/30"
+                className="inline-flex w-full items-center justify-center gap-2 rounded border border-[#00D4A8]/50 bg-[#00A885]/20 px-5 py-3 font-heading text-xs font-bold uppercase tracking-wider text-[#00D4A8] hover:bg-[#00A885]/30 sm:w-auto"
               >
-                <Smartphone className="h-4 w-4" />
+                <Smartphone className="h-4 w-4 shrink-0" />
                 Pasang Instan PWA (Tanpa APK)
               </button>
             ) : installed ? (
-              <span className="inline-flex items-center gap-2 rounded bg-[#00A885]/20 px-5 py-3 text-sm font-bold text-[#00D4A8]">
-                <CheckCircle2 className="h-4 w-4" />
+              <span className="inline-flex items-center justify-center gap-2 rounded bg-[#00A885]/20 px-5 py-3 text-sm font-bold text-[#00D4A8]">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
                 WACRM sudah terpasang di perangkat ini!
               </span>
             ) : null}
             <Link
               href="/privacy"
-              className="inline-flex items-center gap-2 rounded border border-[#00A885]/50 bg-[#00A885]/15 px-4 py-3 text-xs font-bold text-[#00D4A8] hover:bg-[#00A885] hover:text-white"
+              className="inline-flex w-full items-center justify-center gap-2 rounded border border-[#00A885]/50 bg-[#00A885]/15 px-4 py-3 text-xs font-bold text-[#00D4A8] hover:bg-[#00A885] hover:text-white sm:w-auto"
             >
-              <Shield className="h-3.5 w-3.5" />
+              <Shield className="h-3.5 w-3.5 shrink-0" />
               Kebijakan Privasi (UU PDP)
             </Link>
             <a
               href="https://github.com/Yudi8377/WACRM/releases/latest/download/wacrm-android.apk"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded border border-zinc-600 bg-[#1B1B1B] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-[#00A885] hover:text-[#00D4A8]"
+              className="inline-flex w-full items-center justify-center gap-2 rounded border border-zinc-600 bg-[#1B1B1B] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-[#00A885] hover:text-[#00D4A8] sm:w-auto"
             >
-              Mirror GitHub Releases
-              <ExternalLink className="h-3.5 w-3.5" />
+              Mirror GitHub Releases (APK + AAB)
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
             </a>
           </div>
 
@@ -147,7 +147,7 @@ export default function AndroidPage() {
             </div>
             <div>
               <div className="text-zinc-400">Versi / Build</div>
-              <div className="font-mono font-bold text-white">v5.3.4 (code 12)</div>
+              <div className="font-mono font-bold text-white">v5.3.5 (code 13)</div>
             </div>
             <div>
               <div className="text-zinc-400">Server UX/UI Resmi</div>
@@ -178,11 +178,11 @@ export default function AndroidPage() {
                 </li>
                 <li>
                   <strong>Unduh melalui browser Chrome (bukan browser dalam WhatsApp):</strong>{" "}
-                  Ketuk tombol hijau <em>&ldquo;Unduh APK Android Resmi (Signed Release v5.3.4)&rdquo;</em> di atas. Pastikan ukuran berkas{" "}
+                  Ketuk tombol hijau <em>&ldquo;Unduh APK Android Resmi (Signed Release v5.3.5)&rdquo;</em> di atas. Pastikan berkas{" "}
                   <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[#008C6F]">
-                    WACRM-v5.3.4-Android.apk
+                    WACRM-v5.3.5-Android.apk
                   </code>{" "}
-                  sekitar <strong>~5,0 MB</strong> sebelum diketuk dari menu <strong>Download</strong>.
+                  selesai terunduh utuh sebelum diketuk dari menu <strong>Download</strong>.
                 </li>
                 <li>
                   <strong>Izinkan Sumber Tidak Dikenal (Instalasi Langsung):</strong> Saat Android
@@ -225,7 +225,7 @@ export default function AndroidPage() {
               <Shield className="h-5 w-5" />
             </div>
             <h2 className="font-heading mt-4 text-lg font-extrabold text-[#222222]">
-              2. Native Kotlin APK v5.3.4 (Signed Release)
+              2. Native Kotlin APK v5.3.5 (Signed Release + Play Store AAB)
             </h2>
             <p className="mt-1.5 text-sm text-[#666666]">
               Proyek Android Studio native berbasis Kotlin + Material 3 + Hardware Permission Bridge

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateTenantRegistration } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import {
   ENTERPRISE_TRIAL_DAYS,
   getPublisherSyncSecret,
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
     parsed.data.platform ??
     (/wacrm-android/i.test(ua) ? "android" : "web");
 
-  const tenant = await recordTenantRegistration({
+  let tenant = await recordTenantRegistration({
     fullName: parsed.data.fullName,
     businessName: parsed.data.businessName,
     email: parsed.data.email,
@@ -59,6 +61,23 @@ export async function POST(request: Request) {
     editionId: parsed.data.editionId,
     password: parsed.data.password,
   });
+
+  // When running on Cloudflare Workers without local DATABASE_URL, persist durably to Neon Cloud Auth Backend
+  if (!isDatabaseConfigured()) {
+    const federatedTenant = await federateTenantRegistration(request, {
+      fullName: parsed.data.fullName,
+      businessName: parsed.data.businessName,
+      email: parsed.data.email,
+      phone: sanitizePhoneDigits(parsed.data.phone),
+      city: parsed.data.city || "Indonesia",
+      platform: detectedPlatform,
+      editionId: parsed.data.editionId,
+      password: parsed.data.password,
+    });
+    if (federatedTenant) {
+      tenant = federatedTenant;
+    }
+  }
 
   const resolvedTrialDays =
     tenant.editionId === "enterprise"

@@ -120,16 +120,34 @@ describe("WACRM v5.3.1 Go-Commercial 8-Gate Enterprise Certification Suite", () 
     );
     expect(manifest).toContain("android.permission.CAMERA");
     expect(manifest).toContain("android.permission.RECORD_AUDIO");
-    expect(manifest).toContain("android.permission.MODIFY_AUDIO_SETTINGS");
     expect(manifest).toContain("android.permission.POST_NOTIFICATIONS");
+    expect(manifest).toContain("android.permission.BLUETOOTH_CONNECT");
 
     const gradle = fs.readFileSync(path.join(REPO_ROOT, "android/app/build.gradle.kts"), "utf8");
-    expect(gradle).toContain('versionName = "5.3.4"');
-    expect(gradle).toContain("versionCode = 12");
+    expect(gradle).toContain('versionName = "5.3.5"');
+    expect(gradle).toContain("versionCode = 13");
+    expect(gradle).toContain("isMinifyEnabled = true");
     expect(gradle).toContain("https://wacrm-commercial.dwahyudi8377.workers.dev");
     expect(gradle).toContain("enableV1Signing = true");
     expect(gradle).toContain("enableV2Signing = true");
     expect(gradle).toContain("enableV3Signing = true");
+
+    const androidManifest = fs.readFileSync(
+      path.join(REPO_ROOT, "android/app/src/main/AndroidManifest.xml"),
+      "utf8",
+    );
+    expect(androidManifest).toContain('android:allowBackup="false"');
+    expect(androidManifest).not.toContain("READ_EXTERNAL_STORAGE");
+    expect(androidManifest).not.toContain("BLUETOOTH_SCAN");
+    expect(androidManifest).not.toContain("USE_FINGERPRINT");
+
+    const androidMainAct = fs.readFileSync(
+      path.join(REPO_ROOT, "android/app/src/main/java/com/wacrm/android/MainActivity.kt"),
+      "utf8",
+    );
+    expect(androidMainAct).toContain("WindowInsetsCompat");
+    expect(androidMainAct).toContain("textZoom = 100");
+    expect(androidMainAct).not.toContain("maybeBootstrapHardwarePermissions");
 
     const wf = fs.readFileSync(
       path.join(REPO_ROOT, ".github/workflows/android-release.yml"),
@@ -137,8 +155,9 @@ describe("WACRM v5.3.1 Go-Commercial 8-Gate Enterprise Certification Suite", () 
     );
     expect(wf).toContain("apksigner");
     expect(wf).toContain("zipalign");
-    expect(wf).toContain("zipalign\" -c -v 4");
+    expect(wf).toContain('zipalign" -c -v 4');
     expect(wf).toContain("resources.arsc");
+    expect(wf).toContain("bundleRelease");
     expect(wf).toContain("assembleRelease");
     expect(wf).toContain("https://wacrm-commercial.dwahyudi8377.workers.dev");
     expect(fs.existsSync(path.join(REPO_ROOT, "src/app/api/download/android-apk/route.ts"))).toBe(
@@ -150,6 +169,14 @@ describe("WACRM v5.3.1 Go-Commercial 8-Gate Enterprise Certification Suite", () 
     );
     expect(dlRoute).toContain("NextResponse.redirect");
     expect(dlRoute).not.toContain("new Response(upstream.body");
+
+    const signInRoute = fs.readFileSync(
+      path.join(REPO_ROOT, "src/app/api/auth/commercial-signin/route.ts"),
+      "utf8",
+    );
+    expect(signInRoute).toContain("federateCommercialSignIn");
+    const wranglerCfg = fs.readFileSync(path.join(REPO_ROOT, "wrangler.jsonc"), "utf8");
+    expect(wranglerCfg).toContain("NEON_AUTH_BACKEND_URL");
 
     const mainAct = fs.readFileSync(
       path.join(REPO_ROOT, "android/app/src/main/java/com/wacrm/android/MainActivity.kt"),

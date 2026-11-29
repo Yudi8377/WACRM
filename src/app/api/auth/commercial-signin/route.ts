@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateCommercialSignIn } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import { authenticateRegisteredTenant } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 
@@ -33,16 +35,40 @@ export async function POST(request: Request) {
     );
   }
 
-  const authRes = await authenticateRegisteredTenant(parsed.data.email, parsed.data.password);
-  if (!authRes.ok || !authRes.tenant) {
-    return NextResponse.json(
-      { ok: false, error: authRes.error || "Email atau kata sandi tidak cocok." },
-      { status: 401 },
-    );
+  // 1. When local Neon PostgreSQL is configured, verify locally first.
+  const localAuth = await authenticateRegisteredTenant(parsed.data.email, parsed.data.password);
+  if (localAuth.ok && localAuth.tenant) {
+    return NextResponse.json({
+      ok: true,
+      tenant: localAuth.tenant,
+    });
   }
 
-  return NextResponse.json({
-    ok: true,
-    tenant: authRes.tenant,
-  });
+  // 2. When running on Cloudflare Workers without direct DATABASE_URL (or when an account
+  //    was registered on the Neon Cloud backend / Better Auth), federate cleanly over HTTPS.
+  if (!isDatabaseConfigured() || localAuth.error?.includes("belum terdaftar")) {
+    const federated = await federateCommercialSignIn(
+      request,
+      parsed.data.email,
+      parsed.data.password,
+    );
+    if (federated.ok && federated.tenant) {
+      return NextResponse.json({
+        ok: true,
+        tenant: federated.tenant,
+        federated: true,
+      });
+    }
+    if (federated.attempted && federated.error) {
+      return NextResponse.json(
+        { ok: false, error: federated.error },
+        { status: federated.status },
+      );
+    }
+  }
+
+  return NextResponse.json(
+    { ok: false, error: localAuth.error || "Email atau kata sandi tidak cocok." },
+    { status: 401 },
+  );
 }

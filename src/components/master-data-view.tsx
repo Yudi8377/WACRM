@@ -2095,7 +2095,7 @@ export function MasterDataView({
                       <input type="number" min={0} value={pCost} onChange={(e) => setPCost(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                     </label>
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <label className="block">
                       Stok
                       <input type="number" min={0} value={pStock} onChange={(e) => setPStock(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
@@ -2196,8 +2196,8 @@ export function MasterDataView({
 
               {subTab === "categories" && (
                 <>
-                  <div className="grid grid-cols-3 gap-3">
-                    <label className="col-span-2 block">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <label className="block sm:col-span-2">
                       Nama Kelompok Barang *
                       <input
                         required
@@ -2227,7 +2227,7 @@ export function MasterDataView({
                     Deskripsi Kelompok Barang
                     <input value={catDesc} onChange={(e) => setCatDesc(e.target.value)} placeholder="Contoh: Produk snack kemasan dengan kontrol expired 120 hari" className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                   </label>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <label className="block">
                       Rak Gudang Default
                       <input value={catRack} onChange={(e) => setCatRack(e.target.value)} placeholder="Rak A-1" className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white" />

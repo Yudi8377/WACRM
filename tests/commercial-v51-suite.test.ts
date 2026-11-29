@@ -29,12 +29,19 @@ import type {
 } from "@/lib/crm-types";
 
 describe("Item #1 — Persistent Cloud Password Hashing (Sign-Out -> Sign-In)", () => {
-  it("hashes with scrypt + salt and verifies passwords securely", () => {
+  it("hashes with PBKDF2-SHA256 + salt (Cloudflare-fast) and verifies both pbkdf2 & legacy scrypt hashes", async () => {
+    const { scryptSync } = await import("node:crypto");
     const hash = hashTenantPassword("Rahasia123");
-    expect(hash.startsWith("scrypt:")).toBe(true);
+    expect(hash.startsWith("pbkdf2:")).toBe(true);
     expect(verifyTenantPassword("Rahasia123", hash)).toBe(true);
     expect(verifyTenantPassword("Salah999", hash)).toBe(false);
     expect(verifyTenantPassword("Rahasia123", "invalid:format")).toBe(false);
+
+    // Backwards compatibility with legacy scrypt hashes already stored in Neon PostgreSQL
+    const legacySalt = "0123456789abcdef0123456789abcdef";
+    const legacyHash = `scrypt:${legacySalt}:${scryptSync("Rahasia123", legacySalt, 32).toString("hex")}`;
+    expect(verifyTenantPassword("Rahasia123", legacyHash)).toBe(true);
+    expect(verifyTenantPassword("Salah999", legacyHash)).toBe(false);
   });
 });
 

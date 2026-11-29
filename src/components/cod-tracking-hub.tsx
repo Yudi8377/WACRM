@@ -414,27 +414,29 @@ export function CodTrackingHub({
                     )}
                   </div>
 
-                  {/* Visual Marketplace Stepper */}
-                  <div className="mt-4 grid grid-cols-7 gap-1">
-                    {ORDERED_STAGES.map((st, idx) => {
-                      const done = idx <= activeStepIdx && tracking.currentStage !== "returned_rts";
-                      return (
-                        <div key={st} className="text-center">
-                          <div
-                            className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-extrabold ${
-                              done
-                                ? "bg-emerald-500 text-slate-950"
-                                : "border border-slate-700 bg-slate-950 text-slate-500"
-                            }`}
-                          >
-                            {done ? "✓" : idx + 1}
+                  {/* Visual Marketplace Stepper (horizontally scrollable on narrow Android screens) */}
+                  <div className="no-scrollbar mt-4 overflow-x-auto pb-1">
+                    <div className="grid min-w-[440px] grid-cols-7 gap-1">
+                      {ORDERED_STAGES.map((st, idx) => {
+                        const done = idx <= activeStepIdx && tracking.currentStage !== "returned_rts";
+                        return (
+                          <div key={st} className="text-center">
+                            <div
+                              className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                                done
+                                  ? "bg-emerald-500 text-slate-950"
+                                  : "border border-slate-700 bg-slate-950 text-slate-500"
+                              }`}
+                            >
+                              {done ? "✓" : idx + 1}
+                            </div>
+                            <div className="mt-1 truncate text-[9px] font-bold text-slate-300">
+                              {COD_STAGE_META[st].shortLabel}
+                            </div>
                           </div>
-                          <div className="mt-1 truncate text-[9px] font-bold text-slate-300">
-                            {COD_STAGE_META[st].shortLabel}
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* COD Risk Guard (Ala Shopee/Toped Anti-RTS) */}

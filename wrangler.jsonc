@@ -19,6 +19,8 @@
   },
   "vars": {
     "NODE_ENV": "production",
+    "NEON_AUTH_BACKEND_URL": "https://wacrm-seven-dusky.vercel.app",
+    "PUBLISHER_LICENSE_API_URL": "https://wacrm-publisher-hq.vercel.app",
     "EMAIL_FROM_NAME": "WACRM Commercial OS",
     "EMAIL_FROM_ADDRESS": "no-reply@wacrm.id",
     "PAYMENT_PROVIDER": "manual_transfer",

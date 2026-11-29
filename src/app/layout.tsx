@@ -12,7 +12,7 @@ const APP_BASE_URL = (
 export const metadata: Metadata = {
   metadataBase: new URL(APP_BASE_URL),
   title: {
-    default: "WACRM Commercial OS v5.3.2 — Platform CRM AI, ERP Gudang, POS & Akuntansi PSAK 72",
+    default: "WACRM Commercial OS v5.3.5 — Platform CRM AI, ERP Gudang, POS & Akuntansi PSAK 72",
     template: "%s | WACRM Commercial OS",
   },
   description:

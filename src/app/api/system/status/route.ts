@@ -41,6 +41,12 @@ export async function GET() {
     }
   }
 
+  const federatedNeonAuth = Boolean(
+    !databaseConfigured &&
+      process.env.NEON_AUTH_BACKEND_URL &&
+      /^https:\/\//i.test(process.env.NEON_AUTH_BACKEND_URL.trim()),
+  );
+
   return Response.json(
     {
       neon: {
@@ -52,6 +58,7 @@ export async function GET() {
       checks: {
         databaseConfigured,
         databaseConnected,
+        federatedNeonAuth,
         authSecretConfigured,
         encryptionKeyConfigured,
         metaConfigured,

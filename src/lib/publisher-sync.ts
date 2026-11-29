@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { getDbPool, isDatabaseConfigured } from "@/lib/db";
 
 export const TRIAL_DURATION_DAYS = 14;
@@ -47,14 +47,31 @@ export function resetMemoryTenantRegistryForTest(): void {
   globalRegStore.__wacrmRegisteredPasswordHashes?.clear();
 }
 
+const PBKDF2_ITERATIONS = 60_000;
+
 export function hashTenantPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
-  const derived = scryptSync(password, salt, 32).toString("hex");
-  return `scrypt:${salt}:${derived}`;
+  const derived = pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, "sha256").toString("hex");
+  return `pbkdf2:${PBKDF2_ITERATIONS}:${salt}:${derived}`;
 }
 
 export function verifyTenantPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(":");
+  if (parts[0] === "pbkdf2" && parts.length === 4) {
+    const iterations = Number(parts[1]);
+    const salt = parts[2];
+    const hexDigest = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 10_000 || !salt || !hexDigest) return false;
+    try {
+      const derived = pbkdf2Sync(password, salt, iterations, 32, "sha256");
+      const expected = Buffer.from(hexDigest, "hex");
+      if (derived.length !== expected.length) return false;
+      return timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
   const [, salt, hexDigest] = parts;
   if (!salt || !hexDigest) return false;

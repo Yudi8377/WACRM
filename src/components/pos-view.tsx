@@ -456,7 +456,7 @@ export function PosView({
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-center text-xs">
+        <div className="grid grid-cols-1 gap-2 text-center text-xs min-[400px]:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2">
             <div className="text-slate-400">Omzet</div>
             <div className="font-bold text-emerald-400">{formatIdr(totalSales)}</div>

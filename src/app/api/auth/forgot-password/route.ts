@@ -2,7 +2,8 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAuthConfigured } from "@/lib/auth";
-import { getDbPool } from "@/lib/db";
+import { federateForgotPassword } from "@/lib/auth-federation";
+import { getDbPool, isDatabaseConfigured } from "@/lib/db";
 import { updateRegisteredTenantPassword } from "@/lib/publisher-sync";
 import {
   checkRateLimit,
@@ -88,6 +89,11 @@ export async function POST(request: Request) {
       },
       { status: 400 },
     );
+  }
+
+  if (!isDatabaseConfigured()) {
+    const federatedRes = await federateForgotPassword(request, parsed.data);
+    if (federatedRes) return federatedRes;
   }
 
   const data = parsed.data;

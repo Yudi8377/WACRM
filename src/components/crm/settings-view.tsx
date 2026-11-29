@@ -891,7 +891,7 @@ export function SettingsView({
                 Tautan Privasi Resmi:{" "}
                 <a
                   href="https://wacrm-commercial.dwahyudi8377.workers.dev/privacy"
-                  className="font-mono font-bold text-[#008C6F] underline hover:text-[#00A885]"
+                  className="break-all font-mono font-bold text-[#008C6F] underline hover:text-[#00A885]"
                 >
                   https://wacrm-commercial.dwahyudi8377.workers.dev/privacy
                 </a>{" "}

@@ -1847,7 +1847,7 @@ export function QrScannerStudio({
                     <div className="text-[11px] font-bold text-cyan-300">
                       Tambah Kelompok Barang Baru (otomatis tersimpan ke Master Data):
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <input
                         value={quickGroupName}
                         onChange={(e) => {
@@ -1855,7 +1855,7 @@ export function QrScannerStudio({
                           if (!quickGroupCode) setQuickGroupCode(deriveGroupCode(e.target.value));
                         }}
                         placeholder="Nama Kelompok (misal: Kopi Roastery)"
-                        className="col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+                        className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white sm:col-span-2"
                       />
                       <input
                         value={quickGroupCode}
@@ -1867,7 +1867,7 @@ export function QrScannerStudio({
                         className="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-1.5 font-mono text-xs font-bold uppercase text-emerald-300"
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <input
                         value={quickGroupRack}
                         onChange={(e) => setQuickGroupRack(e.target.value)}

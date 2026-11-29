@@ -653,7 +653,7 @@ export function AiCompanion({
 
       {/* Compact Responsive Companion Drawer (Mobile Bottom Sheet / Desktop Dock) */}
       {open && (
-        <div className="fixed inset-x-2 bottom-2 z-50 flex max-h-[76vh] flex-col overflow-hidden rounded-3xl border border-emerald-500/40 bg-slate-950 text-slate-100 shadow-2xl md:inset-x-auto md:right-5 md:bottom-5 md:h-[560px] md:max-h-[82vh] md:w-[400px]">
+        <div className="fixed inset-x-2 bottom-16 z-50 flex max-h-[75dvh] flex-col overflow-hidden rounded-3xl border border-emerald-500/40 bg-slate-950 text-slate-100 shadow-2xl md:inset-x-auto md:right-5 md:bottom-5 md:h-[560px] md:max-h-[82vh] md:w-[400px]">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-r from-emerald-950 via-teal-950/90 to-slate-900 px-4 py-3">
             <div className="flex items-center gap-2.5">

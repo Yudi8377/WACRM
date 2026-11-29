@@ -2061,7 +2061,7 @@ export function HrdPayrollView({
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-slate-950 p-2 text-center text-[10px]">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-950 p-2 text-center text-[10px] sm:grid-cols-4">
                     <div>
                       <div className="text-slate-400">Output</div>
                       <strong className="font-mono text-emerald-300">{ev.targetOutputScore}</strong>
