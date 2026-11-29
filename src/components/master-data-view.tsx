@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   Bot,
   Boxes,
@@ -19,6 +19,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -54,6 +55,7 @@ import {
 } from "@/lib/printer";
 import { sanitizeImageUrl, sanitizePhoneDigits, sanitizeTrackingUrl } from "@/lib/security";
 import {
+  applyBusinessModelPresetToMasterData,
   buildCourierKnowledgeSummary,
   deriveGroupCode,
   getDefaultStoreProfile,
@@ -62,6 +64,7 @@ import {
   saveLocalMasterData,
   type LocalMasterDataState,
 } from "@/lib/store-profile";
+import { resolveBusinessContext } from "@/lib/business-context-engine";
 import { generateNextGroupSku } from "@/lib/fifo-inventory";
 import type { WorkspaceAdapter } from "@/lib/workspace-adapter";
 
@@ -138,6 +141,11 @@ export function MasterDataView({
   onOpenQrGenerator,
 }: MasterDataViewProps) {
   const effectiveStore = storeProfile ?? getDefaultStoreProfile();
+  const businessContext = useMemo(
+    () => resolveBusinessContext(effectiveStore),
+    [effectiveStore],
+  );
+  const md = businessContext.masterData;
   const [subTab, setSubTab] = useState<MasterSubTab>("products");
   const [showPrintStudio, setShowPrintStudio] = useState(false);
   const [printScope, setPrintScope] = useState<MasterDataPrintScope>("products");
@@ -147,8 +155,35 @@ export function MasterDataView({
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [localMaster, setLocalMaster] = useState<LocalMasterDataState>(() =>
-    loadLocalMasterData(adapter.tenantId),
+    loadLocalMasterData(adapter.tenantId, businessContext.modelId),
   );
+
+  // Re-adapt Master Data whenever tenant or resolved business model changes
+  useEffect(() => {
+    setLocalMaster(loadLocalMasterData(adapter.tenantId, businessContext.modelId));
+    setProductGroupFilter("all");
+  }, [adapter.tenantId, businessContext.modelId]);
+
+  const showCouriersTab = md.showCouriersTab || localMaster.couriers.length > 0;
+
+  useEffect(() => {
+    if (subTab === "couriers" && !showCouriersTab) {
+      setSubTab("products");
+    }
+  }, [subTab, showCouriersTab]);
+
+  function handleSyncSectorPreset() {
+    const next = applyBusinessModelPresetToMasterData(
+      adapter.tenantId,
+      businessContext.modelId,
+      localMaster,
+    );
+    setLocalMaster(next);
+    setProductGroupFilter("all");
+    onToast(
+      `Kategori & satuan Master Data disesuaikan ke sektor ${businessContext.shortLabel}.`,
+    );
+  }
 
   // Modal states
   const [modalMode, setModalMode] = useState<"none" | "create" | "edit">("none");
@@ -346,10 +381,14 @@ export function MasterDataView({
     setCatName("");
     setCatDesc("");
     setCatCode("");
-    setCatRack(`Rak ${String.fromCharCode(65 + (localMaster.categories.length % 6))}-1`);
+    setCatRack(
+      md.showQrArrivalButton
+        ? `Rak ${String.fromCharCode(65 + (localMaster.categories.length % 6))}-1`
+        : "Umum",
+    );
     setCatDefaultUnit(localMaster.units[0]?.code ?? "pcs");
-    setCatRequiresExpiry(true);
-    setCatShelfLifeDays("90");
+    setCatRequiresExpiry(md.showQrArrivalButton);
+    setCatShelfLifeDays(md.showQrArrivalButton ? "90" : "365");
     setCatBadgeColor("#10b981");
     setUnitCode("");
     setUnitName("");
@@ -761,13 +800,31 @@ export function MasterDataView({
     <div className="space-y-4 p-4 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white">Master Data Usaha</h2>
-          <p className="text-xs text-slate-400">
-            Kelola data induk Barang (+ Card Picture), Supplier (+ View Detail), Pelanggan, Kelompok Barang &amp; Aturan Auto-QR/FIFO, Kurir Ekspedisi (+ Pilihan Ongkir &amp; Pengetahuan AI), serta Rekening Bayar.
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-bold text-white">{md.heading}</h2>
+            <span
+              title={businessContext.detectionReason}
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-300"
+            >
+              <Sparkles className="h-3 w-3" />
+              Konteks: {businessContext.shortLabel}
+              {businessContext.autoDetected ? " (Auto)" : ""}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">{md.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncSectorPreset}
+            title="Sinkronkan ulang kategori & satuan bawaan sesuai konteks bidang usaha aktif"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Preset {businessContext.shortLabel}
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -784,7 +841,7 @@ export function MasterDataView({
             {showPrintStudio ? "Tutup Studio Cetak" : "Cetak & Ekspor Master Data"}
           </button>
 
-          {onOpenQrGenerator && (
+          {onOpenQrGenerator && md.showQrArrivalButton && (
             <button
               type="button"
               onClick={() => onOpenQrGenerator()}
@@ -841,11 +898,11 @@ export function MasterDataView({
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               {(
                 [
-                  { id: "products", label: `Daftar Barang (${products.length})` },
-                  { id: "suppliers", label: `Daftar Supplier (${suppliers.length})` },
-                  { id: "customers", label: `Pelanggan (${contacts.length})` },
-                  { id: "categories", label: `Kelompok & Satuan` },
-                  { id: "couriers", label: `Kurir & Ongkir` },
+                  { id: "products", label: `${md.productsTabLabel} (${products.length})` },
+                  { id: "suppliers", label: `${md.suppliersTabLabel} (${suppliers.length})` },
+                  { id: "customers", label: `${md.customersTabLabel} (${contacts.length})` },
+                  { id: "categories", label: md.categoriesTabLabel },
+                  ...(showCouriersTab ? [{ id: "couriers" as const, label: md.couriersTabLabel }] : []),
                   { id: "payments", label: `Rekening Bayar` },
                   { id: "all", label: "Semua Bundel Lengkap" },
                 ] as const
@@ -982,11 +1039,13 @@ export function MasterDataView({
       {/* Sub-module Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
         {[
-          { id: "products" as const, label: `Barang (${products.length})`, icon: Boxes },
-          { id: "suppliers" as const, label: `Supplier (${suppliers.length})`, icon: Building2 },
-          { id: "customers" as const, label: `Pelanggan (${contacts.length})`, icon: Users },
-          { id: "categories" as const, label: `Kelompok Barang & Satuan (${localMaster.categories.length})`, icon: Layers },
-          { id: "couriers" as const, label: `Kurir Ekspedisi (${localMaster.couriers.length})`, icon: Truck },
+          { id: "products" as const, label: `${md.productsTabLabel} (${products.length})`, icon: Boxes },
+          { id: "suppliers" as const, label: `${md.suppliersTabLabel} (${suppliers.length})`, icon: Building2 },
+          { id: "customers" as const, label: `${md.customersTabLabel} (${contacts.length})`, icon: Users },
+          { id: "categories" as const, label: `${md.categoriesTabLabel} (${localMaster.categories.length})`, icon: Layers },
+          ...(showCouriersTab
+            ? [{ id: "couriers" as const, label: `${md.couriersTabLabel} (${localMaster.couriers.length})`, icon: Truck }]
+            : []),
           { id: "payments" as const, label: `Rekening Bayar (${localMaster.paymentAccounts.length})`, icon: CreditCard },
         ].map((item) => {
           const Icon = item.icon;
@@ -1045,7 +1104,7 @@ export function MasterDataView({
           setSearch(v);
           setPage(1);
         }}
-        searchPlaceholder="Cari di Master Data..."
+        searchPlaceholder={`Cari ${md.productsTabLabel.toLowerCase()}, ${md.customersTabLabel.toLowerCase()}, atau ${md.suppliersTabLabel.toLowerCase()}...`}
         onAddNew={openCreateModal}
         addNewLabel="Tambah Baru"
         hasSelection={Boolean(selectedId)}
@@ -1054,7 +1113,7 @@ export function MasterDataView({
         onRefresh={() => void onRefresh()}
       />
 
-      {/* Kelompok Barang Quick Filter Bar for Master Products */}
+      {/* Kelompok / Kategori Quick Filter Bar */}
       {subTab === "products" && (
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -1069,7 +1128,7 @@ export function MasterDataView({
                 : "border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
             }`}
           >
-            Semua Kelompok ({products.length})
+            Semua Kategori ({products.length})
           </button>
           {localMaster.categories.map((cat, idx) => {
             const norm = normalizeProductGroup(cat, idx);
@@ -1219,7 +1278,9 @@ export function MasterDataView({
           })}
           {filteredProducts.length === 0 && (
             <div className="col-span-full rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
-              Tidak ada barang yang cocok dengan pencarian Anda.
+              {products.length === 0
+                ? md.emptyProductsHint
+                : `Tidak ada ${md.productsTabLabel.toLowerCase()} yang cocok dengan pencarian Anda.`}
             </div>
           )}
         </div>

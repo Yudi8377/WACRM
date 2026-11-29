@@ -1407,7 +1407,7 @@ export function InboxView({
                   <input
                     value={newSubject}
                     onChange={(e) => setNewSubject(e.target.value)}
-                    placeholder="Contoh: Pesanan Grosir #102"
+                    placeholder="Contoh: Penawaran / Permintaan Layanan #102"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   />
                 </label>

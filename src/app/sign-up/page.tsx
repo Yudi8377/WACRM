@@ -10,7 +10,11 @@ import {
   saveCommercialSession,
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
-import type { VillageSectorId } from "@/lib/crm-types";
+import type { BusinessModelId, VillageSectorId } from "@/lib/crm-types";
+import {
+  BUSINESS_MODEL_OPTIONS,
+  inferBusinessModelFromText,
+} from "@/lib/business-context-engine";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { saveTenantEdition } from "@/lib/editions";
 import { clearLegacyUnscopedLicenseStorage } from "@/lib/license-crypto";
@@ -29,6 +33,8 @@ export default function SignUpPage() {
   const [provinsi, setProvinsi] = useState("");
   const [dusun, setDusun] = useState("");
   const [sector, setSector] = useState<VillageSectorId>("perdagangan_warung");
+  const [businessModel, setBusinessModel] = useState<BusinessModelId>("retail_trade");
+  const [modelManuallyPicked, setModelManuallyPicked] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -207,6 +213,7 @@ export default function SignUpPage() {
         kabupaten: existingStore.kabupaten?.trim() || cleanKab,
         provinsi: existingStore.provinsi?.trim() || cleanProv,
         businessSector: existingStore.businessSector || sector,
+        businessModel,
       });
       router.replace("/");
     } catch {
@@ -263,16 +270,48 @@ export default function SignUpPage() {
               </label>
 
               <label className="block text-xs font-semibold text-[#333333]">
-                Nama Usaha / Toko *
+                Nama Perusahaan / Usaha / Toko *
                 <input
                   required
                   minLength={2}
                   maxLength={140}
                   value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="Contoh: Toko Maju Bersama"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBusinessName(val);
+                    if (!modelManuallyPicked) {
+                      const detected = inferBusinessModelFromText({ businessName: val });
+                      setBusinessModel(detected.modelId);
+                    }
+                  }}
+                  placeholder="Contoh: PT. Media Info / MMURIA ARCH / Toko Maju"
                   className="made-input mt-1"
                 />
+              </label>
+
+              <label className="block text-xs font-semibold text-[#333333]">
+                Model Bisnis (Menyesuaikan Menu &amp; Master Data Otomatis) *
+                <select
+                  value={businessModel}
+                  onChange={(e) => {
+                    setBusinessModel(e.target.value as BusinessModelId);
+                    setModelManuallyPicked(true);
+                  }}
+                  className="made-input mt-1"
+                >
+                  {BUSINESS_MODEL_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {!modelManuallyPicked &&
+                  businessName.trim().length > 2 &&
+                  inferBusinessModelFromText({ businessName }).modelId !== "retail_trade" && (
+                  <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
+                    {inferBusinessModelFromText({ businessName }).reason} (bisa diubah kapan saja di Pengaturan).
+                  </span>
+                )}
               </label>
 
               <label className="block text-xs font-semibold text-[#333333]">

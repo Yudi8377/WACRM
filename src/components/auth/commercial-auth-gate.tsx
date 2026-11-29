@@ -50,7 +50,12 @@ import {
   type CommercialUserSession,
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
-import { formatIdr, type VillageSectorId } from "@/lib/crm-types";
+import { formatIdr, type BusinessModelId, type VillageSectorId } from "@/lib/crm-types";
+import {
+  BUSINESS_MODEL_OPTIONS,
+  inferBusinessModelFromText,
+  resolveBusinessContext,
+} from "@/lib/business-context-engine";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { createDemoWorkspaceAdapter } from "@/lib/demo-store";
 import { APP_EDITIONS, saveTenantEdition } from "@/lib/editions";
@@ -103,6 +108,8 @@ export function CommercialAuthGate({
   const [regKabupaten, setRegKabupaten] = useState("");
   const [regProvinsi, setRegProvinsi] = useState("");
   const [regSector, setRegSector] = useState<VillageSectorId>("perdagangan_warung");
+  const [regBusinessModel, setRegBusinessModel] = useState<BusinessModelId>("retail_trade");
+  const [regModelManuallyPicked, setRegModelManuallyPicked] = useState(false);
   const [regEdition, setRegEdition] = useState<"starter" | "pro" | "enterprise">("starter");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -181,7 +188,10 @@ export function CommercialAuthGate({
     [isClient],
   );
 
-  function activateSession(next: CommercialUserSession) {
+  function activateSession(
+    next: CommercialUserSession,
+    explicitBusinessModel?: BusinessModelId,
+  ) {
     const hasVerifiedPaidKey = Boolean(next.hasPaidLicense && next.licenseKey);
     const hasActiveTierTrial =
       !hasVerifiedPaidKey &&
@@ -231,6 +241,12 @@ export function CommercialAuthGate({
       ]
         .filter((part) => Boolean(part && part.trim()))
         .join(", ");
+      const inferredModel = resolveBusinessContext({
+        ...store,
+        businessName: store.businessName?.trim() || normalizedSession.businessName,
+        businessSector: store.businessSector || normalizedSession.businessSector,
+        businessModel: explicitBusinessModel ?? store.businessModel,
+      }).modelId;
       saveStoreProfile(adapter.tenantId, {
         ...store,
         businessName: store.businessName?.trim() || normalizedSession.businessName,
@@ -244,6 +260,7 @@ export function CommercialAuthGate({
         kabupaten: store.kabupaten?.trim() || normalizedSession.kabupaten || normalizedSession.city || "",
         provinsi: store.provinsi?.trim() || normalizedSession.provinsi || "",
         businessSector: store.businessSector || normalizedSession.businessSector,
+        businessModel: explicitBusinessModel ?? store.businessModel ?? inferredModel,
       });
     }
     setSession(normalizedSession);
@@ -598,7 +615,7 @@ export function CommercialAuthGate({
         trialEndsAt: syncedTrialEndsAt,
         platform: clientPlatform,
         signedInAt: new Date().toISOString(),
-      });
+      }, regBusinessModel);
     } finally {
       setBusy(false);
     }
@@ -1007,15 +1024,47 @@ export function CommercialAuthGate({
                       />
                     </label>
                     <label className="block text-xs font-semibold text-[#333333]">
-                      Nama Toko / Usaha *
+                      Nama Toko / Perusahaan / Usaha *
                       <input
                         type="text"
                         required
                         value={regBusiness}
-                        onChange={(e) => setRegBusiness(e.target.value)}
-                        placeholder="Contoh: Toko Berkah Jaya"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setRegBusiness(val);
+                          if (!regModelManuallyPicked) {
+                            const detected = inferBusinessModelFromText({ businessName: val });
+                            setRegBusinessModel(detected.modelId);
+                          }
+                        }}
+                        placeholder="Contoh: PT. Media Info / MMURIA ARCH / Toko Berkah"
                         className="made-input mt-1"
                       />
+                    </label>
+
+                    <label className="block text-xs font-semibold text-[#333333]">
+                      Model Bisnis (Menyesuaikan Menu &amp; Master Data Otomatis) *
+                      <select
+                        value={regBusinessModel}
+                        onChange={(e) => {
+                          setRegBusinessModel(e.target.value as BusinessModelId);
+                          setRegModelManuallyPicked(true);
+                        }}
+                        className="made-input mt-1"
+                      >
+                        {BUSINESS_MODEL_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      {!regModelManuallyPicked &&
+                        regBusiness.trim().length > 2 &&
+                        inferBusinessModelFromText({ businessName: regBusiness }).modelId !== "retail_trade" && (
+                        <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
+                          {inferBusinessModelFromText({ businessName: regBusiness }).reason} (bisa diubah kapan saja di Pengaturan).
+                        </span>
+                      )}
                     </label>
                   </div>
 

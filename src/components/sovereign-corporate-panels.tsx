@@ -36,7 +36,9 @@ import {
   type ErpProductRecord,
   type FinancialReportSummary,
   type PosOrderRecord,
+  type StoreBusinessProfile,
 } from "@/lib/crm-types";
+import { resolveBusinessContext } from "@/lib/business-context-engine";
 import { ReportExportHub } from "@/components/report-export-hub";
 import { UniversalPrintPanel } from "@/components/universal-print-panel";
 import { buildEscPosTextReport } from "@/lib/printer";
@@ -2417,6 +2419,7 @@ function SovereignPosSuiteInner({
 export function SovereignSeoSuite(props: {
   editionId?: AppEditionId;
   businessName: string;
+  storeProfile?: StoreBusinessProfile | null;
   onOpenEditions?: () => void;
   onToast?: (msg: string, tone?: "ok" | "error") => void;
 }) {
@@ -2442,24 +2445,46 @@ export function SovereignSeoSuite(props: {
 function SovereignSeoSuiteInner({
   editionId,
   businessName,
+  storeProfile,
   onToast,
 }: {
   editionId?: AppEditionId;
   businessName: string;
+  storeProfile?: StoreBusinessProfile | null;
   onOpenEditions?: () => void;
   onToast?: (msg: string, tone?: "ok" | "error") => void;
 }) {
-  const [domainUrl, setDomainUrl] = useState("https://tokoanda.co.id");
-  const [city, setCity] = useState("Surabaya");
-  const industry = "Kopi Specialty & Kuliner Premium";
-  const [primaryKeyword, setPrimaryKeyword] = useState("kopi arabika grosir");
+  const businessContext = useMemo(
+    () =>
+      resolveBusinessContext({
+        ...(storeProfile ?? {}),
+        businessName: storeProfile?.businessName || businessName,
+      }),
+    [storeProfile, businessName],
+  );
+  const seoDefaults = businessContext.seoDefaults;
+  const initialCity =
+    storeProfile?.kabupaten?.trim() || storeProfile?.city?.trim() || "Indonesia";
+  const safeSlug = (businessName || "bisnis-anda")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 24) || "bisnisanda";
+
+  const [domainUrl, setDomainUrl] = useState(
+    storeProfile?.sovereignConfig?.customDomain?.trim()
+      ? `https://${storeProfile.sovereignConfig.customDomain.trim().replace(/^https?:\/\//, "")}`
+      : `https://${safeSlug}.co.id`,
+  );
+  const [city, setCity] = useState(initialCity);
+  const industry = storeProfile?.businessTagline?.trim() || seoDefaults.industryLabel;
+  const [primaryKeyword, setPrimaryKeyword] = useState(seoDefaults.primaryKeyword);
   const [pageTitle, setPageTitle] = useState(
-    `Jual Kopi Arabika Grosir Terbaik di Surabaya | ${businessName}`,
+    seoDefaults.titleTemplate(businessName, initialCity),
   );
   const [metaDescription, setMetaDescription] = useState(
-    `Pesan kopi arabika grosir fresh roast di Surabaya bersama ${businessName}. Harga distributor, kirim cepat seluruh Indonesia, dan konsultasi langsung via WhatsApp.`,
+    seoDefaults.descriptionTemplate(businessName, initialCity),
   );
-  const [whatsappNumber, setWhatsappNumber] = useState("+62-812-3456-7890");
+  const [whatsappNumber, setWhatsappNumber] = useState(storeProfile?.phone?.trim() || "");
 
   const audit = useMemo(
     () =>

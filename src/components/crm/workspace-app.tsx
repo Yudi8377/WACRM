@@ -63,6 +63,7 @@ import {
 } from "@/lib/usage-telemetry";
 import { playWarmActivationChime, primeMobileSpeechEngine } from "@/lib/warm-voice";
 import { loadStoreProfile, saveStoreProfile } from "@/lib/store-profile";
+import { resolveBusinessContext } from "@/lib/business-context-engine";
 import type { WorkspaceAdapter, WorkspaceSnapshot } from "@/lib/workspace-adapter";
 import { notifyAndroid } from "@/components/pwa-register";
 import { AiAgentsView } from "@/components/ai-agents-view";
@@ -145,6 +146,53 @@ export function WorkspaceApp({
   const [licenseRevision, setLicenseRevision] = useState(0);
   const [companionOpenSignal, setCompanionOpenSignal] = useState(0);
   const [compactMode, setCompactMode] = useState(false);
+  const [showAllModules, setShowAllModules] = useState(false);
+
+  const businessContext = useMemo(
+    () =>
+      resolveBusinessContext({
+        ...storeProfile,
+        businessName: storeProfile.businessName || snapshot?.workspaceName || "",
+      }),
+    [storeProfile, snapshot?.workspaceName],
+  );
+
+  const adaptedNavItems = useMemo(() => {
+    const navCfg = businessContext.nav;
+    const hiddenSet = new Set(showAllModules ? [] : navCfg.hiddenTabs);
+    const rankMap = new Map<TabId, number>();
+    navCfg.priorityCoreOrder.forEach((id, idx) => rankMap.set(id, idx));
+
+    const mapped = NAV_ITEMS.filter((item) => !hiddenSet.has(item.id)).map((item) => {
+      const override = navCfg.labelOverrides[item.id];
+      return {
+        ...item,
+        label: override?.label ?? item.label,
+        shortLabel: override?.shortLabel ?? item.shortLabel,
+      };
+    });
+
+    const core = mapped
+      .filter((item) => item.group === "core")
+      .sort((a, b) => (rankMap.get(a.id) ?? 99) - (rankMap.get(b.id) ?? 99));
+    const crm = mapped.filter((item) => item.group === "crm");
+    const platform = mapped.filter((item) => item.group === "platform");
+    return {
+      core,
+      crm,
+      platform,
+      all: [...core, ...crm, ...platform],
+      hiddenCount: navCfg.hiddenTabs.length,
+    };
+  }, [businessContext, showAllModules]);
+
+  // If business context hides the currently selected tab while in Focus Mode, navigate safely
+  useEffect(() => {
+    if (showAllModules) return;
+    if (businessContext.nav.hiddenTabs.includes(tab)) {
+      setTab(adaptedNavItems.core[0]?.id ?? "inbox");
+    }
+  }, [businessContext.nav.hiddenTabs, showAllModules, tab, adaptedNavItems.core]);
   const resolvedEntitlement = useMemo(() => {
     void licenseRevision;
     return resolveStrictSessionEntitlement({
@@ -574,6 +622,15 @@ export function WorkspaceApp({
           </button>
           <button
             type="button"
+            onClick={() => setTab("settings")}
+            className="hidden items-center gap-1 rounded-xl border border-[#00A885]/35 bg-[#E6F7F3] px-2.5 py-1.5 text-[11px] font-bold text-[#008C6F] transition hover:bg-[#d5f2eb] lg:inline-flex"
+            title={`Konteks bisnis aktif: ${businessContext.fullLabel} (${businessContext.detectionReason}). Klik untuk ubah.`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#00A885]" />
+            <span>{businessContext.shortLabel}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               primeMobileSpeechEngine();
               playWarmActivationChime();
@@ -650,14 +707,34 @@ export function WorkspaceApp({
         <nav className="hidden w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-zinc-200 bg-white p-3 md:flex">
           <div className="space-y-4">
             <div>
-              <p className="mb-1.5 px-3 font-heading text-[10px] font-extrabold uppercase tracking-wider text-[#00A885]">
-                Operasional Bisnis
-              </p>
+              <div className="mb-1.5 flex items-center justify-between px-3">
+                <p className="font-heading text-[10px] font-extrabold uppercase tracking-wider text-[#00A885]">
+                  Operasional {businessContext.shortLabel}
+                </p>
+                {adaptedNavItems.hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllModules((prev) => !prev)}
+                    className="text-[10px] font-bold text-slate-500 underline-offset-2 hover:text-[#00A885] hover:underline"
+                    title={
+                      showAllModules
+                        ? "Sembunyikan modul yang kurang relevan untuk bidang usaha ini"
+                        : "Tampilkan seluruh modul ERP/Gudang/QR lainnya"
+                    }
+                  >
+                    {showAllModules ? "Mode Fokus" : `+${adaptedNavItems.hiddenCount} Modul`}
+                  </button>
+                )}
+              </div>
               <div className="space-y-1">
-                {NAV_ITEMS.filter((n) =>
-                  compactMode
-                    ? ["inbox", "pos", "erp", "qr_scanner", "community", "settings"].includes(n.id)
-                    : n.group === "core",
+                {(compactMode
+                  ? adaptedNavItems.all.filter((n) =>
+                      businessContext.nav.priorityCoreOrder
+                        .slice(0, 5)
+                        .concat(["settings"])
+                        .includes(n.id),
+                    )
+                  : adaptedNavItems.core
                 ).map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
@@ -701,7 +778,7 @@ export function WorkspaceApp({
                         <span className="rounded-full bg-cyan-100 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
                           {activeEdition.limits.maxAiAgents}/9 AI
                         </span>
-                      ) : item.id === "pos" && snapshot ? (
+                      ) : item.id === "pos" && snapshot && snapshot.orders.length > 0 ? (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                           {snapshot.orders.length}
                         </span>
@@ -718,7 +795,7 @@ export function WorkspaceApp({
                 CRM &amp; Kanal
               </p>
               <div className="space-y-1">
-                {NAV_ITEMS.filter((n) => n.group === "crm").map((item) => {
+                {adaptedNavItems.crm.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
                   const access = evaluateTabAccess(editionId, effectiveRole, item.id);
@@ -757,7 +834,7 @@ export function WorkspaceApp({
                 Platform &amp; Edisi v5.3.5
               </p>
               <div className="space-y-1">
-                {NAV_ITEMS.filter((n) => n.group === "platform").map((item) => {
+                {adaptedNavItems.platform.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
                   const access = evaluateTabAccess(editionId, effectiveRole, item.id);
@@ -1340,7 +1417,7 @@ export function WorkspaceApp({
         aria-label="Navigasi modul mobile"
         className="safe-bottom no-scrollbar flex shrink-0 snap-x overflow-x-auto border-t border-zinc-200 bg-white md:hidden"
       >
-        {NAV_ITEMS.map((item) => {
+        {adaptedNavItems.all.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
           const access = evaluateTabAccess(editionId, effectiveRole, item.id);

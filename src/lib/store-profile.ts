@@ -1,11 +1,18 @@
 import {
   formatIdr,
+  type BusinessModelId,
   type MasterCategoryRecord,
   type MasterCourierRecord,
   type MasterPaymentAccountRecord,
   type MasterUnitRecord,
   type StoreBusinessProfile,
 } from "@/lib/crm-types";
+import {
+  BUSINESS_CONTEXT_PROFILES,
+  isUntouchedLegacyRetailCategories,
+  isUntouchedLegacyRetailCouriers,
+  isUntouchedLegacyRetailUnits,
+} from "@/lib/business-context-engine";
 import {
   scrubDemoPaymentAccounts,
   scrubDemoStoreProfile,
@@ -276,8 +283,8 @@ function hydrateCategoryDefaults(
   });
 }
 
-export function getDefaultMasterData(): LocalMasterDataState {
-  return {
+export function getDefaultMasterData(businessModel?: BusinessModelId): LocalMasterDataState {
+  const retailBase: LocalMasterDataState = {
     categories: [
       {
         id: "cat-1",
@@ -572,6 +579,34 @@ export function getDefaultMasterData(): LocalMasterDataState {
       { id: "pay-4", method: "cash", providerName: "Kas Tunai Kasir", accountNumber: "KAS-01", accountHolder: "Kasir Utama", isActive: true },
     ],
   };
+
+  if (!businessModel || businessModel === "retail_trade") {
+    return retailBase;
+  }
+
+  const profile = BUSINESS_CONTEXT_PROFILES[businessModel];
+  if (!profile) return retailBase;
+
+  return {
+    categories: profile.masterData.defaultCategories.map((c) => ({ ...c })),
+    units: profile.masterData.defaultUnits.map((u) => ({ ...u })),
+    couriers: profile.masterData.usesParcelCouriers ? retailBase.couriers : [],
+    paymentAccounts: retailBase.paymentAccounts.map((p) =>
+      p.id === "pay-4"
+        ? {
+            ...p,
+            providerName:
+              businessModel === "media_agency" || businessModel === "professional_services"
+                ? "Kas Operasional Perusahaan"
+                : p.providerName,
+            accountHolder:
+              businessModel === "media_agency" || businessModel === "professional_services"
+                ? "Keuangan"
+                : p.accountHolder,
+          }
+        : p,
+    ),
+  };
 }
 
 function hydrateCourierDefaults(saved: MasterCourierRecord[], defaults: MasterCourierRecord[]): MasterCourierRecord[] {
@@ -607,8 +642,11 @@ function hydrateCourierDefaults(saved: MasterCourierRecord[], defaults: MasterCo
   });
 }
 
-export function loadLocalMasterData(tenantId: string): LocalMasterDataState {
-  const fallback = getDefaultMasterData();
+export function loadLocalMasterData(
+  tenantId: string,
+  businessModel?: BusinessModelId,
+): LocalMasterDataState {
+  const fallback = getDefaultMasterData(businessModel);
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(`${MASTER_STORAGE_PREFIX}${tenantId}`);
@@ -616,23 +654,78 @@ export function loadLocalMasterData(tenantId: string): LocalMasterDataState {
     const parsed = JSON.parse(raw) as Partial<LocalMasterDataState>;
     const rawAccounts = parsed.paymentAccounts ?? fallback.paymentAccounts;
     const cleanedAccounts = scrubDemoPaymentAccounts(rawAccounts);
+
+    const isNonRetail = Boolean(businessModel && businessModel !== "retail_trade");
+    const profile = businessModel ? BUSINESS_CONTEXT_PROFILES[businessModel] : null;
+
+    let adapted = false;
+
+    // Auto-migrate untouched legacy retail defaults (GRO/MNM/SKC/MRC/POS) to domain-accurate categories
+    let resolvedCategories: MasterCategoryRecord[];
+    if (
+      !parsed.categories ||
+      (isNonRetail && isUntouchedLegacyRetailCategories(parsed.categories))
+    ) {
+      resolvedCategories = fallback.categories;
+      if (parsed.categories && isNonRetail) adapted = true;
+    } else {
+      resolvedCategories = hydrateCategoryDefaults(parsed.categories, fallback.categories);
+    }
+
+    // Auto-migrate untouched legacy retail units to domain-accurate units (tayang/bulan/m2/m1/etc.)
+    let resolvedUnits: MasterUnitRecord[];
+    if (!parsed.units || (isNonRetail && isUntouchedLegacyRetailUnits(parsed.units))) {
+      resolvedUnits = fallback.units;
+      if (parsed.units && isNonRetail) adapted = true;
+    } else {
+      resolvedUnits = parsed.units;
+    }
+
+    // Auto-hide untouched parcel couriers for non-parcel verticals (Media, Konsultan, Pendidikan, Rental)
+    let resolvedCouriers: MasterCourierRecord[];
+    if (
+      !parsed.couriers ||
+      (isNonRetail &&
+        profile &&
+        !profile.masterData.usesParcelCouriers &&
+        isUntouchedLegacyRetailCouriers(parsed.couriers))
+    ) {
+      resolvedCouriers = fallback.couriers;
+      if (parsed.couriers && isNonRetail && profile && !profile.masterData.usesParcelCouriers) {
+        adapted = true;
+      }
+    } else {
+      resolvedCouriers = hydrateCourierDefaults(parsed.couriers, fallback.couriers);
+    }
+
     const result: LocalMasterDataState = {
-      categories: parsed.categories
-        ? hydrateCategoryDefaults(parsed.categories, fallback.categories)
-        : fallback.categories,
-      units: parsed.units ?? fallback.units,
-      couriers: parsed.couriers
-        ? hydrateCourierDefaults(parsed.couriers, fallback.couriers)
-        : fallback.couriers,
+      categories: resolvedCategories,
+      units: resolvedUnits,
+      couriers: resolvedCouriers,
       paymentAccounts: cleanedAccounts.accounts,
     };
-    if (cleanedAccounts.removedCount > 0) {
+    if (cleanedAccounts.removedCount > 0 || adapted) {
       saveLocalMasterData(tenantId, result);
     }
     return result;
   } catch {
     return fallback;
   }
+}
+
+export function applyBusinessModelPresetToMasterData(
+  tenantId: string,
+  businessModel: BusinessModelId,
+  current: LocalMasterDataState,
+): LocalMasterDataState {
+  const preset = getDefaultMasterData(businessModel);
+  const next: LocalMasterDataState = {
+    categories: preset.categories,
+    units: preset.units,
+    couriers: preset.couriers,
+    paymentAccounts: current.paymentAccounts.length > 0 ? current.paymentAccounts : preset.paymentAccounts,
+  };
+  return saveLocalMasterData(tenantId, next);
 }
 
 export function saveLocalMasterData(tenantId: string, data: LocalMasterDataState): LocalMasterDataState {

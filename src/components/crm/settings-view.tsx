@@ -43,6 +43,10 @@ import {
   loadCompanionFabVisible,
   saveCompanionFabVisible,
 } from "@/lib/warm-voice";
+import {
+  BUSINESS_CONTEXT_PROFILES,
+  resolveBusinessContext,
+} from "@/lib/business-context-engine";
 import { BUSINESS_VERTICAL_BLUEPRINTS } from "@/lib/vertical-operations";
 import type { BusinessModelId } from "@/lib/crm-types";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
@@ -111,7 +115,7 @@ export function SettingsView({
     storeProfile.businessSector ?? commercialUser?.businessSector ?? "perdagangan_warung",
   );
   const [businessModel, setBusinessModel] = useState<BusinessModelId>(
-    storeProfile.businessModel ?? "retail_trade",
+    () => resolveBusinessContext(storeProfile).modelId,
   );
   const [taxId, setTaxId] = useState(storeProfile.taxId);
   const [defaultCourier, setDefaultCourier] = useState(storeProfile.defaultCourier);
@@ -342,7 +346,11 @@ export function SettingsView({
         businessSector,
         businessModel,
         taxId: taxId.trim(),
-        defaultCourier: defaultCourier.trim() || "JNE Reguler",
+        defaultCourier:
+          defaultCourier.trim() ||
+          (BUSINESS_CONTEXT_PROFILES[businessModel]?.masterData.usesParcelCouriers
+            ? "JNE Reguler"
+            : ""),
         invoiceFooter: invoiceFooter.trim(),
         ...(caps.customBrandedApk || caps.dedicatedDbSla
           ? {
@@ -768,7 +776,7 @@ export function SettingsView({
                 <input
                   value={businessTagline}
                   onChange={(e) => setBusinessTagline(e.target.value)}
-                  placeholder="Contoh: Grosir & Retail Terpercaya"
+                  placeholder="Contoh: Media Siber & Berita / Produksi GRC Custom / Toko Retail"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-normal text-slate-900 focus:border-emerald-500 focus:outline-none"
                 />
               </label>

@@ -25,6 +25,7 @@ import {
   type ContactRecord,
   type StoreBusinessProfile,
 } from "@/lib/crm-types";
+import { resolveBusinessContext } from "@/lib/business-context-engine";
 import {
   buildDefaultMilestones,
   BUSINESS_VERTICAL_BLUEPRINTS,
@@ -97,9 +98,13 @@ export function VerticalOperationsView({
   }) => Promise<void>;
   onNotify?: (msg: string) => void;
 }) {
+  const resolvedContext = useMemo(
+    () => resolveBusinessContext(storeProfile),
+    [storeProfile],
+  );
   const activeBlueprint = useMemo(
-    () => getVerticalBlueprint(storeProfile.businessModel),
-    [storeProfile.businessModel],
+    () => getVerticalBlueprint(resolvedContext.modelId),
+    [resolvedContext.modelId],
   );
 
   const [subTab, setSubTab] = useState<SubTab>(activeBlueprint.defaultSubTab);
@@ -1166,7 +1171,7 @@ export function VerticalOperationsView({
       {subTab === "blueprints" && (
         <div className="grid gap-4 md:grid-cols-2">
           {BUSINESS_VERTICAL_BLUEPRINTS.map((bp) => {
-            const isSelected = storeProfile.businessModel === bp.id;
+            const isSelected = resolvedContext.modelId === bp.id;
             return (
               <div
                 key={bp.id}

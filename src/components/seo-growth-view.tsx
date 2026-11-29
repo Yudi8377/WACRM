@@ -861,6 +861,7 @@ export function SeoGrowthView({
       <SovereignSeoSuite
         editionId={editionId}
         businessName={storeProfile.businessName}
+        storeProfile={storeProfile}
         onOpenEditions={onOpenEditions}
         onToast={onToast}
       />
