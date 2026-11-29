@@ -74,19 +74,53 @@ export interface ProductSkuRecord {
   isActive: boolean;
 }
 
+export type ResellerTierId =
+  | "affiliate"
+  | "silver"
+  | "gold"
+  | "platinum"
+  | "master_distributor";
+
 export interface ResellerPartnerRecord {
   id: string;
   code: string;
   name: string;
-  tier: "silver" | "gold" | "platinum";
+  tier: ResellerTierId;
   picName: string;
   email: string;
   phone: string;
   city: string;
   commissionRate: number; // e.g. 0.15 = 15%
+  recurringCommissionRate?: number; // e.g. 0.12 = 12% perpanjangan
+  referralCode?: string; // e.g. REF-PTR001
+  territory?: string; // e.g. Jawa Timur / Nasional
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  npwp?: string;
+  parentResellerId?: string | null;
   activeTenantsCount: number;
   totalCommissionEarnedIdr: number;
+  totalCommissionPaidIdr?: number;
+  joinedAt?: string;
+  notes?: string;
   status: "active" | "paused";
+}
+
+export interface ResellerPayoutRecord {
+  id: string;
+  payoutNumber: string;
+  resellerId: string;
+  resellerCode: string;
+  resellerName: string;
+  amountIdr: number;
+  bankName: string;
+  bankAccountNumber: string;
+  transferRef: string;
+  paidAt: string;
+  notes: string;
+  journalId?: string;
+  postedBy: string;
 }
 
 export interface VendorRecord {
@@ -255,7 +289,7 @@ export interface JournalEntryRecord {
   date: string;
   reference: string;
   description: string;
-  sourceModule: "opening" | "billing" | "revenue_recognition" | "procurement" | "payroll" | "manual";
+  sourceModule: "opening" | "billing" | "revenue_recognition" | "procurement" | "payroll" | "reseller_payout" | "manual";
   lines: JournalLineRecord[];
   totalDebit: number;
   totalCredit: number;
@@ -267,6 +301,7 @@ export interface PublisherEmsState {
   tenants: TenantCustomerRecord[];
   skus: ProductSkuRecord[];
   resellers: ResellerPartnerRecord[];
+  resellerPayouts?: ResellerPayoutRecord[];
   vendors: VendorRecord[];
   employees: PublisherEmployeeRecord[];
   coa: ChartOfAccountRecord[];

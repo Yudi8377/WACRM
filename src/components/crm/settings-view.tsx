@@ -43,6 +43,8 @@ import {
   loadCompanionFabVisible,
   saveCompanionFabVisible,
 } from "@/lib/warm-voice";
+import { BUSINESS_VERTICAL_BLUEPRINTS } from "@/lib/vertical-operations";
+import type { BusinessModelId } from "@/lib/crm-types";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import type {
   AppEditionId,
@@ -107,6 +109,9 @@ export function SettingsView({
   );
   const [businessSector, setBusinessSector] = useState<VillageSectorId>(
     storeProfile.businessSector ?? commercialUser?.businessSector ?? "perdagangan_warung",
+  );
+  const [businessModel, setBusinessModel] = useState<BusinessModelId>(
+    storeProfile.businessModel ?? "retail_trade",
   );
   const [taxId, setTaxId] = useState(storeProfile.taxId);
   const [defaultCourier, setDefaultCourier] = useState(storeProfile.defaultCourier);
@@ -335,6 +340,7 @@ export function SettingsView({
         kabupaten: kabupaten.trim() || resolvedCity,
         provinsi: provinsi.trim(),
         businessSector,
+        businessModel,
         taxId: taxId.trim(),
         defaultCourier: defaultCourier.trim() || "JNE Reguler",
         invoiceFooter: invoiceFooter.trim(),
@@ -866,6 +872,20 @@ export function SettingsView({
                     <option value="kerajinan_konveksi">Kerajinan, Batik &amp; Konveksi</option>
                     <option value="jasa_wisata">Jasa, Bengkel &amp; Wisata</option>
                     <option value="bumdes_koperasi">BUMDes / Koperasi</option>
+                  </select>
+                </label>
+                <label className="block font-semibold text-slate-700 sm:col-span-2">
+                  Model Operasi Usaha (12 Sektor — Retail, Media/Cybermedia, GRC/Produksi Custom, Jasa, Rental, dll.)
+                  <select
+                    value={businessModel}
+                    onChange={(e) => setBusinessModel(e.target.value as BusinessModelId)}
+                    className="mt-1 w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  >
+                    {BUSINESS_VERTICAL_BLUEPRINTS.map((bp) => (
+                      <option key={bp.id} value={bp.id}>
+                        {bp.label}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>

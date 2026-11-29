@@ -24,6 +24,7 @@ import {
   type TenantCustomerRecord,
   type VendorRecord,
 } from "@/lib/publisher-types";
+import { ResellerPartnerView } from "@/components/reseller-partner-view";
 
 interface MasterDataViewProps {
   state: PublisherEmsState;
@@ -247,13 +248,15 @@ export function MasterDataView({
             Vendor Infrastruktur, Tim Penerbit, dan CoA PSAK 72).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
-        >
-          <Plus className="h-4 w-4" /> Tambah Data Baru
-        </button>
+        {subTab !== "resellers" && (
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+          >
+            <Plus className="h-4 w-4" /> Tambah Data Baru
+          </button>
+        )}
       </div>
 
       {/* Sub-tabs */}
@@ -281,17 +284,25 @@ export function MasterDataView({
         })}
       </div>
 
-      {/* Search Bar */}
-      <input
-        type="text"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder={`Cari di ${tabs.find((t) => t.id === subTab)?.label}...`}
-        className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 text-xs text-white placeholder:text-slate-500"
-      />
+      {subTab === "resellers" ? (
+        <ResellerPartnerView
+          state={state}
+          onUpdateState={onUpdateState}
+          onToast={(msg) => onToast(msg, "success")}
+        />
+      ) : (
+        <>
+          {/* Search Bar */}
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Cari di ${tabs.find((t) => t.id === subTab)?.label}...`}
+            className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 text-xs text-white placeholder:text-slate-500"
+          />
 
-      {/* Tables */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
+          {/* Tables */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
         {subTab === "tenants" && (
           <table className="w-full min-w-[760px] text-left text-xs">
             <thead>
@@ -415,43 +426,6 @@ export function MasterDataView({
           </table>
         )}
 
-        {subTab === "resellers" && (
-          <table className="w-full min-w-[700px] text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-400">
-                <th className="py-2 pr-3">Kode</th>
-                <th className="px-3 py-2">Partner Reseller</th>
-                <th className="px-3 py-2">Tier</th>
-                <th className="px-3 py-2">PIC &amp; Kota</th>
-                <th className="px-3 py-2 text-right">Komisi %</th>
-                <th className="pl-3 py-2 text-right">Total Komisi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {state.resellers
-                .filter((r) => !q || r.name.toLowerCase().includes(q))
-                .map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 pr-3 font-mono text-amber-300">{r.code}</td>
-                    <td className="px-3 py-2.5 font-bold text-white">{r.name}</td>
-                    <td className="px-3 py-2.5 uppercase text-[10px] font-bold text-indigo-300">
-                      {r.tier}
-                    </td>
-                    <td className="px-3 py-2.5 text-slate-300">
-                      {r.picName} · {r.city}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-bold text-white">
-                      {(r.commissionRate * 100).toFixed(0)}%
-                    </td>
-                    <td className="pl-3 py-2.5 text-right font-bold text-emerald-400">
-                      {formatIdr(r.totalCommissionEarnedIdr)}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        )}
-
         {subTab === "vendors" && (
           <table className="w-full min-w-[700px] text-left text-xs">
             <thead>
@@ -554,7 +528,9 @@ export function MasterDataView({
             </tbody>
           </table>
         )}
-      </div>
+          </div>
+        </>
+      )}
 
       {/* UNIVERSAL ADD MASTER DATA MODAL */}
       {modalOpen && (
@@ -626,6 +602,18 @@ export function MasterDataView({
                     onChange={(e) => setTenantForm({ ...tenantForm, domain: e.target.value })}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
                   />
+                  <select
+                    value={tenantForm.resellerId}
+                    onChange={(e) => setTenantForm({ ...tenantForm, resellerId: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  >
+                    <option value="">Direct Sales HQ (Tanpa Reseller)</option>
+                    {state.resellers.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        Reseller: {r.code} · {r.name} ({r.tier.toUpperCase()} {(r.commissionRate * 100).toFixed(0)}%)
+                      </option>
+                    ))}
+                  </select>
                 </>
               )}
 

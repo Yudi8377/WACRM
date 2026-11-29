@@ -9,6 +9,7 @@ import {
   Bot,
   Boxes,
   Briefcase,
+  ClipboardList,
   CloudCheck,
   Compass,
   Database,
@@ -77,6 +78,7 @@ import { EditionsView } from "@/components/editions-view";
 import { CommunityHubView } from "@/components/community-hub-view";
 import { QrScannerStudio } from "@/components/qr-scanner-studio";
 import { MarketForecastView } from "@/components/market-forecast-view";
+import { VerticalOperationsView } from "@/components/vertical-operations-view";
 import { InboxView } from "./inbox-view";
 import { ContactsView } from "./contacts-view";
 import { ChannelsView } from "./channels-view";
@@ -95,6 +97,13 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: "inbox", label: "Inbox AI Otomatis", shortLabel: "Inbox", icon: Inbox, group: "core" },
   { id: "master", label: "Master Data", shortLabel: "Master", icon: Database, group: "core" },
+  {
+    id: "operations_vertical",
+    label: "Proyek, Jasa & Media",
+    shortLabel: "Proyek/Media",
+    icon: ClipboardList,
+    group: "core",
+  },
   { id: "pos", label: "POS, COD & Lacak QR", shortLabel: "POS COD", icon: Receipt, group: "core" },
   { id: "qr_scanner", label: "QR Scanner & FIFO", shortLabel: "Scan QR", icon: QrCode, group: "core" },
   { id: "erp", label: "ERP & Gudang", shortLabel: "ERP", icon: Boxes, group: "core" },
@@ -1065,6 +1074,28 @@ export function WorkspaceApp({
                     onStartTrial={handleStartEditionTrial}
                     onClearLicense={handleClearLicense}
                     onToast={(msg, tone) => showToast(msg, tone === "error" ? "error" : "success")}
+                  />
+                </div>
+              )}
+              {tab === "operations_vertical" && (
+                <div className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6">
+                  <VerticalOperationsView
+                    tenantId={adapter.tenantId}
+                    storeProfile={storeProfile}
+                    contacts={snapshot.contacts}
+                    onSaveBusinessModel={(modelId) => {
+                      const nextProfile: StoreBusinessProfile = {
+                        ...storeProfile,
+                        businessModel: modelId,
+                      };
+                      saveStoreProfile(adapter.tenantId, nextProfile);
+                      setStoreProfile(nextProfile);
+                    }}
+                    onCreateAccountingEntry={async (input) => {
+                      await adapter.createAccountingEntry(input);
+                      await refresh();
+                    }}
+                    onNotify={(msg) => showToast(msg, "success")}
                   />
                 </div>
               )}

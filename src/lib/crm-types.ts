@@ -416,6 +416,20 @@ export interface VillageUmkmProfile {
   syncedAt?: string;
 }
 
+export type BusinessModelId =
+  | "retail_trade"
+  | "media_agency"
+  | "custom_manufacturing"
+  | "construction_property"
+  | "professional_services"
+  | "clinic_service_booking"
+  | "rental_hospitality"
+  | "education_training"
+  | "travel_logistics"
+  | "fnb_catering"
+  | "agribusiness_coop"
+  | "b2b_distributor";
+
 export interface StoreBusinessProfile {
   businessName: string;
   businessTagline: string;
@@ -429,6 +443,7 @@ export interface StoreBusinessProfile {
   kabupaten?: string;
   provinsi?: string;
   businessSector?: VillageSectorId;
+  businessModel?: BusinessModelId;
   taxId: string;
   invoiceFooter: string;
   defaultCourier: string;

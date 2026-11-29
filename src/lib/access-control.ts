@@ -9,6 +9,7 @@ import {
 export type WorkspaceTabId =
   | "inbox"
   | "master"
+  | "operations_vertical"
   | "pos"
   | "qr_scanner"
   | "erp"
