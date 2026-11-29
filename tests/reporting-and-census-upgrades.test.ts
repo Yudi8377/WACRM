@@ -354,14 +354,45 @@ describe("Institutional Economic Census, Market Research & Integrated AI Strateg
   });
 });
 
-describe("Strategi Marketing AI UI Print Accessibility", () => {
-  it("exposes prominent top-bar print buttons and persistent quick-print strip across all sub-tabs", () => {
-    const src = readFileSync(
+describe("Publisher HQ vs Commercial Client Boundary — Economic Census & Marketing AI UI", () => {
+  it("keeps Blueprint PDF print accessible on Commercial Client without showing BPS/Sensus Ekonomi UMKM sections", () => {
+    const strategySrc = readFileSync(
       path.join(process.cwd(), "src/components/enterprise-marketing-strategy-view.tsx"),
       "utf8",
     );
-    expect(src).toContain("Cetak / Print Blueprint PDF");
-    expect(src).toContain("Cetak Laporan Riset &amp; Sensus");
-    expect(src).toContain("Cetak Cepat Blueprint Strategi Marketing AI (Tersedia di Semua Tab)");
+    const forecastSrc = readFileSync(
+      path.join(process.cwd(), "src/components/market-forecast-view.tsx"),
+      "utf8",
+    );
+
+    expect(strategySrc).toContain("Cetak / Print Blueprint PDF");
+    expect(strategySrc).toContain("Cetak Cepat Blueprint Strategi Marketing AI (Tersedia di Semua Tab)");
+    expect(strategySrc).not.toContain("Cetak Laporan Riset &amp; Sensus");
+    expect(strategySrc).not.toContain("Sensus Ekonomi");
+
+    expect(forecastSrc).not.toContain("Standar BPS");
+    expect(forecastSrc).not.toContain("Dinas Koperasi");
+    expect(forecastSrc).not.toContain("Disperindag");
+    expect(forecastSrc).not.toContain("Sensus Ekonomi UMKM");
+    expect(forecastSrc).not.toContain("economic-census-market-report-hub");
+  });
+
+  it("hosts Standar BPS / Dinas Koperasi / Disperindag / Bank Indonesia Census & AI Marketing Strategy Report inside WACRM Publisher HQ", () => {
+    const hqSectionSrc = readFileSync(
+      path.join(process.cwd(), "apps/publisher-admin/src/components/economic-census-hq-section.tsx"),
+      "utf8",
+    );
+    const hqRadarSrc = readFileSync(
+      path.join(process.cwd(), "apps/publisher-admin/src/components/economic-radar-view.tsx"),
+      "utf8",
+    );
+
+    expect(hqSectionSrc).toContain(
+      "Standar BPS · Dinas Koperasi &amp; UKM · Disperindag · Bank Indonesia · Riset Pasar &amp; Edukasi UMKM",
+    );
+    expect(hqSectionSrc).toContain(
+      "Laporan Riset Pasar, Sensus Ekonomi UMKM &amp; Kesimpulan Strategi Marketing AI",
+    );
+    expect(hqRadarSrc).toContain("EconomicCensusHqSection");
   });
 });

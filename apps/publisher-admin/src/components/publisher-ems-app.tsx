@@ -209,9 +209,13 @@ const EMS_MODULES: EmsNavModule[] = [
   {
     id: "economics",
     code: "M11",
-    label: "Radar Ekonomi UMKM",
-    shortLabel: "Ekonomi",
+    label: "Radar Ekonomi & Sensus UMKM",
+    shortLabel: "Sensus & Ekonomi",
     icon: TrendingUp,
+    subModules: [
+      { id: "census_research", label: "Laporan Riset Pasar & Sensus BPS" },
+      { id: "radar", label: "Radar Ekonomi & Tren Produk" },
+    ],
   },
   {
     id: "settings",
@@ -1145,6 +1149,10 @@ export function PublisherEmsApp() {
             {tab === "economics" && (
               <EconomicRadarView
                 report={intelligence}
+                profile={state.profile}
+                emsState={state}
+                activeSub={activeSub === "radar" ? "radar" : "census_research"}
+                onSelectSub={(s) => setActiveSub(s)}
                 loading={loadingIntel}
                 onRefresh={() => void syncIntelligenceReport(false)}
                 onToast={showToast}

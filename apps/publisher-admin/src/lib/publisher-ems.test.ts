@@ -7,6 +7,12 @@ import {
   computeTaxSummary,
   computeTrialBalance,
 } from "./accounting-engine";
+import {
+  buildPublisherCensusCsv,
+  buildPublisherCensusWorkbookSheets,
+  buildPublisherEconomicCensusReport,
+  renderPublisherEconomicCensusPrintHtml,
+} from "./economic-census-publisher";
 import { issueSignedLicenseKey, PUBLISHER_EDITIONS, verifySignedLicenseKey } from "./license-engine";
 import {
   buildInitialPublisherState,
@@ -171,5 +177,39 @@ describe("WACRM Publisher HQ — Standalone Super Admin Enterprise Management Sy
     expect(PUBLISHER_EDITIONS.sovereign.entitlements).toContain("sovereign_corporate_erp");
     expect(PUBLISHER_EDITIONS.sovereign.entitlements).toContain("sovereign_corporate_crm_pos_seo");
     expect(PUBLISHER_EDITIONS.sovereign.entitlements).toContain("enterprise_marketing_strategy");
+  });
+
+  it("builds institutional BPS / Dinas Koperasi / Disperindag / Bank Indonesia Census & AI Marketing Strategy Report in Publisher HQ", () => {
+    const base = buildInitialPublisherState();
+    const census = buildPublisherEconomicCensusReport({
+      report: null,
+      profile: base.profile,
+      emsState: base,
+    });
+
+    expect(census.documentNumber).toMatch(/^SE-UMKM-HQ-\d{6}-\d{4}$/);
+    expect(census.economicIndicators.estimatedGrossValueAddedIdr).toBeGreaterThan(0);
+    expect(census.economicIndicators.digitalPaymentInclusionPct).toBeGreaterThan(50);
+    expect(census.ecosystemProfile.digitalMaturityScore).toBeGreaterThanOrEqual(58);
+    expect(census.marketingStrategyConclusion.blendedRoasTarget).toBeGreaterThan(
+      census.marketingStrategyConclusion.breakEvenRoas,
+    );
+    expect(census.umkmLearningModules).toHaveLength(5);
+
+    const sheets = buildPublisherCensusWorkbookSheets(census);
+    expect(sheets).toHaveLength(6);
+    expect(sheets[0].sheetName).toBe("1. Profil & Sensus BPS");
+
+    const html = renderPublisherEconomicCensusPrintHtml(census, base.profile);
+    expect(html).toContain("LAPORAN RISET PASAR, SENSUS EKONOMI UMKM &amp; KESIMPULAN STRATEGI PEMASARAN AI");
+    expect(html).toContain("BPS Sensus Ekonomi");
+    expect(html).toContain("Dinas Koperasi &amp; UKM");
+    expect(html).toContain("Disperindag");
+    expect(html).toContain("Bank Indonesia (QRIS)");
+    expect(html).toContain("WACRM Publisher HQ");
+
+    const csv = buildPublisherCensusCsv(census);
+    expect(csv).toContain("1. Profil & Sensus BPS");
+    expect(csv).toContain(census.documentNumber);
   });
 });

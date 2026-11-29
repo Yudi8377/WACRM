@@ -6,6 +6,7 @@ import {
   Download,
   Flame,
   Globe2,
+  Landmark,
   RefreshCw,
   ShoppingBag,
   Sparkles,
@@ -13,10 +14,16 @@ import {
   Zap,
 } from "lucide-react";
 import type { PublisherIntelligenceReport } from "@/lib/intelligence-types";
+import type { PublisherCompanyProfile, PublisherEmsState } from "@/lib/publisher-types";
+import { EconomicCensusHqSection } from "./economic-census-hq-section";
 import { DonutPieChart } from "./svg-charts";
 
 interface EconomicRadarViewProps {
   report: PublisherIntelligenceReport | null;
+  profile: PublisherCompanyProfile;
+  emsState?: PublisherEmsState;
+  activeSub?: string;
+  onSelectSub?: (sub: string) => void;
   loading: boolean;
   onRefresh: () => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
@@ -28,34 +35,15 @@ function formatIdr(n: number): string {
 
 export function EconomicRadarView({
   report,
+  profile,
+  emsState,
+  activeSub = "census_research",
+  onSelectSub,
   loading,
   onRefresh,
   onToast,
 }: EconomicRadarViewProps) {
-  if (loading && !report) {
-    return (
-      <div className="p-8 text-center text-sm text-slate-400">
-        Menghitung statistik ekonomi, tren produk &amp; radar perilaku pembeli...
-      </div>
-    );
-  }
-
-  if (!report) {
-    return (
-      <div className="p-8 text-center">
-        <p className="text-sm text-slate-300">Data statistik ekonomi belum tersedia.</p>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950"
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Muat Statistik Ekonomi
-        </button>
-      </div>
-    );
-  }
-
-  const { economics, usage } = report;
+  const showCensusFirst = activeSub !== "radar";
 
   function handleExportCsv() {
     if (!report) return;
@@ -82,8 +70,73 @@ export function EconomicRadarView({
     onToast("Laporan CSV Statistik Ekonomi & Tren Produk berhasil diunduh!");
   }
 
+  const censusBlock = (
+    <EconomicCensusHqSection
+      report={report}
+      profile={profile}
+      emsState={emsState}
+      onToast={onToast}
+    />
+  );
+
+  if (!report) {
+    return (
+      <div className="space-y-6 p-4 md:p-6">
+        {censusBlock}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
+          <p className="text-xs text-slate-300">
+            {loading
+              ? "Menyinkronkan radar tren produk & telemetri ekonomi real-time dari Neon PostgreSQL..."
+              : "Radar tren produk real-time belum tersinkron dari Neon — dataset Sensus Ekonomi di atas memakai baseline EMS aktif."}
+          </p>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Sinkronkan Radar Ekonomi Live
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const { economics, usage } = report;
+
   return (
     <div className="space-y-6 p-4 md:p-6">
+      {/* Sub-view switcher for M11 */}
+      {onSelectSub && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectSub("census_research")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+              showCensusFirst
+                ? "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20"
+                : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+            }`}
+          >
+            <Landmark className="h-3.5 w-3.5" /> Laporan Riset Pasar, Sensus Ekonomi UMKM &amp; Strategi AI (BPS / BI)
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectSub("radar")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+              !showCensusFirst
+                ? "bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20"
+                : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+            }`}
+          >
+            <Globe2 className="h-3.5 w-3.5" /> Radar Ekonomi &amp; Tren Produk Ekosistem
+          </button>
+        </div>
+      )}
+
+      {/* Institutional BPS / Dinas Koperasi / Disperindag / BI Census & AI Marketing Strategy Report */}
+      {showCensusFirst && censusBlock}
+
       {/* Executive Economic Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-cyan-500/35 bg-gradient-to-br from-slate-900 via-cyan-950/35 to-indigo-950/40 p-5 md:p-6">
         <div className="max-w-3xl">
@@ -323,6 +376,9 @@ export function EconomicRadarView({
           ))}
         </div>
       </div>
+
+      {/* Show Census & Market Research below Radar when viewing Radar first */}
+      {!showCensusFirst && censusBlock}
     </div>
   );
 }

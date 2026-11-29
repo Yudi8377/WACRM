@@ -8,7 +8,6 @@ import {
   Copy,
   Crown,
   Edit3,
-  Landmark,
   Lock,
   Plus,
   Printer,
@@ -30,11 +29,6 @@ import {
   type PosOrderRecord,
   type StoreBusinessProfile,
 } from "@/lib/crm-types";
-import {
-  buildEconomicCensusExportSheets,
-  buildEconomicCensusMarketReport,
-  renderEconomicCensusMarketPrintHtml,
-} from "@/lib/economic-census-report";
 import {
   buildEnterpriseMarketingBlueprint,
   loadMarketingInitiatives,
@@ -108,35 +102,10 @@ export function EnterpriseMarketingStrategyView({
     runRevision,
   ]);
 
-  const economicCensus = useMemo(
-    () =>
-      buildEconomicCensusMarketReport({
-        storeProfile,
-        products,
-        orders,
-        conversations,
-        contacts,
-        report,
-        horizonDays: 90,
-        existingMarketingBlueprint: blueprint,
-      }),
-    [storeProfile, products, orders, conversations, contacts, report, blueprint],
-  );
-
   function handleQuickPrintBlueprint() {
     const html = renderMarketingStrategyPrintHtml(blueprint, initiatives);
     const res = printViaSystemSpooler(
       `Blueprint Strategi Marketing AI — ${storeProfile.businessName}`,
-      html,
-      "a4",
-    );
-    onToast(res.message, res.ok ? "ok" : "error");
-  }
-
-  function handleQuickPrintCensusReport() {
-    const html = renderEconomicCensusMarketPrintHtml(economicCensus);
-    const res = printViaSystemSpooler(
-      `Laporan Riset Pasar & Sensus Ekonomi — ${storeProfile.businessName}`,
       html,
       "a4",
     );
@@ -274,13 +243,6 @@ export function EnterpriseMarketingStrategyView({
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
             >
               <Printer className="h-4 w-4" /> Cetak / Print Blueprint PDF
-            </button>
-            <button
-              type="button"
-              onClick={handleQuickPrintCensusReport}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3.5 py-2.5 text-xs font-extrabold text-cyan-200 transition hover:bg-cyan-500/25"
-            >
-              <Landmark className="h-4 w-4" /> Cetak Laporan Riset &amp; Sensus
             </button>
             <button
               type="button"
@@ -766,7 +728,7 @@ export function EnterpriseMarketingStrategyView({
                   onClick={onOpenMarketForecast}
                   className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-cyan-200 hover:bg-cyan-500/20"
                 >
-                  <Landmark className="h-3.5 w-3.5" /> Lihat Tren Minat &amp; Sensus Ekonomi
+                  <TrendingUp className="h-3.5 w-3.5" /> Lihat Tren Minat &amp; AI Produk
                 </button>
               )}
               <button
@@ -820,29 +782,11 @@ export function EnterpriseMarketingStrategyView({
             onResult={(res) => onToast(res.message, res.ok ? "ok" : "error")}
           />
 
-          <UniversalPrintPanel
-            documentLabel="Laporan Terpadu Riset Pasar, Sensus Ekonomi UMKM & Kesimpulan Strategi AI"
-            jobTitle={`Laporan Sensus Ekonomi & Riset Pasar — ${storeProfile.businessName}`}
-            filenameBase={`laporan-sensus-ekonomi-strategi-ai-${economicCensus.documentNumber.toLowerCase()}`}
-            defaultPaper="a4"
-            buildHtml={() => renderEconomicCensusMarketPrintHtml(economicCensus)}
-            buildEscPos={() =>
-              buildEscPosTextReport("SENSUS EKONOMI & STRATEGI AI", storeProfile, [
-                `No. Dok: ${economicCensus.documentNumber}`,
-                `Skala: ${economicCensus.entityProfile.umkmScale}`,
-                `GVA: ${formatIdr(economicCensus.economicIndicators.grossValueAddedIdr)}`,
-                `Digital: ${economicCensus.economicIndicators.digitalPaymentInclusionPct}%`,
-                `Blended ROAS: ${blueprint.forecast.blendedRoas}x`,
-              ])
-            }
-            onResult={(res) => onToast(res.message, res.ok ? "ok" : "error")}
-          />
-
           <ReportExportHub
-            heading="Ekspor Blueprint Strategi Marketing & Dataset Sensus Ekonomi (Excel Multi-Sheet / PDF / CSV) ke Desktop"
+            heading="Ekspor Blueprint Strategi Marketing Enterprise (Excel Multi-Sheet / PDF / CSV) ke Desktop"
             onToast={onToast}
             buildPayload={() => ({
-              reportTitle: "Blueprint Strategi Pemasaran Enterprise & Riset Pasar UMKM",
+              reportTitle: "Blueprint Strategi Pemasaran Enterprise 90 Hari",
               subtitle: `Fokus: ${blueprint.strategicFocus} · Blended ROAS ${blueprint.forecast.blendedRoas}x · Proyeksi 90h ${formatIdr(blueprint.forecast.projected90dRevenueIdr)}`,
               businessName: storeProfile.businessName,
               filenameBase: "strategi-marketing-enterprise-sovereign",
@@ -888,7 +832,6 @@ export function EnterpriseMarketingStrategyView({
                     i.status,
                   ]),
                 },
-                ...buildEconomicCensusExportSheets(economicCensus),
               ],
             })}
           />
