@@ -176,20 +176,82 @@ export function computeLicenseSignature(payload: string, salt = LICENSE_SIGNING_
   return ((h1 ^ h2) >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 8);
 }
 
+export function computeExpiryDateFromDuration(params: {
+  durationDays: number;
+  baseDate?: Date | string;
+  mode?: "from_today" | "extend_current";
+  now?: Date;
+}): { expiresAt: string; expiryYear: number; expiryMonth: number; expiryDay: number } {
+  const safeDays = Math.max(1, Math.min(3650, Math.floor(params.durationDays)));
+  const now = params.now ?? new Date();
+  let anchorMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+
+  if (params.mode === "extend_current" && params.baseDate) {
+    const raw =
+      typeof params.baseDate === "string"
+        ? params.baseDate.slice(0, 10)
+        : params.baseDate.toISOString().slice(0, 10);
+    const parsed = Date.parse(`${raw}T00:00:00.000Z`);
+    if (!Number.isNaN(parsed) && parsed > anchorMs) {
+      anchorMs = parsed;
+    }
+  }
+
+  const target = new Date(anchorMs + safeDays * 24 * 60 * 60 * 1000);
+  const expiryYear = target.getUTCFullYear();
+  const expiryMonth = target.getUTCMonth() + 1;
+  const expiryDay = target.getUTCDate();
+  const expiresAt = `${String(expiryYear).padStart(4, "0")}-${String(expiryMonth).padStart(2, "0")}-${String(expiryDay).padStart(2, "0")}`;
+  return { expiresAt, expiryYear, expiryMonth, expiryDay };
+}
+
+export function parseIsoCalendarDate(
+  isoDate: string,
+): { expiryYear: number; expiryMonth: number; expiryDay: number; expiresAt: string } | null {
+  const m = isoDate.trim().slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const expiryYear = Number.parseInt(m[1], 10);
+  const expiryMonth = Number.parseInt(m[2], 10);
+  const expiryDay = Number.parseInt(m[3], 10);
+  if (expiryYear < 2025 || expiryYear > 2099 || expiryMonth < 1 || expiryMonth > 12) return null;
+  const check = new Date(Date.UTC(expiryYear, expiryMonth - 1, expiryDay));
+  if (
+    check.getUTCFullYear() !== expiryYear ||
+    check.getUTCMonth() + 1 !== expiryMonth ||
+    check.getUTCDate() !== expiryDay
+  ) {
+    return null;
+  }
+  return {
+    expiryYear,
+    expiryMonth,
+    expiryDay,
+    expiresAt: `${m[1]}-${m[2]}-${m[3]}`,
+  };
+}
+
 export function issueSignedLicenseKey(params: {
   editionId: EditionId;
   expiryYear: number;
   expiryMonth: number;
+  expiryDay?: number;
+  expiresAt?: string;
   maxSeats: number;
 }): string {
   const spec = PUBLISHER_EDITIONS[params.editionId];
-  const yy = String(Math.max(2025, Math.min(2099, Math.floor(params.expiryYear))) % 100).padStart(
-    2,
-    "0",
-  );
-  const mm = String(Math.max(1, Math.min(12, Math.floor(params.expiryMonth)))).padStart(2, "0");
+  const parsedExact = params.expiresAt ? parseIsoCalendarDate(params.expiresAt) : null;
+  const year = parsedExact ? parsedExact.expiryYear : params.expiryYear;
+  const month = parsedExact ? parsedExact.expiryMonth : params.expiryMonth;
+  const day = parsedExact ? parsedExact.expiryDay : params.expiryDay;
+
+  const yy = String(Math.max(2025, Math.min(2099, Math.floor(year))) % 100).padStart(2, "0");
+  const mm = String(Math.max(1, Math.min(12, Math.floor(month)))).padStart(2, "0");
+  const dateToken =
+    typeof day === "number" && Number.isFinite(day) && day >= 1 && day <= 31
+      ? `${yy}${mm}${String(Math.floor(day)).padStart(2, "0")}`
+      : `${yy}${mm}`;
   const seats = String(Math.max(1, Math.min(9999, Math.floor(params.maxSeats)))).padStart(4, "0");
-  const body = `WACRM-${spec.code}-${yy}${mm}-${seats}`;
+  const body = `WACRM-${spec.code}-${dateToken}-${seats}`;
   const sig = computeLicenseSignature(body);
   return `${body}-${sig}`;
 }
@@ -213,25 +275,29 @@ export function verifySignedLicenseKey(
   now = new Date(),
 ): LicenseVerificationResult {
   const normalizedKey = rawKey.trim().toUpperCase().replace(/\s+/g, "");
-  const match = normalizedKey.match(/^WACRM-(STR|PRO|ENT|SOV)-(\d{2})(\d{2})-(\d{4})-([0-9A-F]{8})$/);
+  const match = normalizedKey.match(
+    /^WACRM-(STR|PRO|ENT|SOV)-(\d{2})(\d{2})(\d{2})?-(\d{4})-([0-9A-F]{8})$/,
+  );
 
   if (!match) {
     return {
       valid: false,
       normalizedKey,
-      error: "Format License Key tidak valid (contoh: WACRM-ENT-2711-0050-XXXXXXXX).",
+      error:
+        "Format License Key tidak valid (contoh: WACRM-ENT-2711-0050-XXXXXXXX atau WACRM-SOV-261226-9999-XXXXXXXX).",
     };
   }
 
-  const [, code, yyStr, mmStr, seatsStr, providedSig] = match;
-  const body = `WACRM-${code}-${yyStr}${mmStr}-${seatsStr}`;
+  const [, code, yyStr, mmStr, ddStr, seatsStr, providedSig] = match;
+  const dateToken = `${yyStr}${mmStr}${ddStr ?? ""}`;
+  const body = `WACRM-${code}-${dateToken}-${seatsStr}`;
   const expectedSig = computeLicenseSignature(body);
 
   if (providedSig !== expectedSig) {
     return {
       valid: false,
       normalizedKey,
-      error: "Signature kriptografi tidak valid — key bukan terbitan resmi PT WACRM Digital Nusantara.",
+      error: "Signature kriptografi tidak valid — key bukan terbitan resmi WACRM Publisher HQ.",
     };
   }
 
@@ -243,7 +309,18 @@ export function verifySignedLicenseKey(
     return { valid: false, normalizedKey, error: "Bulan kedaluwarsa tidak valid." };
   }
 
-  const expiryDate = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+  let expiryDate: Date;
+  if (ddStr) {
+    const day = Number.parseInt(ddStr, 10);
+    const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (day < 1 || day > maxDay) {
+      return { valid: false, normalizedKey, error: "Tanggal kedaluwarsa tidak valid." };
+    }
+    expiryDate = new Date(Date.UTC(year, month - 1, day, 23, 59, 59));
+  } else {
+    expiryDate = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+  }
+
   const expiresAt = expiryDate.toISOString().slice(0, 10);
   const isExpired = expiryDate.getTime() < now.getTime();
   const maxSeats = Number.parseInt(seatsStr, 10);

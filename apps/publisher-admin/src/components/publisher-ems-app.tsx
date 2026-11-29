@@ -33,6 +33,7 @@ import {
   resetPublisherState,
   runMonthlyRevenueRecognitionInState,
   savePublisherState,
+  type LicenseDurationMutationOptions,
 } from "@/lib/publisher-store";
 import type {
   BillingCycle,
@@ -412,9 +413,28 @@ export function PublisherEmsApp() {
                 mergedTenants.unshift(mappedTenant);
               }
 
-              const hasLic = mergedLicenses.some((l) => l.tenantId === tenantId);
-              if (!hasLic) {
-                const spec = PUBLISHER_EDITIONS[reg.editionId];
+              const existingLicIdx = mergedLicenses.findIndex((l) => l.tenantId === tenantId);
+              const spec = PUBLISHER_EDITIONS[reg.editionId];
+              const mappedStatus =
+                reg.licenseStatus === "active" || reg.licenseStatus === "free_umkm"
+                  ? ("active" as const)
+                  : reg.licenseStatus === "suspended"
+                    ? ("suspended" as const)
+                    : reg.licenseStatus === "grace_period"
+                      ? ("grace_period" as const)
+                      : reg.licenseStatus === "expired"
+                        ? ("expired" as const)
+                        : ("trial" as const);
+              const mappedCycle =
+                reg.licenseStatus === "active"
+                  ? ("monthly" as const)
+                  : reg.licenseStatus === "free_umkm"
+                    ? ("perpetual" as const)
+                    : ("trial" as const);
+              const cleanIssuedAt = (reg.trialStartedAt || reg.createdAt).slice(0, 10);
+              const cleanExpiresAt = (reg.trialEndsAt || reg.createdAt).slice(0, 10);
+
+              if (existingLicIdx < 0) {
                 const defaultKey =
                   reg.licenseKey ||
                   (reg.editionId === "starter"
@@ -429,28 +449,38 @@ export function PublisherEmsApp() {
                   tenantName: mappedTenant.companyName,
                   domain: "wacrm-seven-dusky.vercel.app",
                   editionId: reg.editionId,
-                  status:
-                    reg.licenseStatus === "active" || reg.licenseStatus === "free_umkm"
-                      ? "active"
-                      : "trial",
-                  billingCycle:
-                    reg.licenseStatus === "active"
-                      ? "monthly"
-                      : reg.licenseStatus === "free_umkm"
-                        ? "perpetual"
-                        : "trial",
+                  status: mappedStatus,
+                  billingCycle: mappedCycle,
                   maxSeats: spec.defaultSeats,
                   usedSeats: 1,
                   maxAiAgents: spec.maxAiAgents,
                   maxBranches: spec.maxBranches,
                   monthlyValueIdr:
                     reg.licenseStatus === "active" ? spec.monthlyPriceIdr : 0,
-                  issuedAt: reg.trialStartedAt,
-                  expiresAt: reg.trialEndsAt,
+                  issuedAt: cleanIssuedAt,
+                  expiresAt: cleanExpiresAt,
                   lastHeartbeatAt: reg.createdAt,
                   entitlements: [...spec.entitlements],
                   notes: `${spec.name} via ${reg.platform === "android" ? "Android APK" : "Web"}`,
                 });
+              } else {
+                const curr = mergedLicenses[existingLicIdx];
+                mergedLicenses[existingLicIdx] = {
+                  ...curr,
+                  editionId: reg.editionId,
+                  status: mappedStatus,
+                  billingCycle:
+                    reg.licenseStatus === "trial"
+                      ? "trial"
+                      : curr.billingCycle === "annual" && reg.licenseStatus === "active"
+                        ? "annual"
+                        : mappedCycle,
+                  licenseKey: reg.licenseKey || curr.licenseKey,
+                  expiresAt: cleanExpiresAt || curr.expiresAt.slice(0, 10),
+                  maxAiAgents: spec.maxAiAgents,
+                  maxBranches: spec.maxBranches,
+                  entitlements: [...spec.entitlements],
+                };
               }
             }
 
@@ -675,6 +705,38 @@ export function PublisherEmsApp() {
   }
 
   // ── LICENSE, CRM, ERP, ACCOUNTING HANDLERS ──
+  function pushLicenseChangeToRemote(
+    tenant: PublisherEmsState["tenants"][number] | undefined,
+    lic: PublisherEmsState["licenses"][number] | undefined,
+  ) {
+    if (!tenant?.syncedFromLive || !lic) return;
+    const mappedStatus: "free_umkm" | "trial" | "active" | "grace_period" | "expired" | "suspended" =
+      lic.status === "revoked" || lic.status === "suspended"
+        ? "suspended"
+        : lic.status === "expired"
+          ? "expired"
+          : lic.status === "grace_period"
+            ? "grace_period"
+            : lic.status === "trial" || lic.billingCycle === "trial"
+              ? "trial"
+              : lic.editionId === "starter" && lic.monthlyValueIdr === 0
+                ? "free_umkm"
+                : "active";
+
+    void fetch("/api/tenants", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: tenant.picEmail,
+        tenantId: tenant.id,
+        editionId: lic.editionId,
+        licenseStatus: mappedStatus,
+        licenseKey: lic.licenseKey,
+        trialEndsAt: lic.expiresAt,
+      }),
+    }).catch(() => undefined);
+  }
+
   function handleIssueLicense(input: {
     tenantId: string;
     editionId: EditionId;
@@ -682,30 +744,24 @@ export function PublisherEmsApp() {
     maxSeats: number;
     expiryYear: number;
     expiryMonth: number;
+    durationDays?: number;
+    expiresAt?: string;
     domain: string;
     notes: string;
   }) {
     try {
-      let issuedKey = "";
+      let issuedLic: PublisherEmsState["licenses"][number] | undefined;
       updateState((prev) => {
         const res = issueLicenseInState(prev, input);
-        issuedKey = res.license.licenseKey;
+        issuedLic = res.license;
         return res.state;
       });
-      showToast(`License Key resmi diterbitkan: ${issuedKey}`);
-      const targetTenant = state.tenants.find((t) => t.id === input.tenantId);
-      if (targetTenant?.syncedFromLive && issuedKey) {
-        void fetch("/api/tenants", {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            email: targetTenant.picEmail,
-            tenantId: targetTenant.id,
-            editionId: input.editionId,
-            licenseStatus: "active",
-            licenseKey: issuedKey,
-          }),
-        }).catch(() => undefined);
+      if (issuedLic) {
+        showToast(
+          `License Key resmi diterbitkan: ${issuedLic.licenseKey} (berlaku s/d ${issuedLic.expiresAt})`,
+        );
+        const targetTenant = state.tenants.find((t) => t.id === input.tenantId);
+        pushLicenseChangeToRemote(targetTenant, issuedLic);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Gagal menerbitkan lisensi.", "error");
@@ -714,11 +770,38 @@ export function PublisherEmsApp() {
 
   function handleMutateLicense(
     licenseId: string,
-    action: "renew_12m" | "suspend" | "reactivate" | "revoke" | "upgrade",
+    action: "renew_12m" | "suspend" | "reactivate" | "revoke" | "upgrade" | "configure_plan",
     upgradeEdition?: EditionId,
+    options?: LicenseDurationMutationOptions,
   ) {
-    updateState((prev) => mutateLicenseInState(prev, licenseId, action, upgradeEdition));
-    showToast(`Status lisensi diperbarui (${action}).`);
+    let updatedLic: PublisherEmsState["licenses"][number] | undefined;
+    let targetTenant: PublisherEmsState["tenants"][number] | undefined;
+    updateState((prev) => {
+      const next = mutateLicenseInState(prev, licenseId, action, upgradeEdition, options);
+      updatedLic = next.licenses.find((l) => l.id === licenseId);
+      targetTenant = updatedLic
+        ? next.tenants.find((t) => t.id === updatedLic!.tenantId)
+        : undefined;
+      return next;
+    });
+    if (updatedLic) {
+      pushLicenseChangeToRemote(targetTenant, updatedLic);
+      const actionLabel =
+        action === "configure_plan"
+          ? `Masa berlaku ${updatedLic.tenantName} diperbarui s/d ${updatedLic.expiresAt} (${updatedLic.billingCycle})`
+          : action === "renew_12m"
+            ? `Lisensi ${updatedLic.tenantName} diperpanjang s/d ${updatedLic.expiresAt}`
+            : action === "upgrade"
+              ? `Paket ${updatedLic.tenantName} di-upgrade ke ${PUBLISHER_EDITIONS[updatedLic.editionId].name} (s/d ${updatedLic.expiresAt})`
+              : `Status lisensi ${updatedLic.tenantName} diperbarui (${action})`;
+      showToast(
+        targetTenant?.syncedFromLive
+          ? `${actionLabel} · Tersinkron ke server WACRM (Neon DB).`
+          : actionLabel,
+      );
+    } else {
+      showToast(`Status lisensi diperbarui (${action}).`);
+    }
   }
 
   function handleConvertDealWon(dealId: string) {

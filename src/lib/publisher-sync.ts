@@ -309,10 +309,21 @@ export async function updateRegisteredTenantLicense(input: {
   editionId: RegisteredTenantRecord["editionId"];
   licenseStatus: RegisteredTenantRecord["licenseStatus"];
   licenseKey?: string | null;
+  trialEndsAt?: string | null;
 }): Promise<RegisteredTenantRecord | null> {
   const email = input.email?.trim().toLowerCase();
   const tenantId = input.tenantId?.trim();
   if (!email && !tenantId) return null;
+
+  let normalizedEndsAt: string | null = null;
+  if (input.trialEndsAt) {
+    const raw = input.trialEndsAt.trim();
+    const candidate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59.000Z` : raw;
+    const parsedMs = Date.parse(candidate);
+    if (!Number.isNaN(parsedMs)) {
+      normalizedEndsAt = new Date(parsedMs).toISOString();
+    }
+  }
 
   const dbReady = await ensureRegistrationTable();
   if (dbReady) {
@@ -323,11 +334,19 @@ export async function updateRegisteredTenantLicense(input: {
             SET edition_id = $1,
                 license_status = $2,
                 license_key = COALESCE($3, license_key),
+                trial_ends_at = COALESCE($4::timestamptz, trial_ends_at),
                 updated_at = now()
-          WHERE ($4::text IS NOT NULL AND email = $4::text)
-             OR ($5::text IS NOT NULL AND id = $5::text)
+          WHERE ($5::text IS NOT NULL AND lower(email) = $5::text)
+             OR ($6::text IS NOT NULL AND id = $6::text)
           RETURNING *`,
-        [input.editionId, input.licenseStatus, input.licenseKey ?? null, email ?? null, tenantId ?? null],
+        [
+          input.editionId,
+          input.licenseStatus,
+          input.licenseKey ?? null,
+          normalizedEndsAt,
+          email ?? null,
+          tenantId ?? null,
+        ],
       );
       if (res.rows[0]) {
         const updated = mapRow(res.rows[0] as Record<string, unknown>);
@@ -349,6 +368,7 @@ export async function updateRegisteredTenantLicense(input: {
     editionId: input.editionId,
     licenseStatus: input.licenseStatus,
     licenseKey: input.licenseKey ?? found.licenseKey,
+    trialEndsAt: normalizedEndsAt ?? found.trialEndsAt,
     updatedAt: new Date().toISOString(),
   };
   mem.set(updated.email, updated);

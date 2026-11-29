@@ -15,6 +15,7 @@ const patchTenantSchema = z.object({
   editionId: z.enum(["starter", "pro", "enterprise", "sovereign"]),
   licenseStatus: z.enum(["free_umkm", "trial", "active", "grace_period", "expired", "suspended"]),
   licenseKey: z.string().trim().max(100).optional().nullable(),
+  trialEndsAt: z.string().trim().min(8).max(40).optional().nullable(),
 });
 
 export async function GET(request: Request) {

@@ -212,4 +212,62 @@ describe("WACRM Publisher HQ — Standalone Super Admin Enterprise Management Sy
     expect(csv).toContain("1. Profil & Sensus BPS");
     expect(csv).toContain(census.documentNumber);
   });
+
+  it("configures custom trial/paid durations (14/30/60/90 days & exact date) with exact-day YYMMDD signed keys", () => {
+    const fixedNow = new Date("2026-11-26T00:00:00.000Z");
+    const base = buildInitialPublisherState();
+    const targetLic = base.licenses[0]; // Sovereign Corporate
+
+    // 1. Set 30-day Sovereign Corporate trial from today -> 2026-12-26
+    const after30 = mutateLicenseInState(base, targetLic.id, "configure_plan", "sovereign", {
+      editionId: "sovereign",
+      billingCycle: "trial",
+      status: "trial",
+      durationDays: 30,
+      calculationMode: "from_today",
+      now: fixedNow,
+    });
+    const lic30 = after30.licenses.find((l) => l.id === targetLic.id)!;
+    expect(lic30.status).toBe("trial");
+    expect(lic30.billingCycle).toBe("trial");
+    expect(lic30.expiresAt).toBe("2026-12-26");
+    expect(lic30.licenseKey).toMatch(/^WACRM-SOV-261226-9999-[0-9A-F]{8}$/);
+
+    const verifiedBefore = verifySignedLicenseKey(lic30.licenseKey, new Date("2026-12-25T12:00:00Z"));
+    expect(verifiedBefore.valid).toBe(true);
+    expect(verifiedBefore.expiresAt).toBe("2026-12-26");
+
+    const verifiedAfter = verifySignedLicenseKey(lic30.licenseKey, new Date("2026-12-27T00:00:01Z"));
+    expect(verifiedAfter.valid).toBe(false);
+    expect(verifiedAfter.isExpired).toBe(true);
+
+    // 2. Extend by 60 days from current expiry (2026-12-26 + 60d = 2027-02-24)
+    const after90 = mutateLicenseInState(after30, targetLic.id, "configure_plan", "sovereign", {
+      editionId: "sovereign",
+      billingCycle: "trial",
+      status: "trial",
+      durationDays: 60,
+      calculationMode: "extend_current",
+      now: fixedNow,
+    });
+    const lic90 = after90.licenses.find((l) => l.id === targetLic.id)!;
+    expect(lic90.expiresAt).toBe("2027-02-24");
+    expect(lic90.licenseKey).toMatch(/^WACRM-SOV-270224-9999-[0-9A-F]{8}$/);
+    expect(verifySignedLicenseKey(lic90.licenseKey, new Date("2027-02-24T12:00:00Z")).valid).toBe(true);
+
+    // 3. Explicit custom date (90+ days / any exact date)
+    const afterCustomDate = mutateLicenseInState(after90, targetLic.id, "configure_plan", "enterprise", {
+      editionId: "enterprise",
+      billingCycle: "monthly",
+      status: "active",
+      expiresAt: "2027-04-15",
+      now: fixedNow,
+    });
+    const licCustom = afterCustomDate.licenses.find((l) => l.id === targetLic.id)!;
+    expect(licCustom.editionId).toBe("enterprise");
+    expect(licCustom.status).toBe("active");
+    expect(licCustom.expiresAt).toBe("2027-04-15");
+    expect(licCustom.licenseKey).toMatch(/^WACRM-ENT-270415-9999-[0-9A-F]{8}$/);
+    expect(verifySignedLicenseKey(licCustom.licenseKey, new Date("2027-04-14T00:00:00Z")).valid).toBe(true);
+  });
 });

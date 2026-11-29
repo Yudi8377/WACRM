@@ -83,6 +83,7 @@ const patchSchema = z.object({
   editionId: z.enum(["starter", "pro", "enterprise", "sovereign"]),
   licenseStatus: z.enum(["free_umkm", "trial", "active", "grace_period", "expired", "suspended"]),
   licenseKey: z.string().max(100).optional().nullable(),
+  trialEndsAt: z.string().min(8).max(40).optional().nullable(),
 });
 
 /**
@@ -177,6 +178,28 @@ export async function PATCH(request: Request) {
   }
 
   const clientUrl = getClientApiBaseUrl();
+  // Optimistically keep local in-memory cache synchronized too
+  const cache = getLiveCache();
+  const cachedKey = parsed.data.email?.toLowerCase();
+  const cachedEntry = cachedKey
+    ? cache.get(cachedKey)
+    : Array.from(cache.values()).find((item) => item.id === parsed.data.tenantId);
+  if (cachedEntry) {
+    const normalizedEnds = parsed.data.trialEndsAt
+      ? /^\d{4}-\d{2}-\d{2}$/.test(parsed.data.trialEndsAt.trim())
+        ? `${parsed.data.trialEndsAt.trim()}T23:59:59.000Z`
+        : parsed.data.trialEndsAt.trim()
+      : cachedEntry.trialEndsAt;
+    cache.set(cachedEntry.email.toLowerCase(), {
+      ...cachedEntry,
+      editionId: parsed.data.editionId,
+      licenseStatus: parsed.data.licenseStatus,
+      licenseKey: parsed.data.licenseKey ?? cachedEntry.licenseKey,
+      trialEndsAt: normalizedEnds,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
   try {
     const res = await fetch(`${clientUrl}/api/publisher/tenants`, {
       method: "PATCH",

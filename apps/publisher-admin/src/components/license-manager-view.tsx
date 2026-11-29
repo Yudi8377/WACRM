@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   Ban,
+  CalendarClock,
   CheckCircle2,
+  Clock,
   Copy,
   FileBadge2,
   History,
@@ -18,10 +20,14 @@ import {
   X,
 } from "lucide-react";
 import {
+  computeExpiryDateFromDuration,
+  issueSignedLicenseKey,
+  parseIsoCalendarDate,
   PUBLISHER_EDITIONS,
   V53_EDITION_CAPABILITY_MATRIX,
   verifySignedLicenseKey,
 } from "@/lib/license-engine";
+import type { LicenseDurationMutationOptions } from "@/lib/publisher-store";
 import {
   formatIdr,
   type BillingCycle,
@@ -29,6 +35,27 @@ import {
   type LicenseRecord,
   type PublisherEmsState,
 } from "@/lib/publisher-types";
+
+const DURATION_PRESETS: Array<{ days: number; label: string; sub: string }> = [
+  { days: 7, label: "7 Hari", sub: "1 Minggu" },
+  { days: 14, label: "14 Hari", sub: "2 Minggu" },
+  { days: 30, label: "30 Hari", sub: "1 Bulan" },
+  { days: 60, label: "60 Hari", sub: "2 Bulan" },
+  { days: 90, label: "90 Hari", sub: "3 Bulan" },
+  { days: 180, label: "180 Hari", sub: "6 Bulan" },
+  { days: 365, label: "365 Hari", sub: "1 Tahun" },
+];
+
+function computeRemainingDays(expiresAt: string): { cleanDate: string; daysLeft: number } {
+  const cleanDate = (expiresAt || "").slice(0, 10);
+  const parsed = Date.parse(`${cleanDate}T23:59:59.000Z`);
+  if (Number.isNaN(parsed)) {
+    return { cleanDate: expiresAt || "-", daysLeft: 0 };
+  }
+  const diffMs = parsed - Date.now();
+  const daysLeft = diffMs <= 0 ? 0 : Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+  return { cleanDate, daysLeft };
+}
 
 interface LicenseManagerViewProps {
   state: PublisherEmsState;
@@ -39,13 +66,16 @@ interface LicenseManagerViewProps {
     maxSeats: number;
     expiryYear: number;
     expiryMonth: number;
+    durationDays?: number;
+    expiresAt?: string;
     domain: string;
     notes: string;
   }) => void;
   onMutateLicense: (
     licenseId: string,
-    action: "renew_12m" | "suspend" | "reactivate" | "revoke" | "upgrade",
+    action: "renew_12m" | "suspend" | "reactivate" | "revoke" | "upgrade" | "configure_plan",
     upgradeEdition?: EditionId,
+    options?: LicenseDurationMutationOptions,
   ) => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
 }
@@ -67,20 +97,36 @@ export function LicenseManagerView({
 }: LicenseManagerViewProps) {
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [certLicense, setCertLicense] = useState<LicenseRecord | null>(null);
+  const [editingLicense, setEditingLicense] = useState<LicenseRecord | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [verifyInput, setVerifyInput] = useState("");
   const [verifyResult, setVerifyResult] = useState<ReturnType<typeof verifySignedLicenseKey> | null>(
     null,
   );
 
+  const default30 = computeExpiryDateFromDuration({ durationDays: 30, mode: "from_today" });
   const [form, setForm] = useState({
     tenantId: state.tenants[0]?.id ?? "",
     editionId: "enterprise" as EditionId,
-    billingCycle: "annual" as BillingCycle,
+    billingCycle: "trial" as BillingCycle,
     maxSeats: 50,
-    expiryYear: 2027,
-    expiryMonth: 12,
+    expiryYear: default30.expiryYear,
+    expiryMonth: default30.expiryMonth,
+    durationMode: "days" as "days" | "date",
+    durationDays: 30,
+    expiresAt: default30.expiresAt,
     domain: "",
+    notes: "",
+  });
+
+  const [durationForm, setDurationForm] = useState({
+    editionId: "sovereign" as EditionId,
+    billingCycle: "trial" as BillingCycle,
+    inputMode: "days" as "days" | "date",
+    durationDays: 30,
+    calculationMode: "from_today" as "from_today" | "extend_current",
+    expiresAt: default30.expiresAt,
+    maxSeats: 9999,
     notes: "",
   });
 
@@ -88,14 +134,103 @@ export function LicenseManagerView({
     filterStatus === "all" ? true : l.status === filterStatus,
   );
 
+  function openDurationModal(lic: LicenseRecord, suggestedEdition?: EditionId) {
+    const targetEd = suggestedEdition ?? lic.editionId;
+    const spec = PUBLISHER_EDITIONS[targetEd];
+    const targetSeats =
+      suggestedEdition && suggestedEdition !== lic.editionId
+        ? Math.max(lic.maxSeats, spec.defaultSeats)
+        : lic.maxSeats;
+    const preset30 = computeExpiryDateFromDuration({ durationDays: 30, mode: "from_today" });
+    setEditingLicense(lic);
+    setDurationForm({
+      editionId: targetEd,
+      billingCycle: lic.billingCycle === "trial" || lic.status === "trial" ? "trial" : lic.billingCycle,
+      inputMode: "days",
+      durationDays: 30,
+      calculationMode: "from_today",
+      expiresAt: preset30.expiresAt,
+      maxSeats: targetSeats,
+      notes: lic.notes || "",
+    });
+  }
+
+  const durationPreview = useMemo(() => {
+    if (!editingLicense) return null;
+    const resolved =
+      durationForm.inputMode === "date"
+        ? parseIsoCalendarDate(durationForm.expiresAt) ??
+          computeExpiryDateFromDuration({ durationDays: 30, mode: "from_today" })
+        : computeExpiryDateFromDuration({
+            durationDays: Math.max(1, Math.min(3650, durationForm.durationDays || 1)),
+            baseDate: editingLicense.expiresAt,
+            mode: durationForm.calculationMode,
+          });
+    const key = issueSignedLicenseKey({
+      editionId: durationForm.editionId,
+      expiryYear: resolved.expiryYear,
+      expiryMonth: resolved.expiryMonth,
+      expiryDay: resolved.expiryDay,
+      maxSeats: durationForm.maxSeats,
+    });
+    const { daysLeft } = computeRemainingDays(resolved.expiresAt);
+    return { ...resolved, key, daysLeft };
+  }, [editingLicense, durationForm]);
+
+  const issuePreview = useMemo(() => {
+    const resolved =
+      form.durationMode === "date"
+        ? parseIsoCalendarDate(form.expiresAt) ??
+          computeExpiryDateFromDuration({ durationDays: 30, mode: "from_today" })
+        : computeExpiryDateFromDuration({
+            durationDays: Math.max(1, Math.min(3650, form.durationDays || 1)),
+            mode: "from_today",
+          });
+    const key = issueSignedLicenseKey({
+      editionId: form.editionId,
+      expiryYear: resolved.expiryYear,
+      expiryMonth: resolved.expiryMonth,
+      expiryDay: resolved.expiryDay,
+      maxSeats: form.maxSeats,
+    });
+    return { ...resolved, key };
+  }, [form]);
+
   function handleIssueSubmit(e: FormEvent) {
     e.preventDefault();
     if (!form.tenantId) {
       onToast("Pilih perusahaan tenant terlebih dahulu.", "error");
       return;
     }
-    onIssueLicense(form);
+    onIssueLicense({
+      tenantId: form.tenantId,
+      editionId: form.editionId,
+      billingCycle: form.billingCycle,
+      maxSeats: form.maxSeats,
+      expiryYear: issuePreview.expiryYear,
+      expiryMonth: issuePreview.expiryMonth,
+      durationDays: form.durationMode === "days" ? form.durationDays : undefined,
+      expiresAt: issuePreview.expiresAt,
+      domain: form.domain,
+      notes: form.notes,
+    });
     setShowIssueModal(false);
+  }
+
+  function handleDurationSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingLicense || !durationPreview) return;
+    onMutateLicense(editingLicense.id, "configure_plan", durationForm.editionId, {
+      editionId: durationForm.editionId,
+      billingCycle: durationForm.billingCycle,
+      status: durationForm.billingCycle === "trial" ? "trial" : "active",
+      durationDays: durationForm.inputMode === "days" ? durationForm.durationDays : undefined,
+      expiresAt: durationPreview.expiresAt,
+      calculationMode: durationForm.calculationMode,
+      maxSeats: durationForm.maxSeats,
+      notes: durationForm.notes,
+    });
+    setEditingLicense(null);
   }
 
   function handleVerifyTest(e: FormEvent) {
@@ -294,6 +429,8 @@ export function LicenseManagerView({
             lic.maxSeats >= 9999
               ? 18
               : Math.min(100, Math.round((lic.usedSeats / lic.maxSeats) * 100));
+          const { cleanDate, daysLeft } = computeRemainingDays(lic.expiresAt);
+          const isPerpetual = lic.billingCycle === "perpetual" || cleanDate.startsWith("2099");
           return (
             <article
               key={lic.id}
@@ -301,7 +438,7 @@ export function LicenseManagerView({
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${STATUS_STYLE[lic.status]}`}
                     >
@@ -319,7 +456,19 @@ export function LicenseManagerView({
                   <div className="text-sm font-extrabold text-emerald-400">
                     {formatIdr(lic.monthlyValueIdr)}/bln
                   </div>
-                  <div className="text-[11px] text-slate-400">Exp: {lic.expiresAt}</div>
+                  <div className="text-[11px] text-slate-400">Exp: {cleanDate}</div>
+                  <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold">
+                    <Clock className="h-2.5 w-2.5 text-cyan-400" />
+                    {isPerpetual ? (
+                      <span className="text-emerald-300">Tanpa Batas</span>
+                    ) : daysLeft > 0 ? (
+                      <span className={daysLeft <= 7 ? "text-amber-300" : "text-cyan-300"}>
+                        Sisa {daysLeft} hari
+                      </span>
+                    ) : (
+                      <span className="text-rose-400">Kedaluwarsa</span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -366,8 +515,53 @@ export function LicenseManagerView({
                 </div>
               </div>
 
+              {/* Quick Trial / Duration Controls (14 / 30 / 60 / 90 Hari / Kustom) */}
+              <div className="mt-3 rounded-xl border border-cyan-500/25 bg-cyan-950/20 px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">
+                    <CalendarClock className="h-3 w-3" /> Batas Waktu / Uji Coba
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[14, 30, 60, 90].map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() =>
+                          onMutateLicense(lic.id, "configure_plan", lic.editionId, {
+                            editionId: lic.editionId,
+                            billingCycle: "trial",
+                            status: "trial",
+                            durationDays: days,
+                            calculationMode: "from_today",
+                            notes: `Uji coba ${days} hari (${spec.name})`,
+                          })
+                        }
+                        title={`Set uji coba ${days} hari terhitung dari hari ini`}
+                        className="rounded-md border border-cyan-500/30 bg-slate-900/90 px-2 py-1 text-[10px] font-bold text-cyan-200 transition hover:bg-cyan-500 hover:text-slate-950"
+                      >
+                        {days} Hari
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => openDurationModal(lic)}
+                      className="rounded-md bg-cyan-500 px-2 py-1 text-[10px] font-extrabold text-slate-950 transition hover:bg-cyan-400"
+                    >
+                      Kustom / Tanggal…
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {/* Lifecycle Buttons */}
               <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => openDurationModal(lic)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1.5 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/25"
+                >
+                  <CalendarClock className="h-3 w-3" /> Atur Durasi &amp; Paket
+                </button>
                 <button
                   type="button"
                   onClick={() => onMutateLicense(lic.id, "renew_12m")}
@@ -379,9 +573,8 @@ export function LicenseManagerView({
                   <button
                     type="button"
                     onClick={() =>
-                      onMutateLicense(
-                        lic.id,
-                        "upgrade",
+                      openDurationModal(
+                        lic,
                         lic.editionId === "starter"
                           ? "pro"
                           : lic.editionId === "pro"
@@ -465,7 +658,7 @@ export function LicenseManagerView({
       {/* ISSUE LICENSE MODAL */}
       {showIssueModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-white">
                 Terbitkan License Key WACRM Baru
@@ -519,7 +712,7 @@ export function LicenseManagerView({
                 </label>
 
                 <label className="block font-semibold text-slate-300">
-                  Siklus Tagihan
+                  Siklus / Status
                   <select
                     value={form.billingCycle}
                     onChange={(e) =>
@@ -527,57 +720,108 @@ export function LicenseManagerView({
                     }
                     className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
                   >
-                    <option value="annual">Tahunan (Annual)</option>
+                    <option value="trial">Uji Coba (Trial)</option>
                     <option value="monthly">Bulanan (Monthly)</option>
+                    <option value="annual">Tahunan (Annual)</option>
                     <option value="perpetual">Perpetual Corporate</option>
-                    <option value="trial">Trial Evaluasi</option>
                   </select>
                 </label>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <label className="block font-semibold text-slate-300">
-                  Maks Kursi (9999=∞)
-                  <input
-                    type="number"
-                    min={1}
-                    max={9999}
-                    required
-                    value={form.maxSeats}
-                    onChange={(e) =>
-                      setForm({ ...form, maxSeats: Number.parseInt(e.target.value, 10) || 1 })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
-                  />
-                </label>
-                <label className="block font-semibold text-slate-300">
-                  Tahun Exp
-                  <input
-                    type="number"
-                    min={2026}
-                    max={2035}
-                    required
-                    value={form.expiryYear}
-                    onChange={(e) =>
-                      setForm({ ...form, expiryYear: Number.parseInt(e.target.value, 10) || 2027 })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
-                  />
-                </label>
-                <label className="block font-semibold text-slate-300">
-                  Bulan Exp (1-12)
-                  <input
-                    type="number"
-                    min={1}
-                    max={12}
-                    required
-                    value={form.expiryMonth}
-                    onChange={(e) =>
-                      setForm({ ...form, expiryMonth: Number.parseInt(e.target.value, 10) || 12 })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
-                  />
-                </label>
+              {/* Duration Presets */}
+              <div className="space-y-2 rounded-xl border border-cyan-500/30 bg-slate-950/80 p-3">
+                <div className="flex items-center justify-between text-[11px] font-bold text-cyan-300">
+                  <span>Pilih Batasan Waktu Cepat</span>
+                  <span className="font-mono text-emerald-300">Exp: {issuePreview.expiresAt}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                  {DURATION_PRESETS.map((p) => (
+                    <button
+                      key={p.days}
+                      type="button"
+                      onClick={() => {
+                        const calc = computeExpiryDateFromDuration({
+                          durationDays: p.days,
+                          mode: "from_today",
+                        });
+                        setForm({
+                          ...form,
+                          durationMode: "days",
+                          durationDays: p.days,
+                          expiresAt: calc.expiresAt,
+                          expiryYear: calc.expiryYear,
+                          expiryMonth: calc.expiryMonth,
+                        });
+                      }}
+                      className={`rounded-lg border px-1.5 py-1.5 text-center transition ${
+                        form.durationMode === "days" && form.durationDays === p.days
+                          ? "border-cyan-400 bg-cyan-500 text-slate-950 font-extrabold"
+                          : "border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/50"
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold">{p.label}</div>
+                      <div className="text-[9px] opacity-80">{p.sub}</div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <label className="block font-semibold text-slate-300">
+                    Durasi Kustom (Hari)
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={form.durationDays}
+                      onChange={(e) => {
+                        const d = Math.max(1, Math.min(3650, Number.parseInt(e.target.value, 10) || 1));
+                        const calc = computeExpiryDateFromDuration({ durationDays: d, mode: "from_today" });
+                        setForm({
+                          ...form,
+                          durationMode: "days",
+                          durationDays: d,
+                          expiresAt: calc.expiresAt,
+                          expiryYear: calc.expiryYear,
+                          expiryMonth: calc.expiryMonth,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    />
+                  </label>
+                  <label className="block font-semibold text-slate-300">
+                    Atau Pilih Tanggal Exp
+                    <input
+                      type="date"
+                      value={form.expiresAt}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          durationMode: "date",
+                          expiresAt: e.target.value,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-white"
+                    />
+                  </label>
+                  <label className="block font-semibold text-slate-300">
+                    Maks Kursi (9999=∞)
+                    <input
+                      type="number"
+                      min={1}
+                      max={9999}
+                      required
+                      value={form.maxSeats}
+                      onChange={(e) =>
+                        setForm({ ...form, maxSeats: Number.parseInt(e.target.value, 10) || 1 })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-200">
+                  Preview Key: <strong>{issuePreview.key}</strong>
+                </div>
               </div>
 
               <label className="block font-semibold text-slate-300">
@@ -595,7 +839,7 @@ export function LicenseManagerView({
                 <input
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Misal: Kontrak Enterprise Tahun 1 + Custom APK"
+                  placeholder="Misal: Uji coba 30 hari Sovereign Corporate"
                   className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
                 />
               </label>
@@ -613,6 +857,270 @@ export function LicenseManagerView({
                   className="rounded-xl bg-emerald-500 px-4 py-2 font-extrabold text-slate-950 hover:bg-emerald-400"
                 >
                   Generate &amp; Terbitkan Key
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIGURE DURATION / TRIAL / UPGRADE MODAL */}
+      {editingLicense && durationPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-cyan-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-400">
+                  Pengaturan Batas Waktu, Uji Coba &amp; Upgrade Paket
+                </div>
+                <h3 className="mt-0.5 text-base font-extrabold text-white">
+                  {editingLicense.tenantName}
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Saat ini: <strong>{PUBLISHER_EDITIONS[editingLicense.editionId].name}</strong> ·{" "}
+                  {editingLicense.billingCycle} · Exp{" "}
+                  <strong className="text-slate-200">{editingLicense.expiresAt.slice(0, 10)}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingLicense(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleDurationSubmit} className="mt-4 space-y-4 text-xs">
+              {/* Edition + Billing Cycle */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block font-semibold text-slate-300">
+                  Paket / Edisi WACRM
+                  <select
+                    value={durationForm.editionId}
+                    onChange={(e) => {
+                      const nextEd = e.target.value as EditionId;
+                      setDurationForm({
+                        ...durationForm,
+                        editionId: nextEd,
+                        maxSeats: PUBLISHER_EDITIONS[nextEd].defaultSeats,
+                      });
+                    }}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  >
+                    {Object.values(PUBLISHER_EDITIONS).map((ed) => (
+                      <option key={ed.id} value={ed.id}>
+                        {ed.name} ({formatIdr(ed.monthlyPriceIdr)}/bln)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block font-semibold text-slate-300">
+                  Mode Status &amp; Siklus
+                  <select
+                    value={durationForm.billingCycle}
+                    onChange={(e) =>
+                      setDurationForm({
+                        ...durationForm,
+                        billingCycle: e.target.value as BillingCycle,
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  >
+                    <option value="trial">Uji Coba (Trial Terbatas)</option>
+                    <option value="monthly">Berbayar Bulanan (Monthly)</option>
+                    <option value="annual">Berbayar Tahunan (Annual)</option>
+                    <option value="perpetual">Perpetual Corporate</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Quick Duration Presets: 7, 14, 30, 60, 90, 180, 365 Hari */}
+              <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-slate-950/80 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-cyan-300">
+                    Pilih Batas Waktu (7 / 14 / 30 / 60 / 90 / 180 / 365 Hari atau Bebas)
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                  {DURATION_PRESETS.map((p) => (
+                    <button
+                      key={p.days}
+                      type="button"
+                      onClick={() => {
+                        const calc = computeExpiryDateFromDuration({
+                          durationDays: p.days,
+                          baseDate: editingLicense.expiresAt,
+                          mode: durationForm.calculationMode,
+                        });
+                        setDurationForm({
+                          ...durationForm,
+                          inputMode: "days",
+                          durationDays: p.days,
+                          expiresAt: calc.expiresAt,
+                        });
+                      }}
+                      className={`rounded-lg border px-1.5 py-2 text-center transition ${
+                        durationForm.inputMode === "days" && durationForm.durationDays === p.days
+                          ? "border-cyan-400 bg-cyan-500 font-extrabold text-slate-950 shadow-sm"
+                          : "border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/60"
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold">{p.label}</div>
+                      <div className="text-[9px] opacity-80">{p.sub}</div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Calculation Mode */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDurationForm({
+                        ...durationForm,
+                        inputMode: "days",
+                        calculationMode: "from_today",
+                      })
+                    }
+                    className={`rounded-xl border px-3 py-2 text-left text-[11px] transition ${
+                      durationForm.inputMode === "days" &&
+                      durationForm.calculationMode === "from_today"
+                        ? "border-emerald-400 bg-emerald-500/15 text-emerald-200 font-bold"
+                        : "border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <div>Mulai dari Hari Ini</div>
+                    <div className="text-[10px] font-normal opacity-80">
+                      Reset / uji coba baru 14–90 hari
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDurationForm({
+                        ...durationForm,
+                        inputMode: "days",
+                        calculationMode: "extend_current",
+                      })
+                    }
+                    className={`rounded-xl border px-3 py-2 text-left text-[11px] transition ${
+                      durationForm.inputMode === "days" &&
+                      durationForm.calculationMode === "extend_current"
+                        ? "border-emerald-400 bg-emerald-500/15 text-emerald-200 font-bold"
+                        : "border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <div>Tambah ke Sisa Masa Aktif</div>
+                    <div className="text-[10px] font-normal opacity-80">
+                      Akumulasi di atas Exp saat ini
+                    </div>
+                  </button>
+                </div>
+
+                {/* Custom Days + Exact Date + Max Seats */}
+                <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
+                  <label className="block font-semibold text-slate-300">
+                    Jumlah Hari Kustom
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={durationForm.durationDays}
+                      onChange={(e) => {
+                        const d = Math.max(1, Math.min(3650, Number.parseInt(e.target.value, 10) || 1));
+                        const calc = computeExpiryDateFromDuration({
+                          durationDays: d,
+                          baseDate: editingLicense.expiresAt,
+                          mode: durationForm.calculationMode,
+                        });
+                        setDurationForm({
+                          ...durationForm,
+                          inputMode: "days",
+                          durationDays: d,
+                          expiresAt: calc.expiresAt,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    />
+                  </label>
+                  <label className="block font-semibold text-slate-300">
+                    Atau Pilih Tanggal Pasti
+                    <input
+                      type="date"
+                      value={durationForm.inputMode === "date" ? durationForm.expiresAt : durationPreview.expiresAt}
+                      onChange={(e) =>
+                        setDurationForm({
+                          ...durationForm,
+                          inputMode: "date",
+                          expiresAt: e.target.value,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-white"
+                    />
+                  </label>
+                  <label className="block font-semibold text-slate-300">
+                    Maks Kursi (9999=∞)
+                    <input
+                      type="number"
+                      min={1}
+                      max={9999}
+                      value={durationForm.maxSeats}
+                      onChange={(e) =>
+                        setDurationForm({
+                          ...durationForm,
+                          maxSeats: Number.parseInt(e.target.value, 10) || 1,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Notes */}
+              <label className="block font-semibold text-slate-300">
+                Catatan Perubahan (Audit Trail)
+                <input
+                  value={durationForm.notes}
+                  onChange={(e) => setDurationForm({ ...durationForm, notes: e.target.value })}
+                  placeholder="Misal: Uji coba 60 hari Sovereign Corporate untuk evaluasi cabang"
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                />
+              </label>
+
+              {/* Real-Time Preview */}
+              <div className="space-y-1.5 rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-emerald-300">Pratinjau Hasil &amp; Sinkronisasi</span>
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-bold text-emerald-200">
+                    Exp Baru: {durationPreview.expiresAt} ({durationPreview.daysLeft} hari)
+                  </span>
+                </div>
+                <div className="font-mono text-xs font-bold text-white">
+                  Key Baru: <span className="text-emerald-300">{durationPreview.key}</span>
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Key bertanda tangan kriptografi baru akan diterbitkan otomatis dengan tanggal
+                  kedaluwarsa presisi harian (<code>YYMMDD</code>) dan langsung disinkronkan ke
+                  server aplikasi klien (Neon DB).
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingLicense(null)}
+                  className="rounded-xl border border-slate-700 px-4 py-2 font-semibold text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-cyan-500 px-5 py-2 font-extrabold text-slate-950 hover:bg-cyan-400"
+                >
+                  Simpan Batas Waktu &amp; Perbarui Key
                 </button>
               </div>
             </form>

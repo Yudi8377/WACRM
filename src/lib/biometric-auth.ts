@@ -26,7 +26,7 @@ export interface EnrolledBiometricProfile {
   editionId: CommercialUserSession["editionId"];
   hasPaidLicense: boolean;
   licenseKey?: string | null;
-  trialEditionId?: "pro" | "enterprise" | null;
+  trialEditionId?: "pro" | "enterprise" | "sovereign" | null;
   usedTrialEditions?: Array<"pro" | "enterprise">;
   trialStartedAt: string;
   trialEndsAt: string;

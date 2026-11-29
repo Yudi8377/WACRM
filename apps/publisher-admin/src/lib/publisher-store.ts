@@ -5,7 +5,12 @@ import {
   computeTrialBalance,
   DEFAULT_PUBLISHER_COA,
 } from "./accounting-engine";
-import { issueSignedLicenseKey, PUBLISHER_EDITIONS } from "./license-engine";
+import {
+  computeExpiryDateFromDuration,
+  issueSignedLicenseKey,
+  parseIsoCalendarDate,
+  PUBLISHER_EDITIONS,
+} from "./license-engine";
 import type {
   BillingCycle,
   EditionId,
@@ -787,8 +792,22 @@ export function resetPublisherState(): PublisherEmsState {
   return fresh;
 }
 
+export interface LicenseDurationMutationOptions {
+  editionId?: EditionId;
+  billingCycle?: BillingCycle;
+  status?: LicenseStatus;
+  durationDays?: number;
+  expiresAt?: string;
+  calculationMode?: "from_today" | "extend_current";
+  maxSeats?: number;
+  notes?: string;
+  now?: Date;
+}
+
 /**
  * Issue a brand new cryptographically signed license key and attach audit trail.
+ * Supports exact day durations (e.g. 14 / 30 / 60 / 90 days), explicit YYYY-MM-DD expiry dates,
+ * or legacy (expiryYear + expiryMonth) month-end expirations.
  */
 export function issueLicenseInState(
   state: PublisherEmsState,
@@ -799,6 +818,8 @@ export function issueLicenseInState(
     maxSeats: number;
     expiryYear: number;
     expiryMonth: number;
+    durationDays?: number;
+    expiresAt?: string;
     domain?: string;
     notes?: string;
     actor?: string;
@@ -808,15 +829,34 @@ export function issueLicenseInState(
   if (!tenant) throw new Error("Tenant tidak ditemukan di Master Data.");
 
   const spec = PUBLISHER_EDITIONS[input.editionId];
-  const licenseKey = issueSignedLicenseKey({
-    editionId: input.editionId,
-    expiryYear: input.expiryYear,
-    expiryMonth: input.expiryMonth,
-    maxSeats: input.maxSeats,
-  });
-  const expiryDate = new Date(Date.UTC(input.expiryYear, input.expiryMonth, 0))
-    .toISOString()
-    .slice(0, 10);
+  const parsedExact = input.expiresAt ? parseIsoCalendarDate(input.expiresAt) : null;
+  const computedFromDays =
+    !parsedExact && typeof input.durationDays === "number" && input.durationDays > 0
+      ? computeExpiryDateFromDuration({
+          durationDays: input.durationDays,
+          mode: "from_today",
+        })
+      : null;
+
+  const resolvedDate = parsedExact ?? computedFromDays;
+  const licenseKey = resolvedDate
+    ? issueSignedLicenseKey({
+        editionId: input.editionId,
+        expiryYear: resolvedDate.expiryYear,
+        expiryMonth: resolvedDate.expiryMonth,
+        expiryDay: resolvedDate.expiryDay,
+        maxSeats: input.maxSeats,
+      })
+    : issueSignedLicenseKey({
+        editionId: input.editionId,
+        expiryYear: input.expiryYear,
+        expiryMonth: input.expiryMonth,
+        maxSeats: input.maxSeats,
+      });
+
+  const expiryDate = resolvedDate
+    ? resolvedDate.expiresAt
+    : new Date(Date.UTC(input.expiryYear, input.expiryMonth, 0)).toISOString().slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
 
   const license: LicenseRecord = {
@@ -840,6 +880,10 @@ export function issueLicenseInState(
     notes: input.notes?.trim() || `Diterbitkan untuk ${tenant.companyName}`,
   };
 
+  const durationSummary =
+    typeof input.durationDays === "number" && input.durationDays > 0
+      ? ` · durasi ${input.durationDays} hari`
+      : "";
   const log = {
     id: uid("log"),
     timestamp: new Date().toISOString(),
@@ -847,7 +891,7 @@ export function issueLicenseInState(
     tenantName: tenant.companyName,
     action: "issued" as const,
     actor: input.actor || "Super Admin",
-    detail: `Lisensi ${spec.name} (${input.maxSeats >= 9999 ? "Unlimited" : input.maxSeats} kursi) berlaku s/d ${expiryDate}.`,
+    detail: `Lisensi ${spec.name} (${input.billingCycle}${durationSummary}, ${input.maxSeats >= 9999 ? "Unlimited" : input.maxSeats} kursi) berlaku s/d ${expiryDate}.`,
   };
 
   return {
@@ -861,13 +905,15 @@ export function issueLicenseInState(
 }
 
 /**
- * Update license status, renew expiry (+12 months), or upgrade edition (re-signs key).
+ * Update license status, configure custom duration/trial window (e.g. 14/30/60/90 days or exact date),
+ * renew expiry (+12 months), or upgrade edition (re-signs key).
  */
 export function mutateLicenseInState(
   state: PublisherEmsState,
   licenseId: string,
-  action: "renew_12m" | "suspend" | "reactivate" | "revoke" | "upgrade",
+  action: "renew_12m" | "suspend" | "reactivate" | "revoke" | "upgrade" | "configure_plan",
   upgradeEdition?: EditionId,
+  options?: LicenseDurationMutationOptions,
 ): PublisherEmsState {
   const existing = state.licenses.find((l) => l.id === licenseId);
   if (!existing) return state;
@@ -876,7 +922,60 @@ export function mutateLicenseInState(
   let logAction: PublisherEmsState["licenseLogs"][number]["action"] = "renewed";
   let detail = "";
 
-  if (action === "renew_12m") {
+  if (action === "configure_plan") {
+    const targetEdition = options?.editionId ?? upgradeEdition ?? existing.editionId;
+    const spec = PUBLISHER_EDITIONS[targetEdition];
+    const targetCycle: BillingCycle = options?.billingCycle ?? existing.billingCycle;
+    const targetSeats =
+      typeof options?.maxSeats === "number" && options.maxSeats >= 1
+        ? Math.min(9999, Math.floor(options.maxSeats))
+        : targetEdition !== existing.editionId
+          ? Math.max(existing.maxSeats, spec.defaultSeats)
+          : existing.maxSeats;
+
+    const parsedExplicit = options?.expiresAt ? parseIsoCalendarDate(options.expiresAt) : null;
+    const resolved =
+      parsedExplicit ??
+      computeExpiryDateFromDuration({
+        durationDays: options?.durationDays ?? 30,
+        baseDate: existing.expiresAt,
+        mode: options?.calculationMode ?? "from_today",
+        now: options?.now,
+      });
+
+    const newKey = issueSignedLicenseKey({
+      editionId: targetEdition,
+      expiryYear: resolved.expiryYear,
+      expiryMonth: resolved.expiryMonth,
+      expiryDay: resolved.expiryDay,
+      maxSeats: targetSeats,
+    });
+
+    const nextStatus: LicenseStatus =
+      options?.status ?? (targetCycle === "trial" ? "trial" : "active");
+
+    nextLic = {
+      ...existing,
+      licenseKey: newKey,
+      editionId: targetEdition,
+      billingCycle: targetCycle,
+      status: nextStatus,
+      maxSeats: targetSeats,
+      maxAiAgents: spec.maxAiAgents,
+      maxBranches: spec.maxBranches,
+      monthlyValueIdr: spec.monthlyPriceIdr,
+      expiresAt: resolved.expiresAt,
+      entitlements: spec.entitlements,
+      notes: options?.notes?.trim() || existing.notes,
+    };
+
+    const isEditionChange = targetEdition !== existing.editionId;
+    logAction = isEditionChange ? "upgraded" : "renewed";
+    const durLabel = options?.durationDays
+      ? `${options.durationDays} hari (${options.calculationMode === "extend_current" ? "perpanjang" : "dari hari ini"})`
+      : `tanggal ${resolved.expiresAt}`;
+    detail = `${isEditionChange ? `Ubah paket ke ${spec.name} & ` : ""}Atur batas waktu ${durLabel} · siklus ${targetCycle} · berlaku s/d ${resolved.expiresAt}. Key diperbarui.`;
+  } else if (action === "renew_12m") {
     const baseYear = Number.parseInt(existing.expiresAt.slice(0, 4), 10) || 2026;
     const baseMonth = Number.parseInt(existing.expiresAt.slice(5, 7), 10) || 11;
     const nextYear = baseYear + 1;
@@ -887,33 +986,59 @@ export function mutateLicenseInState(
       maxSeats: existing.maxSeats,
     });
     const newExpiry = new Date(Date.UTC(nextYear, baseMonth, 0)).toISOString().slice(0, 10);
-    nextLic = { ...existing, licenseKey: newKey, expiresAt: newExpiry, status: "active" };
+    nextLic = {
+      ...existing,
+      licenseKey: newKey,
+      expiresAt: newExpiry,
+      billingCycle: existing.billingCycle === "trial" ? "annual" : existing.billingCycle,
+      status: "active",
+    };
     logAction = "renewed";
     detail = `Perpanjangan 12 bulan hingga ${newExpiry}. Key diperbarui.`;
   } else if (action === "upgrade" && upgradeEdition) {
     const spec = PUBLISHER_EDITIONS[upgradeEdition];
-    const expYear = Number.parseInt(existing.expiresAt.slice(0, 4), 10) || 2027;
-    const expMonth = Number.parseInt(existing.expiresAt.slice(5, 7), 10) || 12;
+    const parsedExplicit = options?.expiresAt ? parseIsoCalendarDate(options.expiresAt) : null;
+    const computedFromDays =
+      !parsedExplicit && typeof options?.durationDays === "number" && options.durationDays > 0
+        ? computeExpiryDateFromDuration({
+            durationDays: options.durationDays,
+            baseDate: existing.expiresAt,
+            mode: options.calculationMode ?? "from_today",
+            now: options.now,
+          })
+        : null;
+    const resolvedExact = parsedExplicit ?? computedFromDays;
+
+    const expYear = resolvedExact?.expiryYear ?? (Number.parseInt(existing.expiresAt.slice(0, 4), 10) || 2027);
+    const expMonth = resolvedExact?.expiryMonth ?? (Number.parseInt(existing.expiresAt.slice(5, 7), 10) || 12);
     const newSeats = Math.max(existing.maxSeats, spec.defaultSeats);
     const newKey = issueSignedLicenseKey({
       editionId: upgradeEdition,
       expiryYear: expYear,
       expiryMonth: expMonth,
+      expiryDay: resolvedExact?.expiryDay,
       maxSeats: newSeats,
     });
+    const targetCycle = options?.billingCycle ?? existing.billingCycle;
+    const targetStatus: LicenseStatus =
+      options?.status ?? (targetCycle === "trial" ? "trial" : "active");
+    const nextExpiry = resolvedExact ? resolvedExact.expiresAt : existing.expiresAt;
+
     nextLic = {
       ...existing,
       licenseKey: newKey,
       editionId: upgradeEdition,
+      billingCycle: targetCycle,
       maxSeats: newSeats,
       maxAiAgents: spec.maxAiAgents,
       maxBranches: spec.maxBranches,
       monthlyValueIdr: spec.monthlyPriceIdr,
+      expiresAt: nextExpiry,
       entitlements: spec.entitlements,
-      status: "active",
+      status: targetStatus,
     };
     logAction = "upgraded";
-    detail = `Upgrade edisi ke ${spec.name} (${newSeats >= 9999 ? "Unlimited" : newSeats} kursi).`;
+    detail = `Upgrade edisi ke ${spec.name} (${newSeats >= 9999 ? "Unlimited" : newSeats} kursi${resolvedExact ? ` · berlaku s/d ${nextExpiry}` : ""}).`;
   } else if (action === "suspend") {
     nextLic.status = "suspended";
     logAction = "suspended";

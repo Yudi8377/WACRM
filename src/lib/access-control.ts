@@ -330,7 +330,7 @@ export interface CommercialUserSession {
   hasPaidLicense?: boolean;
   trialStartedAt?: string;
   trialEndsAt?: string;
-  trialEditionId?: "pro" | "enterprise" | null;
+  trialEditionId?: "pro" | "enterprise" | "sovereign" | null;
   usedTrialEditions?: Array<"pro" | "enterprise">;
   platform?: "web" | "android";
   signedInAt: string;
@@ -342,7 +342,7 @@ export interface TrialStatusEvaluation {
   isExpired: boolean;
   daysRemaining: number;
   totalTrialDays: number;
-  trialEditionId: "pro" | "enterprise" | null;
+  trialEditionId: "pro" | "enterprise" | "sovereign" | null;
   effectiveEditionId: AppEditionId;
   trialEndsAt: string | null;
   label: string;
@@ -366,7 +366,56 @@ export function evaluateTrialStatus(
     };
   }
 
-  if (session.hasPaidLicense || Boolean(session.licenseKey?.trim())) {
+  const hasExplicitTrialWindow = Boolean(
+    session.trialEndsAt && !session.trialEndsAt.startsWith("2099"),
+  );
+  const isPaidActiveLicense =
+    Boolean(session.hasPaidLicense) ||
+    (Boolean(session.licenseKey?.trim()) && !hasExplicitTrialWindow);
+
+  if (isPaidActiveLicense) {
+    // When a paid license is active, its expiration is governed by the License Key date (if encoded),
+    // never by a stale previous trialEndsAt timestamp.
+    const keyDateMatch = session.licenseKey
+      ?.trim()
+      .toUpperCase()
+      .match(/^WACRM-(?:STR|PRO|ENT|SOV)-(\d{2})(\d{2})(\d{2})?-\d{4}-[0-9A-F]{8}$/);
+    if (keyDateMatch) {
+      const year = 2000 + Number.parseInt(keyDateMatch[1], 10);
+      const month = Number.parseInt(keyDateMatch[2], 10);
+      const dayStr = keyDateMatch[3];
+      const keyExpiryMs = dayStr
+        ? Date.UTC(year, month - 1, Number.parseInt(dayStr, 10), 23, 59, 59)
+        : Date.UTC(year, month, 0, 23, 59, 59);
+      const diffMs = keyExpiryMs - nowMs;
+      const isExpired = diffMs <= 0;
+      const daysRemaining = isExpired ? 0 : Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+      if (isExpired) {
+        return {
+          isTrial: false,
+          isFreeForever: true,
+          isExpired: true,
+          daysRemaining: 0,
+          totalTrialDays: 0,
+          trialEditionId: null,
+          effectiveEditionId: "starter",
+          trialEndsAt: new Date(keyExpiryMs).toISOString(),
+          label: "Masa Berlaku Lisensi Berakhir — Kembali ke Starter UMKM (Hubungi Publisher HQ)",
+        };
+      }
+      return {
+        isTrial: false,
+        isFreeForever: false,
+        isExpired: false,
+        daysRemaining,
+        totalTrialDays: 0,
+        trialEditionId: null,
+        effectiveEditionId: session.editionId,
+        trialEndsAt: new Date(keyExpiryMs).toISOString(),
+        label: `Lisensi Resmi Aktif · Sisa ${daysRemaining} Hari`,
+      };
+    }
+
     return {
       isTrial: false,
       isFreeForever: false,
@@ -380,23 +429,33 @@ export function evaluateTrialStatus(
     };
   }
 
-  // Growth Pro (14-day Trial) & Enterprise AI Suite (7-day Trial)
-  const trialTier: "pro" | "enterprise" | null =
-    session.editionId === "pro" || session.editionId === "enterprise"
+  // Growth Pro (14-day default), Enterprise AI Suite (7-day default), or Publisher-granted Sovereign/Custom Trial (14/30/60/90d+)
+  const trialTier: "pro" | "enterprise" | "sovereign" | null =
+    session.editionId === "pro" ||
+    session.editionId === "enterprise" ||
+    session.editionId === "sovereign"
       ? session.editionId
-      : session.trialEditionId === "pro" || session.trialEditionId === "enterprise"
+      : session.trialEditionId === "pro" ||
+          session.trialEditionId === "enterprise" ||
+          session.trialEditionId === "sovereign"
         ? session.trialEditionId
         : null;
 
   if (trialTier) {
-    const totalDays =
+    const defaultDays =
       trialTier === "enterprise" ? ENTERPRISE_TRIAL_DAYS : GROWTH_PRO_TRIAL_DAYS;
     const tierName = getEditionById(trialTier).name;
     const startMs = Date.parse(session.trialStartedAt || session.signedInAt);
     const fallbackEndMs =
-      (Number.isNaN(startMs) ? nowMs : startMs) + totalDays * 24 * 60 * 60 * 1000;
+      (Number.isNaN(startMs) ? nowMs : startMs) + defaultDays * 24 * 60 * 60 * 1000;
     const parsedEndMs = session.trialEndsAt ? Date.parse(session.trialEndsAt) : fallbackEndMs;
     const endMs = Number.isNaN(parsedEndMs) ? fallbackEndMs : parsedEndMs;
+    const computedSpanDays =
+      !Number.isNaN(startMs) && endMs > startMs
+        ? Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)))
+        : defaultDays;
+    const totalDays =
+      trialTier === "sovereign" || computedSpanDays !== defaultDays ? computedSpanDays : defaultDays;
     const diffMs = endMs - nowMs;
     const isExpired = diffMs <= 0;
     const daysRemaining = isExpired ? 0 : Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
@@ -453,7 +512,7 @@ export interface LocalCommercialAccount {
   city?: string;
   trialStartedAt?: string;
   trialEndsAt?: string;
-  trialEditionId?: "pro" | "enterprise" | null;
+  trialEditionId?: "pro" | "enterprise" | "sovereign" | null;
   usedTrialEditions?: Array<"pro" | "enterprise">;
   hasPaidLicense?: boolean;
   licenseKey?: string | null;
@@ -789,9 +848,17 @@ export function upsertLocalCommercialAccountFromCloud(input: {
       : existing?.passwordHash || hashCommercialPassword(normalizedEmail, `cloud-${Date.now()}`),
     trialStartedAt: input.trialStartedAt ?? existing?.trialStartedAt,
     trialEndsAt: input.trialEndsAt ?? existing?.trialEndsAt,
-    trialEditionId: existing?.trialEditionId ?? (input.editionId === "pro" || input.editionId === "enterprise" ? input.editionId : null),
+    trialEditionId:
+      input.editionId === "pro" ||
+      input.editionId === "enterprise" ||
+      input.editionId === "sovereign"
+        ? input.editionId
+        : existing?.trialEditionId ?? null,
     usedTrialEditions: existing?.usedTrialEditions ?? [],
-    hasPaidLicense: Boolean(input.hasPaidLicense || existing?.hasPaidLicense),
+    hasPaidLicense:
+      typeof input.hasPaidLicense === "boolean"
+        ? input.hasPaidLicense
+        : Boolean(existing?.hasPaidLicense),
     licenseKey: input.licenseKey ?? existing?.licenseKey ?? null,
     platform: input.platform ?? existing?.platform ?? detectClientPlatform(),
     createdAt: existing?.createdAt || nowIso,

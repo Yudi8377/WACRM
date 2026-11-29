@@ -49,6 +49,7 @@ export interface IssueLicenseKeyParams {
   editionId: AppEditionId;
   expiryYear: number; // e.g. 2027
   expiryMonth: number; // 1..12
+  expiryDay?: number; // optional 1..31 for exact day-level duration (e.g. 14/30/60/90d)
   maxSeats: number; // 1..9999 (9999 = Unlimited)
 }
 
@@ -85,9 +86,15 @@ export function issueSignedLicenseKey(params: IssueLicenseKeyParams): string {
     "0",
   );
   const mm = String(Math.max(1, Math.min(12, Math.floor(params.expiryMonth)))).padStart(2, "0");
-  const yymm = `${yy}${mm}`;
+  const dateToken =
+    typeof params.expiryDay === "number" &&
+    Number.isFinite(params.expiryDay) &&
+    params.expiryDay >= 1 &&
+    params.expiryDay <= 31
+      ? `${yy}${mm}${String(Math.floor(params.expiryDay)).padStart(2, "0")}`
+      : `${yy}${mm}`;
   const seats = String(Math.max(1, Math.min(9999, Math.floor(params.maxSeats)))).padStart(4, "0");
-  const body = `WACRM-${code}-${yymm}-${seats}`;
+  const body = `WACRM-${code}-${dateToken}-${seats}`;
   const sig = computeLicenseSignature(body);
   return `${body}-${sig}`;
 }
@@ -97,7 +104,9 @@ export function verifySignedLicenseKey(
   now = new Date(),
 ): VerifiedLicensePayload {
   const normalizedKey = rawKey.trim().toUpperCase().replace(/\s+/g, "");
-  const match = normalizedKey.match(/^WACRM-(STR|PRO|ENT|SOV)-(\d{2})(\d{2})-(\d{4})-([0-9A-F]{8})$/);
+  const match = normalizedKey.match(
+    /^WACRM-(STR|PRO|ENT|SOV)-(\d{2})(\d{2})(\d{2})?-(\d{4})-([0-9A-F]{8})$/,
+  );
 
   if (!match) {
     return {
@@ -105,12 +114,13 @@ export function verifySignedLicenseKey(
       normalizedKey,
       verificationMode: "cryptographic_offline",
       error:
-        "Format License Key tidak valid. Gunakan format resmi Penerbit: WACRM-ENT-2711-0050-XXXXXXXX.",
+        "Format License Key tidak valid. Gunakan format resmi Penerbit: WACRM-ENT-2711-0050-XXXXXXXX atau WACRM-SOV-261226-9999-XXXXXXXX.",
     };
   }
 
-  const [, tierCode, yyStr, mmStr, seatsStr, providedSig] = match;
-  const body = `WACRM-${tierCode}-${yyStr}${mmStr}-${seatsStr}`;
+  const [, tierCode, yyStr, mmStr, ddStr, seatsStr, providedSig] = match;
+  const dateToken = `${yyStr}${mmStr}${ddStr ?? ""}`;
+  const body = `WACRM-${tierCode}-${dateToken}-${seatsStr}`;
   const expectedSig = computeLicenseSignature(body);
 
   if (providedSig !== expectedSig) {
@@ -136,8 +146,24 @@ export function verifySignedLicenseKey(
     };
   }
 
-  // Last day of expiry month
-  const expiryDate = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+  let expiryDate: Date;
+  if (ddStr) {
+    const day = Number.parseInt(ddStr, 10);
+    const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (day < 1 || day > maxDay) {
+      return {
+        valid: false,
+        normalizedKey,
+        verificationMode: "cryptographic_offline",
+        error: "Tanggal masa berlaku pada License Key tidak valid.",
+      };
+    }
+    expiryDate = new Date(Date.UTC(year, month - 1, day, 23, 59, 59));
+  } else {
+    // Last day of expiry month (legacy YYMM format)
+    expiryDate = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+  }
+
   const expiresAt = expiryDate.toISOString().slice(0, 10);
   const isExpired = expiryDate.getTime() < now.getTime();
   const maxSeats = Number.parseInt(seatsStr, 10);
@@ -154,7 +180,7 @@ export function verifySignedLicenseKey(
     signature: providedSig,
     verificationMode: "cryptographic_offline",
     error: isExpired
-      ? `License Key telah kedaluwarsa pada ${expiresAt}. Silakan perpanjang melalui PT WACRM Digital Nusantara (Publisher HQ).`
+      ? `License Key telah kedaluwarsa pada ${expiresAt}. Silakan perpanjang melalui Publisher HQ.`
       : undefined,
   };
 }
