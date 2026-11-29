@@ -400,6 +400,7 @@ export interface VillageUmkmProfile {
   dusun: string;
   kecamatan: string;
   kabupaten: string;
+  provinsi?: string;
   sector: VillageSectorId;
   mainProduct: string;
   permanentWorkers: number;
@@ -422,6 +423,12 @@ export interface StoreBusinessProfile {
   email: string;
   address: string;
   city: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: VillageSectorId;
   taxId: string;
   invoiceFooter: string;
   defaultCourier: string;

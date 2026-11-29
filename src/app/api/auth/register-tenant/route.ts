@@ -15,6 +15,7 @@ import {
   pushChangeLogToPublisherHq,
   recordTenantChangeLog,
 } from "@/lib/tenant-change-log";
+import { autoSyncTenantDomicileToVillage } from "@/lib/village-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,14 @@ const registerTenantSchema = z.object({
   businessName: z.string().trim().min(2, "Nama toko/usaha minimal 2 karakter.").max(140),
   email: z.string().trim().email("Format email tidak valid.").max(160),
   phone: z.string().trim().max(40).optional().default(""),
-  city: z.string().trim().max(80).optional().default("Indonesia"),
+  city: z.string().trim().max(80).optional().default(""),
+  address: z.string().trim().max(260).optional().default(""),
+  villageName: z.string().trim().max(120).optional().default(""),
+  dusun: z.string().trim().max(120).optional().default(""),
+  kecamatan: z.string().trim().max(100).optional().default(""),
+  kabupaten: z.string().trim().max(100).optional().default(""),
+  provinsi: z.string().trim().max(100).optional().default(""),
+  businessSector: z.string().trim().max(40).optional().default(""),
   platform: z.enum(["web", "android"]).optional(),
   editionId: z.enum(["starter", "pro", "enterprise"]).optional().default("starter"),
   password: z.string().min(8).max(128).optional(),
@@ -59,16 +67,41 @@ export async function POST(request: Request) {
 
   const existingBeforeRegister = await findRegisteredTenantByEmail(parsed.data.email);
 
+  const resolvedCity = parsed.data.kabupaten || parsed.data.city || "Indonesia";
   let tenant = await recordTenantRegistration({
     fullName: parsed.data.fullName,
     businessName: parsed.data.businessName,
     email: parsed.data.email,
     phone: sanitizePhoneDigits(parsed.data.phone),
-    city: parsed.data.city || "Indonesia",
+    city: resolvedCity,
+    address: parsed.data.address,
+    villageName: parsed.data.villageName,
+    dusun: parsed.data.dusun,
+    kecamatan: parsed.data.kecamatan,
+    kabupaten: parsed.data.kabupaten || resolvedCity,
+    provinsi: parsed.data.provinsi,
+    businessSector: parsed.data.businessSector,
     platform: detectedPlatform,
     editionId: parsed.data.editionId,
     password: parsed.data.password,
   });
+
+  // Automatically sync business domicile into Publisher HQ village & UMKM census ecosystem
+  await autoSyncTenantDomicileToVillage({
+    email: tenant.email,
+    businessName: tenant.businessName,
+    ownerName: tenant.fullName,
+    phone: tenant.phone,
+    city: tenant.city,
+    address: tenant.address,
+    villageName: tenant.villageName,
+    dusun: tenant.dusun,
+    kecamatan: tenant.kecamatan,
+    kabupaten: tenant.kabupaten,
+    provinsi: tenant.provinsi,
+    businessSector: tenant.businessSector,
+    editionId: tenant.editionId,
+  }).catch(() => null);
 
   if (existingBeforeRegister) {
     const regDiffs = computeTenantFieldDiffs(
@@ -78,6 +111,10 @@ export async function POST(request: Request) {
         { key: "businessName", label: "Nama Usaha / Toko" },
         { key: "fullName", label: "Nama PIC / Pemilik" },
         { key: "phone", label: "No. WhatsApp / Telepon" },
+        { key: "villageName", label: "Desa / Kelurahan" },
+        { key: "kecamatan", label: "Kecamatan" },
+        { key: "kabupaten", label: "Kabupaten / Kota" },
+        { key: "provinsi", label: "Provinsi" },
         { key: "city", label: "Kota" },
         { key: "platform", label: "Platform Akses" },
       ],
@@ -103,7 +140,14 @@ export async function POST(request: Request) {
       businessName: parsed.data.businessName,
       email: parsed.data.email,
       phone: sanitizePhoneDigits(parsed.data.phone),
-      city: parsed.data.city || "Indonesia",
+      city: resolvedCity,
+      address: parsed.data.address,
+      villageName: parsed.data.villageName,
+      dusun: parsed.data.dusun,
+      kecamatan: parsed.data.kecamatan,
+      kabupaten: parsed.data.kabupaten || resolvedCity,
+      provinsi: parsed.data.provinsi,
+      businessSector: parsed.data.businessSector,
       platform: detectedPlatform,
       editionId: parsed.data.editionId,
       password: parsed.data.password,

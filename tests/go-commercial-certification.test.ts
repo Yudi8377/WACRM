@@ -77,7 +77,36 @@ describe("WACRM v5.3.1 Go-Commercial 8-Gate Enterprise Certification Suite", () 
     const starterBlocked = evaluateTabAccess("starter", "agent", "hrd_payroll");
     expect(starterBlocked.allowed).toBe(false);
 
-    const hrd = getDefaultHrdState();
+    const emptyHrd = getDefaultHrdState();
+    expect(emptyHrd.employees).toHaveLength(0);
+    const hrd = {
+      ...emptyHrd,
+      employees: [
+        {
+          id: "emp-test-1",
+          nik: "EMP-2026-001",
+          fullName: "Karyawan Uji Operasional",
+          position: "Finance Manager",
+          department: "Finance",
+          branchName: "Pusat",
+          employmentStatus: "PKWTT (Tetap)" as const,
+          joinDate: "2026-01-01",
+          ptkpStatus: "K/1" as const,
+          npwp: "41.234.567.8-601.000",
+          bankName: "BCA",
+          bankAccount: "8810234567",
+          baseSalaryIdr: 8_500_000,
+          positionAllowanceIdr: 1_500_000,
+          mealTransportAllowanceIdr: 1_000_000,
+          bpjsKesehatanActive: true,
+          bpjsKetenagakerjaanActive: true,
+          annualLeaveQuota: 12,
+          annualLeaveUsed: 1,
+          kpiScore: 92,
+          isActive: true,
+        },
+      ],
+    };
     const payroll = buildMonthlyPayrollSummary(hrd, "November 2026");
     expect(payroll.lines.length).toBeGreaterThan(0);
     for (const line of payroll.lines) {

@@ -169,6 +169,13 @@ export async function federateTenantRegistration(
     email: string;
     phone?: string;
     city?: string;
+    address?: string;
+    villageName?: string;
+    dusun?: string;
+    kecamatan?: string;
+    kabupaten?: string;
+    provinsi?: string;
+    businessSector?: string;
     platform: "web" | "android";
     editionId: "starter" | "pro" | "enterprise";
     password?: string;

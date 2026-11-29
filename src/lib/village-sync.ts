@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { getDbPool, isDatabaseConfigured } from "@/lib/db";
 import type { AppEditionId, VillageSectorId } from "@/lib/crm-types";
+import { findRegisteredTenantByEmail, listRegisteredTenants } from "@/lib/publisher-sync";
 
 export interface LiveVillageUmkmRecord {
   email: string;
@@ -11,6 +13,7 @@ export interface LiveVillageUmkmRecord {
   dusun: string;
   kecamatan: string;
   kabupaten: string;
+  provinsi: string;
   sector: VillageSectorId;
   mainProduct: string;
   permanentWorkers: number;
@@ -41,6 +44,7 @@ export interface UpsertVillageUmkmInput {
   dusun: string;
   kecamatan?: string;
   kabupaten?: string;
+  provinsi?: string;
   sector?: VillageSectorId;
   mainProduct?: string;
   permanentWorkers?: number;
@@ -102,6 +106,87 @@ export function normalizeVillageCode(raw: string): string {
     .slice(0, 32);
 }
 
+function stripRegionPrefix(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(desa|kelurahan|kel\.?|ds\.?|kabupaten|kab\.?|kota|kecamatan|kec\.?|provinsi|prov\.?)\s+/i, "")
+    .trim();
+}
+
+function cleanRegionToken(raw: string, fallback: string): string {
+  const letters = stripRegionPrefix(raw)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  return (letters.slice(0, 3) || fallback).padEnd(3, "X");
+}
+
+/**
+ * Deterministically maps a tenant's structured business domicile (Desa/Kelurahan,
+ * Kecamatan, Kabupaten/Kota, Provinsi) into a standardized Smart Village code
+ * used automatically by Publisher HQ Command Center Desa & Sensus UMKM.
+ */
+export function deriveVillageCodeFromDomicile(input: {
+  villageName?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  city?: string;
+}): {
+  villageCode: string;
+  villageName: string;
+  kecamatan: string;
+  kabupaten: string;
+  provinsi: string;
+} {
+  const rawVillage = (input.villageName ?? "").trim();
+  const rawKec = (input.kecamatan ?? "").trim();
+  const rawKab = (input.kabupaten ?? "").trim() || (input.city ?? "").trim();
+  const rawProv = (input.provinsi ?? "").trim();
+
+  const normVillage = stripRegionPrefix(rawVillage).toLowerCase();
+  const normKab = stripRegionPrefix(rawKab).toLowerCase();
+
+  // Match official Smart Village pilot ecosystems automatically
+  if (normVillage.includes("sumberagung") && (!normKab || normKab.includes("kediri"))) {
+    return {
+      villageCode: "DESA-KDR-001",
+      villageName: rawVillage || "Desa Sumberagung",
+      kecamatan: rawKec || "Kecamatan Wates",
+      kabupaten: rawKab || "Kabupaten Kediri",
+      provinsi: rawProv || "Jawa Timur",
+    };
+  }
+  if (normVillage.includes("ketapanrame") && (!normKab || normKab.includes("mojokerto"))) {
+    return {
+      villageCode: "DESA-MJK-002",
+      villageName: rawVillage || "Desa Ketapanrame",
+      kecamatan: rawKec || "Kecamatan Trawas",
+      kabupaten: rawKab || "Kabupaten Mojokerto",
+      provinsi: rawProv || "Jawa Timur",
+    };
+  }
+
+  const resolvedKab = rawKab || "Indonesia";
+  const resolvedVillage =
+    rawVillage ||
+    (resolvedKab.toLowerCase() !== "indonesia"
+      ? `Wilayah ${stripRegionPrefix(resolvedKab)}`
+      : "Wilayah UMKM Nasional");
+
+  const kabToken = cleanRegionToken(resolvedKab, "IDN");
+  const desaToken = cleanRegionToken(resolvedVillage, "UMK");
+  const hashKey = `${stripRegionPrefix(resolvedVillage).toLowerCase()}|${stripRegionPrefix(rawKec).toLowerCase()}|${stripRegionPrefix(resolvedKab).toLowerCase()}`;
+  const suffix = createHash("sha256").update(hashKey).digest("hex").slice(0, 2).toUpperCase();
+
+  return {
+    villageCode: normalizeVillageCode(`DESA-${kabToken}-${desaToken}-${suffix}`),
+    villageName: resolvedVillage,
+    kecamatan: rawKec,
+    kabupaten: resolvedKab,
+    provinsi: rawProv || "Indonesia",
+  };
+}
+
 async function ensureVillageTable(): Promise<boolean> {
   if (!isDatabaseConfigured()) return false;
   if (globalVillageStore.__wacrmVillageTableReady) return true;
@@ -118,6 +203,7 @@ async function ensureVillageTable(): Promise<boolean> {
         dusun TEXT NOT NULL DEFAULT 'Dusun Krajan',
         kecamatan TEXT NOT NULL DEFAULT '',
         kabupaten TEXT NOT NULL DEFAULT '',
+        provinsi TEXT NOT NULL DEFAULT '',
         sector TEXT NOT NULL DEFAULT 'olahan_pangan',
         main_product TEXT NOT NULL DEFAULT '',
         permanent_workers INTEGER NOT NULL DEFAULT 1,
@@ -137,6 +223,7 @@ async function ensureVillageTable(): Promise<boolean> {
         last_active_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
+      ALTER TABLE village_umkm_profiles ADD COLUMN IF NOT EXISTS provinsi TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_village_umkm_code
         ON village_umkm_profiles (village_code, updated_at DESC);
       CREATE TABLE IF NOT EXISTS village_official_profiles (
@@ -165,6 +252,7 @@ function mapRow(row: Record<string, unknown>): LiveVillageUmkmRecord {
     dusun: String(row.dusun ?? "Dusun Krajan"),
     kecamatan: String(row.kecamatan ?? ""),
     kabupaten: String(row.kabupaten ?? ""),
+    provinsi: String(row.provinsi ?? ""),
     sector: VALID_SECTORS.includes(sectorRaw) ? sectorRaw : "olahan_pangan",
     mainProduct: String(row.main_product ?? ""),
     permanentWorkers: Math.max(0, Number(row.permanent_workers ?? 0)),
@@ -218,6 +306,7 @@ export async function upsertVillageUmkmProfile(
     dusun: (input.dusun ?? existing?.dusun ?? "Dusun Krajan").trim() || "Dusun Krajan",
     kecamatan: (input.kecamatan ?? existing?.kecamatan ?? "").trim(),
     kabupaten: (input.kabupaten ?? existing?.kabupaten ?? "").trim(),
+    provinsi: (input.provinsi ?? existing?.provinsi ?? "").trim(),
     sector:
       input.sector && VALID_SECTORS.includes(input.sector)
         ? input.sector
@@ -253,16 +342,16 @@ export async function upsertVillageUmkmProfile(
       const res = await pool.query(
         `INSERT INTO village_umkm_profiles (
           email, business_name, owner_name, phone, village_code, village_name, dusun,
-          kecamatan, kabupaten, sector, main_product,
+          kecamatan, kabupaten, provinsi, sector, main_product,
           permanent_workers, seasonal_workers, female_workers, monthly_payroll_idr, monthly_capacity_units,
           has_nib, has_pirt, has_halal, has_qris, needs_kur_financing,
           monthly_gmv_idr, monthly_orders, qris_share_pct, edition_id, last_active_at, updated_at
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
-          $8, $9, $10, $11,
-          $12, $13, $14, $15, $16,
-          $17, $18, $19, $20, $21,
-          $22, $23, $24, $25, now(), now()
+          $8, $9, $10, $11, $12,
+          $13, $14, $15, $16, $17,
+          $18, $19, $20, $21, $22,
+          $23, $24, $25, $26, now(), now()
         )
         ON CONFLICT (email) DO UPDATE SET
           business_name = EXCLUDED.business_name,
@@ -273,8 +362,9 @@ export async function upsertVillageUmkmProfile(
           dusun = EXCLUDED.dusun,
           kecamatan = EXCLUDED.kecamatan,
           kabupaten = EXCLUDED.kabupaten,
+          provinsi = CASE WHEN EXCLUDED.provinsi <> '' THEN EXCLUDED.provinsi ELSE village_umkm_profiles.provinsi END,
           sector = EXCLUDED.sector,
-          main_product = EXCLUDED.main_product,
+          main_product = CASE WHEN EXCLUDED.main_product <> '' THEN EXCLUDED.main_product ELSE village_umkm_profiles.main_product END,
           permanent_workers = EXCLUDED.permanent_workers,
           seasonal_workers = EXCLUDED.seasonal_workers,
           female_workers = EXCLUDED.female_workers,
@@ -302,6 +392,7 @@ export async function upsertVillageUmkmProfile(
           record.dusun,
           record.kecamatan,
           record.kabupaten,
+          record.provinsi,
           record.sector,
           record.mainProduct,
           record.permanentWorkers,
@@ -333,6 +424,110 @@ export async function upsertVillageUmkmProfile(
   return record;
 }
 
+/**
+ * Automatically routes a tenant's registered/updated business domicile into
+ * `village_umkm_profiles` for Publisher HQ (Command Center Desa & Sensus UMKM)
+ * without requiring any manual Program Desa form inside WACRM.
+ */
+export async function autoSyncTenantDomicileToVillage(input: {
+  email: string;
+  businessName: string;
+  ownerName?: string;
+  phone?: string;
+  city?: string;
+  address?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: string;
+  mainProduct?: string;
+  hasNib?: boolean;
+  editionId?: AppEditionId;
+  monthlyGmvIdr?: number;
+  monthlyOrders?: number;
+  permanentWorkers?: number;
+}): Promise<LiveVillageUmkmRecord | null> {
+  const email = input.email.trim().toLowerCase();
+  if (!email) return null;
+
+  const derived = deriveVillageCodeFromDomicile({
+    villageName: input.villageName,
+    kecamatan: input.kecamatan,
+    kabupaten: input.kabupaten,
+    provinsi: input.provinsi,
+    city: input.city,
+  });
+
+  const sectorCandidate = (input.businessSector ?? "").trim() as VillageSectorId;
+  const validSector = VALID_SECTORS.includes(sectorCandidate) ? sectorCandidate : undefined;
+  const resolvedDusun =
+    (input.dusun ?? "").trim() ||
+    (input.address ?? "").trim().split(",")[0]?.trim().slice(0, 60) ||
+    "Lingkungan Utama";
+
+  return upsertVillageUmkmProfile({
+    email,
+    businessName: input.businessName.trim() || email.split("@")[0] || "UMKM WACRM",
+    ownerName: input.ownerName,
+    phone: input.phone,
+    villageCode: derived.villageCode,
+    villageName: derived.villageName,
+    dusun: resolvedDusun,
+    kecamatan: derived.kecamatan,
+    kabupaten: derived.kabupaten,
+    provinsi: derived.provinsi,
+    sector: validSector,
+    mainProduct: input.mainProduct,
+    hasNib: input.hasNib,
+    editionId: input.editionId,
+    monthlyGmvIdr: input.monthlyGmvIdr,
+    monthlyOrders: input.monthlyOrders,
+    permanentWorkers: input.permanentWorkers,
+  });
+}
+
+/**
+ * Ensures any registered tenant in `publisher_tenant_registrations` that hasn't yet been
+ * mapped to `village_umkm_profiles` is automatically backfilled using its business domicile.
+ */
+export async function backfillRegisteredTenantsToVillage(): Promise<number> {
+  try {
+    const [tenants, existingProfiles] = await Promise.all([
+      listRegisteredTenants(300),
+      listVillageUmkmProfiles(undefined, 500),
+    ]);
+    const existingEmails = new Set(existingProfiles.map((p) => p.email.toLowerCase()));
+    let synced = 0;
+    for (const t of tenants) {
+      const email = t.email.trim().toLowerCase();
+      if (!email || existingEmails.has(email)) continue;
+      await autoSyncTenantDomicileToVillage({
+        email,
+        businessName: t.businessName,
+        ownerName: t.fullName,
+        phone: t.phone,
+        city: t.city,
+        address: t.address,
+        villageName: t.villageName,
+        dusun: t.dusun,
+        kecamatan: t.kecamatan,
+        kabupaten: t.kabupaten,
+        provinsi: t.provinsi,
+        businessSector: t.businessSector,
+        hasNib: Boolean(t.npwp && t.npwp.trim().length >= 8),
+        editionId: t.editionId,
+      });
+      existingEmails.add(email);
+      synced += 1;
+    }
+    return synced;
+  } catch {
+    return 0;
+  }
+}
+
 export async function recordVillageTransactionSignal(input: {
   tenantEmail: string;
   orderValueIdr: number;
@@ -340,6 +535,28 @@ export async function recordVillageTransactionSignal(input: {
 }): Promise<void> {
   const email = input.tenantEmail.trim().toLowerCase();
   if (!email) return;
+
+  // Ensure the tenant is automatically enrolled into village_umkm_profiles based on business domicile
+  if (!getMemoryStore().has(email)) {
+    const tenant = await findRegisteredTenantByEmail(email).catch(() => null);
+    if (tenant) {
+      await autoSyncTenantDomicileToVillage({
+        email: tenant.email,
+        businessName: tenant.businessName,
+        ownerName: tenant.fullName,
+        phone: tenant.phone,
+        city: tenant.city,
+        address: tenant.address,
+        villageName: tenant.villageName,
+        dusun: tenant.dusun,
+        kecamatan: tenant.kecamatan,
+        kabupaten: tenant.kabupaten,
+        provinsi: tenant.provinsi,
+        businessSector: tenant.businessSector,
+        editionId: tenant.editionId,
+      }).catch(() => null);
+    }
+  }
 
   const mem = getMemoryStore().get(email);
   if (mem) {

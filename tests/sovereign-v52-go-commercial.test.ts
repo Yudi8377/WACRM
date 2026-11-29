@@ -362,7 +362,36 @@ describe("v5.2 Go-Commercial Suite", () => {
     // PP 35/2021: 3 hours overtime = (1.5 + 2 + 2) * (fixedWage / 173) = 5.5 * (6,920,000 / 173) = 220,000
     expect(computeIndonesianOvertimePay(6_920_000, 3)).toBe(220_000);
 
-    const hrdState = getDefaultHrdState();
+    const emptyHrd = getDefaultHrdState();
+    expect(emptyHrd.employees).toHaveLength(0);
+    const hrdState = {
+      ...emptyHrd,
+      employees: [
+        {
+          id: "emp-t1",
+          nik: "EMP-2026-001",
+          fullName: "Budi Santoso, S.E.",
+          position: "Operations Manager",
+          department: "Finance & Accounting",
+          branchName: "Kantor Pusat",
+          employmentStatus: "PKWTT (Tetap)" as const,
+          joinDate: "2025-02-01",
+          ptkpStatus: "K/1" as const,
+          npwp: "41.234.567.8-601.000",
+          bankName: "BCA",
+          bankAccount: "8810234567",
+          baseSalaryIdr: 9_500_000,
+          positionAllowanceIdr: 2_000_000,
+          mealTransportAllowanceIdr: 1_000_000,
+          bpjsKesehatanActive: true,
+          bpjsKetenagakerjaanActive: true,
+          annualLeaveQuota: 12,
+          annualLeaveUsed: 2,
+          kpiScore: 94,
+          isActive: true,
+        },
+      ],
+    };
     const summary = buildMonthlyPayrollSummary(hrdState, "November 2026");
     expect(summary.employeeCount).toBe(hrdState.employees.length);
     expect(summary.totalTakeHomePayIdr).toBeGreaterThan(0);

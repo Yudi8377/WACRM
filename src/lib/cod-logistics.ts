@@ -1,4 +1,5 @@
 import { formatIdr, type PosOrderRecord } from "@/lib/crm-types";
+import { scrubDemoShipmentTrackings } from "@/lib/demo-data-cleaner";
 
 export type CodTrackingStage =
   | "awaiting_buyer_confirm"
@@ -261,7 +262,11 @@ export function loadShipmentTrackings(
       const raw = window.localStorage.getItem(trackingStorageKey(tenantId));
       if (raw) {
         const parsed = JSON.parse(raw) as Record<string, ShipmentTrackingRecord>;
-        Object.assign(existing, parsed);
+        const scrubbed = scrubDemoShipmentTrackings(parsed);
+        if (scrubbed.removedCount > 0) {
+          saveShipmentTrackings(tenantId, scrubbed.map);
+        }
+        Object.assign(existing, scrubbed.map);
       }
     } catch {
       // ignore storage errors
@@ -325,8 +330,6 @@ export function loadShipmentTrackings(
           detail: isCod
             ? "Kurir sedang menuju alamat tujuan (siapkan pembayaran COD)."
             : "Kurir sedang menuju alamat tujuan.",
-          driverName: "Mas Dimas Prasetyo",
-          driverPhone: "0812-8899-4411",
           timestamp: order.updatedAt,
           aiNotifiedBuyer: true,
         });
@@ -344,7 +347,6 @@ export function loadShipmentTrackings(
           detail: isCod
             ? "Pembeli menerima paket & melunasi tagihan COD ke kurir."
             : "Paket diterima dalam kondisi baik.",
-          driverName: "Mas Dimas Prasetyo",
           timestamp: order.paidAt || order.updatedAt,
           aiNotifiedBuyer: true,
         });

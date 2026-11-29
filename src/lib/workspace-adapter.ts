@@ -292,12 +292,18 @@ export interface WorkspaceAdapter {
   ): Promise<MessageTemplateRecord>;
   deleteTemplate(templateId: string): Promise<void>;
 
+  createMember?(input: {
+    displayName: string;
+    role: MemberRole;
+    status?: "invited" | "active" | "suspended";
+  }): Promise<TeamMemberRecord>;
   updateMember(memberId: string, input: { role?: MemberRole; status?: "invited" | "active" | "suspended" }): Promise<void>;
   deleteMember(memberId: string): Promise<void>;
 
   updateWorkspace(name: string): Promise<void>;
   deleteWorkspace(): Promise<void>;
   resetDemo?: () => Promise<void>;
+  scrubDemoDataOnly?: () => Promise<{ removedCount: number }>;
 }
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {

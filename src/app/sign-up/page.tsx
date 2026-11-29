@@ -10,14 +10,25 @@ import {
   saveCommercialSession,
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
+import type { VillageSectorId } from "@/lib/crm-types";
+import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { saveTenantEdition } from "@/lib/editions";
 import { clearLegacyUnscopedLicenseStorage } from "@/lib/license-crypto";
 import { evaluatePasswordStrength } from "@/lib/security";
+import { loadStoreProfile, saveStoreProfile } from "@/lib/store-profile";
 import { CorporateFooter, CorporateNavbar } from "@/components/brand-chrome";
 
 export default function SignUpPage() {
   const router = useRouter();
   const [name, setName] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [villageName, setVillageName] = useState("");
+  const [kecamatan, setKecamatan] = useState("");
+  const [kabupaten, setKabupaten] = useState("");
+  const [provinsi, setProvinsi] = useState("");
+  const [dusun, setDusun] = useState("");
+  const [sector, setSector] = useState<VillageSectorId>("perdagangan_warung");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -58,9 +69,26 @@ export default function SignUpPage() {
     try {
       const cleanEmail = email.trim().toLowerCase();
       const cleanName = name.trim();
+      const cleanBusiness = businessName.trim() || `Usaha ${cleanName}`;
+      const cleanPhone = phone.trim();
+      const cleanVillage = villageName.trim();
+      const cleanKec = kecamatan.trim();
+      const cleanKab = kabupaten.trim();
+      const cleanProv = provinsi.trim();
+      const cleanDusun = dusun.trim();
+      const cleanCity = cleanKab || cleanKec || cleanVillage || "Indonesia";
+      const composedAddress = [cleanDusun, cleanVillage, cleanKec, cleanKab, cleanProv]
+        .filter(Boolean)
+        .join(", ");
       const platform = detectClientPlatform();
 
-      // Always register into Neon PostgreSQL + push to Publisher HQ
+      if (!cleanVillage || !cleanKab) {
+        setError("Mohon lengkapi Domisili Usaha (minimal Desa/Kelurahan dan Kabupaten/Kota).");
+        setBusy(false);
+        return;
+      }
+
+      // Always register into Neon PostgreSQL + auto-sync business domicile to Publisher HQ
       let syncedTrialEndsAt: string | undefined;
       try {
         const regApiRes = await fetch("/api/auth/register-tenant", {
@@ -68,8 +96,17 @@ export default function SignUpPage() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             fullName: cleanName,
-            businessName: `Usaha ${cleanName}`,
+            businessName: cleanBusiness,
             email: cleanEmail,
+            phone: cleanPhone,
+            city: cleanCity,
+            address: composedAddress,
+            villageName: cleanVillage,
+            dusun: cleanDusun,
+            kecamatan: cleanKec,
+            kabupaten: cleanKab,
+            provinsi: cleanProv,
+            businessSector: sector,
             platform,
           }),
         });
@@ -98,7 +135,16 @@ export default function SignUpPage() {
         displayName: cleanName,
         email: cleanEmail,
         password,
-        businessName: `Usaha ${cleanName}`,
+        businessName: cleanBusiness,
+        phone: cleanPhone,
+        city: cleanCity,
+        address: composedAddress,
+        villageName: cleanVillage,
+        dusun: cleanDusun,
+        kecamatan: cleanKec,
+        kabupaten: cleanKab,
+        provinsi: cleanProv,
+        businessSector: sector,
         platform,
         editionId: "starter",
       });
@@ -114,6 +160,15 @@ export default function SignUpPage() {
         email: acc.email,
         displayName: acc.displayName,
         businessName: acc.businessName,
+        phone: cleanPhone,
+        city: cleanCity,
+        address: composedAddress,
+        villageName: cleanVillage,
+        dusun: cleanDusun,
+        kecamatan: cleanKec,
+        kabupaten: cleanKab,
+        provinsi: cleanProv,
+        businessSector: sector,
         role: acc.role,
         editionId: "starter",
         authProvider: "workspace_local",
@@ -123,6 +178,35 @@ export default function SignUpPage() {
         trialEndsAt: syncedTrialEndsAt || acc.trialEndsAt,
         platform,
         signedInAt: new Date().toISOString(),
+      });
+      scrubAllClientStorageDemoData("demo-workspace", {
+        businessName: acc.businessName,
+        displayName: acc.displayName,
+        email: acc.email,
+        phone: cleanPhone,
+        city: cleanCity,
+        address: composedAddress,
+        villageName: cleanVillage,
+        dusun: cleanDusun,
+        kecamatan: cleanKec,
+        kabupaten: cleanKab,
+        provinsi: cleanProv,
+        businessSector: sector,
+      });
+      const existingStore = loadStoreProfile("demo-workspace", acc.businessName);
+      saveStoreProfile("demo-workspace", {
+        ...existingStore,
+        businessName: existingStore.businessName?.trim() || acc.businessName,
+        email: existingStore.email?.trim() || acc.email,
+        phone: existingStore.phone?.trim() || cleanPhone,
+        address: existingStore.address?.trim() || composedAddress,
+        city: existingStore.city?.trim() || cleanCity,
+        villageName: existingStore.villageName?.trim() || cleanVillage,
+        dusun: existingStore.dusun?.trim() || cleanDusun,
+        kecamatan: existingStore.kecamatan?.trim() || cleanKec,
+        kabupaten: existingStore.kabupaten?.trim() || cleanKab,
+        provinsi: existingStore.provinsi?.trim() || cleanProv,
+        businessSector: existingStore.businessSector || sector,
       });
       router.replace("/");
     } catch {
@@ -177,6 +261,102 @@ export default function SignUpPage() {
                   />
                 </div>
               </label>
+
+              <label className="block text-xs font-semibold text-[#333333]">
+                Nama Usaha / Toko *
+                <input
+                  required
+                  minLength={2}
+                  maxLength={140}
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                  placeholder="Contoh: Toko Maju Bersama"
+                  className="made-input mt-1"
+                />
+              </label>
+
+              <label className="block text-xs font-semibold text-[#333333]">
+                No. WhatsApp (Opsional)
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0812xxxxxxxx"
+                  className="made-input mt-1"
+                />
+              </label>
+
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-[#F9FBFA] p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A61]">
+                  Domisili Usaha
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <label className="block text-xs font-semibold text-[#333333]">
+                    Desa / Kelurahan *
+                    <input
+                      required
+                      value={villageName}
+                      onChange={(e) => setVillageName(e.target.value)}
+                      placeholder="Contoh: Desa Sukorejo"
+                      className="made-input mt-1"
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-[#333333]">
+                    Kecamatan *
+                    <input
+                      required
+                      value={kecamatan}
+                      onChange={(e) => setKecamatan(e.target.value)}
+                      placeholder="Contoh: Kec. Wates"
+                      className="made-input mt-1"
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-[#333333]">
+                    Kabupaten / Kota *
+                    <input
+                      required
+                      value={kabupaten}
+                      onChange={(e) => setKabupaten(e.target.value)}
+                      placeholder="Contoh: Kab. Kediri"
+                      className="made-input mt-1"
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-[#333333]">
+                    Provinsi
+                    <input
+                      value={provinsi}
+                      onChange={(e) => setProvinsi(e.target.value)}
+                      placeholder="Contoh: Jawa Timur"
+                      className="made-input mt-1"
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-[#333333]">
+                    Dusun / RW / Alamat
+                    <input
+                      value={dusun}
+                      onChange={(e) => setDusun(e.target.value)}
+                      placeholder="Contoh: Jl. Merdeka No. 12"
+                      className="made-input mt-1"
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold text-[#333333]">
+                    Sektor Usaha
+                    <select
+                      value={sector}
+                      onChange={(e) => setSector(e.target.value as VillageSectorId)}
+                      className="made-input mt-1"
+                    >
+                      <option value="perdagangan_warung">Perdagangan, Toko &amp; Warung</option>
+                      <option value="olahan_pangan">Olahan Pangan &amp; Kuliner</option>
+                      <option value="pertanian">Pertanian &amp; Perkebunan</option>
+                      <option value="peternakan_perikanan">Peternakan &amp; Perikanan</option>
+                      <option value="kerajinan_konveksi">Kerajinan, Konveksi &amp; Fashion</option>
+                      <option value="jasa_wisata">Jasa, Bengkel &amp; Wisata</option>
+                      <option value="bumdes_koperasi">BUMDes &amp; Koperasi</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
 
               <label className="block text-xs font-semibold text-[#333333]">
                 Email

@@ -28,6 +28,7 @@ import { issueSignedLicenseKey, verifySignedLicenseKey } from "@/lib/license-cry
 import {
   applySuperAdminAutoFix,
   applySuperAdminTenantUpdate,
+  buildSeededPlatformTenants,
   computeSuperAdminOverview,
   loadStoredSuperAdminTenants,
 } from "@/lib/super-admin";
@@ -184,7 +185,8 @@ describe("WACRM v4.0.0 — Multi-Edition Tiered Versioning", () => {
 
 describe("WACRM v4.0.0 — Super Admin Command Center & SWOT Auto-Fix", () => {
   it("computes MRR/ARR, edition breakdown, SWOT insights, and executes 1-click Auto-Fix actions", () => {
-    const tenants = loadStoredSuperAdminTenants();
+    expect(loadStoredSuperAdminTenants()).toHaveLength(0);
+    const tenants = buildSeededPlatformTenants();
     const overview = computeSuperAdminOverview({ tenants, source: "demo" });
 
     expect(overview.summary.totalTenants).toBeGreaterThanOrEqual(4);

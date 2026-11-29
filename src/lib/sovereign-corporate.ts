@@ -121,7 +121,7 @@ export function buildCorporateFinancialStatements(input: {
         )
       : Math.max(0, summary.inventoryValue);
 
-  const fixedAssets = input.fixedAssetsIdr ?? 25_000_000;
+  const fixedAssets = input.fixedAssetsIdr ?? 0;
   const accountsPayable =
     input.accountsPayableIdr ?? Math.round(inventoryValue * 0.25);
 
@@ -135,8 +135,8 @@ export function buildCorporateFinancialStatements(input: {
   const netProfitAfterTax = ebitda - pphFinal05Idr;
 
   const cashAndBank = Math.max(
-    15_000_000,
-    (summary.cashBalance > 0 ? summary.cashBalance : 15_000_000) +
+    0,
+    Math.max(0, summary.cashBalance) +
       Math.max(0, netCollected - operatingExpense),
   );
   const totalAssets = cashAndBank + arCodPending + inventoryValue + fixedAssets;

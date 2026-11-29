@@ -11,6 +11,7 @@ import {
   runSystemGuardianAudit,
 } from "@/lib/ai-agents";
 import { buildInvoiceQrPayload } from "@/lib/qr-generator";
+import { scrubDemoWorkspaceState, type CleanUserHint } from "@/lib/demo-data-cleaner";
 import { sanitizeImageUrl } from "@/lib/security";
 import { buildCourierKnowledgeSummary, loadLocalMasterData, loadProductImages, saveProductImage } from "@/lib/store-profile";
 import {
@@ -73,963 +74,73 @@ function makeUuid(): string {
   });
 }
 
-function minutesAgo(mins: number): string {
-  return new Date(Date.now() - mins * 60_000).toISOString();
-}
-
-function buildInitialDemoState(): DemoState {
-  const c1 = "10000000-0000-4000-8000-000000000001";
-  const c2 = "10000000-0000-4000-8000-000000000002";
-  const c3 = "10000000-0000-4000-8000-000000000003";
-  const c4 = "10000000-0000-4000-8000-000000000004";
-  const c5 = "10000000-0000-4000-8000-000000000005";
-
-  const chWa = "20000000-0000-4000-8000-000000000001";
-  const chIg = "20000000-0000-4000-8000-000000000002";
-  const chFb = "20000000-0000-4000-8000-000000000003";
-  const chTt = "20000000-0000-4000-8000-000000000004";
-
-  const conv1 = "30000000-0000-4000-8000-000000000001";
-  const conv2 = "30000000-0000-4000-8000-000000000002";
-  const conv3 = "30000000-0000-4000-8000-000000000003";
-  const conv4 = "30000000-0000-4000-8000-000000000004";
-
-  const m1 = "40000000-0000-4000-8000-000000000001";
-  const m2 = "40000000-0000-4000-8000-000000000002";
-  const m3 = "40000000-0000-4000-8000-000000000003";
-
-  const contacts: ContactRecord[] = [
-    {
-      id: c1,
-      displayName: "Siti Rahmawati",
-      phoneE164: "+6281234567801",
-      email: "siti.rahma@tokoberkah.id",
-      company: "Toko Berkah Mandiri",
-      notes: "Langganan paket grosir bulanan, pengiriman rutin area Surabaya & Kediri.",
-      tags: ["vip", "grosir", "jatim"],
-      lifecycleStage: "vip",
-      channels: ["whatsapp"],
-      createdAt: minutesAgo(4320),
-      updatedAt: minutesAgo(4),
-    },
-    {
-      id: c2,
-      displayName: "Andi Pratama",
-      phoneE164: "+6281398765432",
-      email: "andi@kreatifstudio.co.id",
-      company: "Kreatif Studio Nusantara",
-      notes: "Menanyakan paket integrasi WhatsApp Cloud API untuk 5 admin CS.",
-      tags: ["enterprise", "saas"],
-      lifecycleStage: "prospect",
-      channels: ["whatsapp", "instagram"],
-      createdAt: minutesAgo(2880),
-      updatedAt: minutesAgo(18),
-    },
-    {
-      id: c3,
-      displayName: "Dewi Lestari",
-      phoneE164: "+6285712349876",
-      email: "dewi.lestari@gmail.com",
-      company: "Butik Anggun",
-      notes: "Pernah order via Instagram DM bulan lalu.",
-      tags: ["fashion", "repeat"],
-      lifecycleStage: "customer",
-      channels: ["instagram", "facebook_messenger"],
-      createdAt: minutesAgo(1440),
-      updatedAt: minutesAgo(52),
-    },
-    {
-      id: c4,
-      displayName: "Rizky Fadillah",
-      phoneE164: "+6287811223344",
-      email: "rizky@elektronikjaya.id",
-      company: "Elektronik Jaya",
-      notes: "Komplain keterlambatan resi kurir JNE.",
-      tags: ["support", "urgensi"],
-      lifecycleStage: "customer",
-      channels: ["whatsapp"],
-      createdAt: minutesAgo(960),
-      updatedAt: minutesAgo(125),
-    },
-    {
-      id: c5,
-      displayName: "Nadia Kusuma",
-      phoneE164: "+6282199887766",
-      email: "nadia@glowskincare.id",
-      company: "Glow Skincare ID",
-      notes: "Prospek dari TikTok Business Messaging.",
-      tags: ["tiktok", "skincare"],
-      lifecycleStage: "lead",
-      channels: ["tiktok"],
-      createdAt: minutesAgo(360),
-      updatedAt: minutesAgo(200),
-    },
-  ];
-
-  const channels: ChannelRecord[] = [
-    {
-      id: chWa,
-      channel: "whatsapp",
-      displayName: "WhatsApp Official — CS Utama",
-      externalAccountId: "109823456789012",
-      externalBusinessId: "554433221100998",
-      status: "connected",
-      scopes: ["whatsapp_business_management", "whatsapp_business_messaging"],
-      tokenExpiresAt: null,
-      metadata: { provider: "meta_cloud", display_phone_number: "+62 811-2233-4455", verified_name: "WACRM Official Store" },
-      createdAt: minutesAgo(10000),
-      updatedAt: minutesAgo(10),
-    },
-    {
-      id: chIg,
-      channel: "instagram",
-      displayName: "Instagram @wacrm.indonesia",
-      externalAccountId: "ig-17841400998877",
-      externalBusinessId: null,
-      status: "connected",
-      scopes: ["instagram_manage_messages"],
-      tokenExpiresAt: null,
-      metadata: { provider: "meta_cloud" },
-      createdAt: minutesAgo(8000),
-      updatedAt: minutesAgo(45),
-    },
-    {
-      id: chFb,
-      channel: "facebook_messenger",
-      displayName: "Halaman Facebook WACRM ID",
-      externalAccountId: "fb-page-998877665",
-      externalBusinessId: null,
-      status: "pending",
-      scopes: ["pages_messaging"],
-      tokenExpiresAt: null,
-      metadata: { provider: "meta_cloud" },
-      createdAt: minutesAgo(6000),
-      updatedAt: minutesAgo(120),
-    },
-    {
-      id: chTt,
-      channel: "tiktok",
-      displayName: "TikTok Shop & Business CS",
-      externalAccountId: "tt-biz-445566",
-      externalBusinessId: null,
-      status: "pending",
-      scopes: [],
-      tokenExpiresAt: null,
-      metadata: { provider: "tiktok_api" },
-      createdAt: minutesAgo(4000),
-      updatedAt: minutesAgo(300),
-    },
-  ];
-
-  const conversations: ConversationRecord[] = [
-    {
-      id: conv1,
-      connectionId: chWa,
-      contactId: c1,
-      contactName: "Siti Rahmawati",
-      contactPhone: "+6281234567801",
-      contactEmail: "siti.rahma@tokoberkah.id",
-      contactCompany: "Toko Berkah Mandiri",
-      contactStage: "vip",
-      channel: "whatsapp",
-      channelDisplayName: "WhatsApp Official — CS Utama",
-      externalConversationId: "6281234567801",
-      status: "open",
-      priority: "urgent",
-      subject: "Repeat Order Paket Grosir 50 Karton",
-      tags: ["vip", "order-baru"],
-      unreadCount: 2,
-      assignedUserId: m1,
-      assignedUserName: "Yudi (Owner)",
-      lastMessageAt: minutesAgo(4),
-      lastMessageText: "Halo admin, apakah stok paket grosir bulan ini ready? Saya mau pesan 50 karton hari ini.",
-      lastInboundAt: minutesAgo(4),
-      withinServiceWindow: true,
-      createdAt: minutesAgo(180),
-      updatedAt: minutesAgo(4),
-    },
-    {
-      id: conv2,
-      connectionId: chIg,
-      contactId: c2,
-      contactName: "Andi Pratama",
-      contactPhone: "+6281398765432",
-      contactEmail: "andi@kreatifstudio.co.id",
-      contactCompany: "Kreatif Studio Nusantara",
-      contactStage: "prospect",
-      channel: "instagram",
-      channelDisplayName: "Instagram @wacrm.indonesia",
-      externalConversationId: "ig-andi-pratama",
-      status: "open",
-      priority: "high",
-      subject: "Penawaran CRM Multi-Admin & Android",
-      tags: ["demo", "enterprise"],
-      unreadCount: 1,
-      assignedUserId: m2,
-      assignedUserName: "Rina CS",
-      lastMessageAt: minutesAgo(18),
-      lastMessageText: "Kak, apakah aplikasi Android WACRM bisa dipakai bersamaan oleh 5 agen CS?",
-      lastInboundAt: minutesAgo(18),
-      withinServiceWindow: true,
-      createdAt: minutesAgo(260),
-      updatedAt: minutesAgo(18),
-    },
-    {
-      id: conv3,
-      connectionId: chWa,
-      contactId: c4,
-      contactName: "Rizky Fadillah",
-      contactPhone: "+6287811223344",
-      contactEmail: "rizky@elektronikjaya.id",
-      contactCompany: "Elektronik Jaya",
-      contactStage: "customer",
-      channel: "whatsapp",
-      channelDisplayName: "WhatsApp Official — CS Utama",
-      externalConversationId: "6287811223344",
-      status: "pending",
-      priority: "normal",
-      subject: "Cek Resi Pengiriman #INV-8821",
-      tags: ["tracking"],
-      unreadCount: 0,
-      assignedUserId: m2,
-      assignedUserName: "Rina CS",
-      lastMessageAt: minutesAgo(62),
-      lastMessageText: "Siap Pak Rizky, tim logistik sedang konfirmasi ke kurir. Kami kabari dalam 15 menit.",
-      lastInboundAt: minutesAgo(95),
-      withinServiceWindow: true,
-      createdAt: minutesAgo(480),
-      updatedAt: minutesAgo(62),
-    },
-    {
-      id: conv4,
-      connectionId: chTt,
-      contactId: c5,
-      contactName: "Nadia Kusuma",
-      contactPhone: "+6282199887766",
-      contactEmail: "nadia@glowskincare.id",
-      contactCompany: "Glow Skincare ID",
-      contactStage: "lead",
-      channel: "tiktok",
-      channelDisplayName: "TikTok Shop & Business CS",
-      externalConversationId: "tt-nadia-kusuma",
-      status: "resolved",
-      priority: "low",
-      subject: "Tanya Katalog Promo Live",
-      tags: ["tiktok-live"],
-      unreadCount: 0,
-      assignedUserId: m3,
-      assignedUserName: "Dika Sales",
-      lastMessageAt: minutesAgo(240),
-      lastMessageText: "Terima kasih infonya Kak, sudah saya checkout ya!",
-      lastInboundAt: minutesAgo(240),
-      withinServiceWindow: true,
-      createdAt: minutesAgo(600),
-      updatedAt: minutesAgo(240),
-    },
-  ];
-
-  const messages: Record<string, MessageRecord[]> = {
-    [conv1]: [
-      {
-        id: makeUuid(),
-        conversationId: conv1,
-        channel: "whatsapp",
-        externalMessageId: "wamid.demo001",
-        direction: "inbound",
-        messageType: "text",
-        bodyText: "Selamat siang Kak, ini Bu Siti dari Toko Berkah Mandiri.",
-        deliveryStatus: "read",
-        providerTimestamp: minutesAgo(12),
-        createdAt: minutesAgo(12),
-      },
-      {
-        id: makeUuid(),
-        conversationId: conv1,
-        channel: "whatsapp",
-        externalMessageId: "wamid.demo002",
-        direction: "outbound",
-        messageType: "text",
-        bodyText: "Selamat siang Bu Siti! Senang mendengar kabar dari Ibu. Ada yang bisa kami bantu untuk order bulan ini?",
-        deliveryStatus: "read",
-        providerTimestamp: minutesAgo(9),
-        createdAt: minutesAgo(9),
-      },
-      {
-        id: makeUuid(),
-        conversationId: conv1,
-        channel: "whatsapp",
-        externalMessageId: "wamid.demo003",
-        direction: "inbound",
-        messageType: "text",
-        bodyText: "Halo admin, apakah stok paket grosir bulan ini ready? Saya mau pesan 50 karton hari ini.",
-        deliveryStatus: "received",
-        providerTimestamp: minutesAgo(4),
-        createdAt: minutesAgo(4),
-      },
-    ],
-    [conv2]: [
-      {
-        id: makeUuid(),
-        conversationId: conv2,
-        channel: "instagram",
-        externalMessageId: "ig.demo001",
-        direction: "inbound",
-        messageType: "text",
-        bodyText: "Kak, apakah aplikasi Android WACRM bisa dipakai bersamaan oleh 5 agen CS?",
-        deliveryStatus: "received",
-        providerTimestamp: minutesAgo(18),
-        createdAt: minutesAgo(18),
-      },
-    ],
-    [conv3]: [
-      {
-        id: makeUuid(),
-        conversationId: conv3,
-        channel: "whatsapp",
-        externalMessageId: "wamid.demo010",
-        direction: "inbound",
-        messageType: "text",
-        bodyText: "Halo, resi pesanan #INV-8821 kok statusnya masih di gudang sejak kemarin?",
-        deliveryStatus: "read",
-        providerTimestamp: minutesAgo(95),
-        createdAt: minutesAgo(95),
-      },
-      {
-        id: makeUuid(),
-        conversationId: conv3,
-        channel: "whatsapp",
-        externalMessageId: "wamid.demo011",
-        direction: "outbound",
-        messageType: "text",
-        bodyText: "Siap Pak Rizky, tim logistik sedang konfirmasi ke kurir. Kami kabari dalam 15 menit.",
-        deliveryStatus: "delivered",
-        providerTimestamp: minutesAgo(62),
-        createdAt: minutesAgo(62),
-      },
-    ],
-    [conv4]: [
-      {
-        id: makeUuid(),
-        conversationId: conv4,
-        channel: "tiktok",
-        externalMessageId: "tt.demo001",
-        direction: "inbound",
-        messageType: "text",
-        bodyText: "Kak, voucher diskon live tadi masih berlaku?",
-        deliveryStatus: "read",
-        providerTimestamp: minutesAgo(260),
-        createdAt: minutesAgo(260),
-      },
-      {
-        id: makeUuid(),
-        conversationId: conv4,
-        channel: "tiktok",
-        externalMessageId: "tt.demo002",
-        direction: "outbound",
-        messageType: "text",
-        bodyText: "Masih Kak Nadia! Berlaku sampai pukul 22.00 WIB hari ini ya.",
-        deliveryStatus: "read",
-        providerTimestamp: minutesAgo(250),
-        createdAt: minutesAgo(250),
-      },
-      {
-        id: makeUuid(),
-        conversationId: conv4,
-        channel: "tiktok",
-        externalMessageId: "tt.demo003",
-        direction: "inbound",
-        messageType: "text",
-        bodyText: "Terima kasih infonya Kak, sudah saya checkout ya!",
-        deliveryStatus: "received",
-        providerTimestamp: minutesAgo(240),
-        createdAt: minutesAgo(240),
-      },
-    ],
-  };
-
-  const notes: Record<string, ConversationNoteRecord[]> = {
-    [conv1]: [
-      {
-        id: makeUuid(),
-        conversationId: conv1,
-        authorUserId: m1,
-        authorName: "Yudi (Owner)",
-        bodyText: "Berikan diskon loyalitas VIP 8% jika pembayaran dilakukan hari ini.",
-        createdAt: minutesAgo(7),
-      },
-    ],
-  };
-
-  const quickReplies: QuickReplyRecord[] = [
-    {
-      id: makeUuid(),
-      shortcut: "salam",
-      title: "Salam Pembuka CS",
-      bodyText: "Halo Kak! Terima kasih telah menghubungi kami melalui WACRM. Ada yang bisa kami bantu hari ini?",
-      category: "pembuka",
-      createdAt: minutesAgo(5000),
-      updatedAt: minutesAgo(5000),
-    },
-    {
-      id: makeUuid(),
-      shortcut: "stok_ready",
-      title: "Konfirmasi Stok Ready",
-      bodyText: "Kabar baik Kak, stok produk saat ini tersedia dan siap dikirim hari ini juga. Apakah ingin kami buatkan invoice sekarang?",
-      category: "penjualan",
-      createdAt: minutesAgo(4500),
-      updatedAt: minutesAgo(4500),
-    },
-    {
-      id: makeUuid(),
-      shortcut: "resi",
-      title: "Cek Resi & Pengiriman",
-      bodyText: "Mohon ditunggu sebentar ya Kak, tim kami sedang memeriksa status resi pengiriman pesanan Anda.",
-      category: "dukungan",
-      createdAt: minutesAgo(4000),
-      updatedAt: minutesAgo(4000),
-    },
-    {
-      id: makeUuid(),
-      shortcut: "terimakasih",
-      title: "Penutup Percakapan",
-      bodyText: "Terima kasih kembali Kak! Jika ada pertanyaan lain, silakan hubungi kami kapan saja.",
-      category: "penutup",
-      createdAt: minutesAgo(3500),
-      updatedAt: minutesAgo(3500),
-    },
-  ];
-
-  const templates: MessageTemplateRecord[] = [
-    {
-      id: makeUuid(),
-      channel: "whatsapp",
-      name: "konfirmasi_pesanan_baru",
-      category: "utility",
-      language: "id",
-      bodyText: "Halo {{1}}, pesanan #{{2}} senilai Rp {{3}} telah kami terima dan sedang diproses. Terima kasih!",
-      status: "approved",
-      createdAt: minutesAgo(9000),
-      updatedAt: minutesAgo(200),
-    },
-    {
-      id: makeUuid(),
-      channel: "whatsapp",
-      name: "update_resi_pengiriman",
-      category: "utility",
-      language: "id",
-      bodyText: "Pesanan #{{1}} telah dikirim melalui {{2}} dengan nomor resi {{3}}. Pantau pengiriman secara berkala.",
-      status: "approved",
-      createdAt: minutesAgo(8500),
-      updatedAt: minutesAgo(150),
-    },
-    {
-      id: makeUuid(),
-      channel: "whatsapp",
-      name: "promo_pelanggan_vip",
-      category: "marketing",
-      language: "id",
-      bodyText: "Khusus pelanggan VIP {{1}}: nikmati potongan {{2}}% untuk pemesanan bulan ini. Balas pesan ini untuk klaim.",
-      status: "pending_approval",
-      createdAt: minutesAgo(3000),
-      updatedAt: minutesAgo(50),
-    },
-  ];
-
-  const members: TeamMemberRecord[] = [
-    { id: makeUuid(), userId: m1, displayName: "Yudi (Owner)", role: "owner", status: "active", createdAt: minutesAgo(12000) },
-    { id: makeUuid(), userId: m2, displayName: "Rina CS", role: "admin", status: "active", createdAt: minutesAgo(8000) },
-    { id: makeUuid(), userId: m3, displayName: "Dika Sales", role: "agent", status: "active", createdAt: minutesAgo(4000) },
-  ];
-
-  const auditLogs: AuditLogRecord[] = [
-    {
-      id: "104",
-      actorUserId: m1,
-      actorName: "Yudi (Owner)",
-      action: "channel.whatsapp.connected",
-      resourceType: "channel_connection",
-      resourceId: chWa,
-      details: { phoneNumberId: "109823456789012" },
-      createdAt: minutesAgo(15),
-    },
-    {
-      id: "103",
-      actorUserId: m2,
-      actorName: "Rina CS",
-      action: "conversation.updated",
-      resourceType: "conversation",
-      resourceId: conv3,
-      details: { status: "pending" },
-      createdAt: minutesAgo(62),
-    },
-    {
-      id: "102",
-      actorUserId: m1,
-      actorName: "Yudi (Owner)",
-      action: "contact.created",
-      resourceType: "contact",
-      resourceId: c1,
-      details: { lifecycleStage: "vip" },
-      createdAt: minutesAgo(180),
-    },
-  ];
-
-  const p1 = "60000000-0000-4000-8000-000000000001";
-  const p2 = "60000000-0000-4000-8000-000000000002";
-  const p3 = "60000000-0000-4000-8000-000000000003";
-  const p4 = "60000000-0000-4000-8000-000000000004";
-  const p5 = "60000000-0000-4000-8000-000000000005";
-  const p6 = "60000000-0000-4000-8000-000000000006";
-
-  const products: ErpProductRecord[] = [
-    {
-      id: p1,
-      sku: "GROSIR-50",
-      name: "Paket Grosir Sembako Premium",
-      category: "Grosir",
-      description: "Paket grosir lengkap untuk toko & reseller (beras, minyak, gula, kopi). Gratis ongkir area Jawa Timur minimal 10 karton.",
-      unit: "karton",
-      unitPrice: 425000,
-      costPrice: 310000,
-      stockQty: 84,
-      minStock: 15,
-      isActive: true,
-      createdAt: minutesAgo(4800),
-      updatedAt: minutesAgo(20),
-    },
-    {
-      id: p2,
-      sku: "KOPI-GAYO",
-      name: "Kopi Arabika Gayo Roasted 1Kg",
-      category: "Minuman",
-      description: "Biji kopi Arabika Gayo grade specialty medium roast, aroma cokelat & floral. Cocok untuk kafe & kedai.",
-      unit: "kg",
-      unitPrice: 185000,
-      costPrice: 112000,
-      stockQty: 42,
-      minStock: 10,
-      isActive: true,
-      createdAt: minutesAgo(4200),
-      updatedAt: minutesAgo(45),
-    },
-    {
-      id: p3,
-      sku: "TUMBLER-PRO",
-      name: "Tumbler Stainless Vacuum 750ml",
-      category: "Merchandise",
-      description: "Botol minum stainless steel tahan panas/dingin 18 jam, bisa custom grafir logo perusahaan.",
-      unit: "pcs",
-      unitPrice: 145000,
-      costPrice: 78000,
-      stockQty: 65,
-      minStock: 12,
-      isActive: true,
-      createdAt: minutesAgo(3600),
-      updatedAt: minutesAgo(90),
-    },
-    {
-      id: p4,
-      sku: "MATCHA-PREM",
-      name: "Bubuk Matcha Ceremonial 500gr",
-      category: "Minuman",
-      description: "Matcha impor Uji Jepang warna hijau cerah untuk latte & dessert kafe.",
-      unit: "pack",
-      unitPrice: 260000,
-      costPrice: 165000,
-      stockQty: 6,
-      minStock: 10,
-      isActive: true,
-      createdAt: minutesAgo(3200),
-      updatedAt: minutesAgo(30),
-    },
-    {
-      id: p5,
-      sku: "PRINTER-BT58",
-      name: "Printer Thermal Bluetooth 58mm Portable",
-      category: "Perangkat POS",
-      description: "Printer struk kasir Bluetooth & USB kompatibel penuh dengan aplikasi Android WACRM & ESC/POS.",
-      unit: "unit",
-      unitPrice: 365000,
-      costPrice: 230000,
-      stockQty: 19,
-      minStock: 5,
-      isActive: true,
-      createdAt: minutesAgo(2400),
-      updatedAt: minutesAgo(60),
-    },
-    {
-      id: p6,
-      sku: "BUNDLE-UMKM",
-      name: "Paket Bundling Kasir & CRM UMKM",
-      category: "Perangkat POS",
-      description: "Paket siap jualan berisi Printer Bluetooth 58mm, 10 roll kertas thermal, dan setup katalog ERP + AI Auto-Reply.",
-      unit: "paket",
-      unitPrice: 890000,
-      costPrice: 520000,
-      stockQty: 11,
-      minStock: 4,
-      isActive: true,
-      createdAt: minutesAgo(1800),
-      updatedAt: minutesAgo(15),
-    },
-  ];
-
-  const suppliers: ErpSupplierRecord[] = [
-    {
-      id: "70000000-0000-4000-8000-000000000001",
-      name: "PT Agro Nusantara Sentosa",
-      contactPerson: "Pak Hendra Wijaya",
-      phone: "+628113456001",
-      email: "supply@agronusantara.co.id",
-      address: "Kawasan Industri Rungkut Blok D-14, Surabaya",
-      paymentTerms: "NET 14",
-      status: "active",
-      createdAt: minutesAgo(9000),
-    },
-    {
-      id: "70000000-0000-4000-8000-000000000002",
-      name: "CV Kopi Gayo Mandiri",
-      contactPerson: "Ibu Ratna Dewi",
-      phone: "+6281277889900",
-      email: "order@kopigayomandiri.id",
-      address: "Jl. Takengon Raya No. 22, Aceh Tengah",
-      paymentTerms: "NET 7",
-      status: "active",
-      createdAt: minutesAgo(7200),
-    },
-    {
-      id: "70000000-0000-4000-8000-000000000003",
-      name: "PT TechPOS Indonesia",
-      contactPerson: "Bapak Dimas Pratama",
-      phone: "+6281599001122",
-      email: "b2b@techpos.id",
-      address: "Harco Mangga Dua Blok B2 No. 8, Jakarta",
-      paymentTerms: "NET 30",
-      status: "active",
-      createdAt: minutesAgo(6000),
-    },
-  ];
-
-  const workspaceName = "Toko Berkah Nusantara";
-  const ord1 = buildOrderRecord({
-    id: "80000000-0000-4000-8000-000000000001",
-    workspaceName,
-    customerName: "Siti Rahmawati",
-    customerPhone: "+6281234567801",
-    shippingAddress: "Jl. Dhoho No. 88, Kota Kediri, Jawa Timur",
-    channel: "whatsapp",
-    paymentMethod: "qris",
-    paymentStatus: "paid",
-    discountAmount: 250000,
-    items: [
-      { id: "81000000-0000-4000-8000-000000000001", productId: p1, sku: "GROSIR-50", productName: "Paket Grosir Sembako Premium", quantity: 10, unitPrice: 425000, costPrice: 310000 },
-      { id: "81000000-0000-4000-8000-000000000002", productId: p2, sku: "KOPI-GAYO", productName: "Kopi Arabika Gayo Roasted 1Kg", quantity: 4, unitPrice: 185000, costPrice: 112000 },
-    ],
-    aiGenerated: true,
-    fraudRiskScore: 6,
-    conversationId: conv1,
-    contactId: c1,
-    notes: "Diekstrak otomatis dari chat WhatsApp oleh AI Order & POS Agent",
-  });
-  ord1.invoiceNumber = "INV-20261126-1001";
-
-  const ord2 = buildOrderRecord({
-    id: "80000000-0000-4000-8000-000000000002",
-    workspaceName,
-    customerName: "Andi Pratama",
-    customerPhone: "+6281398765402",
-    shippingAddress: "Jl. Diponegoro No. 19, Surabaya",
-    channel: "instagram",
-    paymentMethod: "bank_transfer",
-    paymentStatus: "paid",
-    items: [
-      { id: "81000000-0000-4000-8000-000000000003", productId: p6, sku: "BUNDLE-UMKM", productName: "Paket Bundling Kasir & CRM UMKM", quantity: 2, unitPrice: 890000, costPrice: 520000 },
-      { id: "81000000-0000-4000-8000-000000000004", productId: p3, sku: "TUMBLER-PRO", productName: "Tumbler Stainless Vacuum 750ml", quantity: 5, unitPrice: 145000, costPrice: 78000 },
-    ],
-    aiGenerated: true,
-    fraudRiskScore: 9,
-    conversationId: conv2,
-    contactId: c2,
-    notes: "Order otomatis dari DM Instagram + QR Invoice terkirim",
-  });
-  ord2.invoiceNumber = "INV-20261126-1002";
-
-  const ord3 = buildOrderRecord({
-    id: "80000000-0000-4000-8000-000000000003",
-    workspaceName,
-    customerName: "Rizky Fadillah",
-    customerPhone: "+6285711223303",
-    shippingAddress: "Jl. Brawijaya No. 41, Pare, Kediri",
-    channel: "whatsapp",
-    paymentMethod: "qris",
-    paymentStatus: "unpaid",
-    items: [
-      { id: "81000000-0000-4000-8000-000000000005", productId: p2, sku: "KOPI-GAYO", productName: "Kopi Arabika Gayo Roasted 1Kg", quantity: 6, unitPrice: 185000, costPrice: 112000 },
-      { id: "81000000-0000-4000-8000-000000000006", productId: p5, sku: "PRINTER-BT58", productName: "Printer Thermal Bluetooth 58mm Portable", quantity: 1, unitPrice: 365000, costPrice: 230000 },
-    ],
-    aiGenerated: false,
-    fraudRiskScore: 8,
-    conversationId: conv3,
-    contactId: c3,
-    notes: "Menunggu scan pembayaran QRIS",
-  });
-  ord3.invoiceNumber = "INV-20261126-1003";
-
-  const orders = [ord1, ord2, ord3];
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  const accountingEntries: AccountingEntryRecord[] = [
-    {
-      id: "90000000-0000-4000-8000-000000000001",
-      entryNumber: "JE-INIT-001",
-      entryDate: todayStr,
-      accountCode: "1100",
-      accountName: "Kas & Bank / QRIS",
-      accountType: "asset",
-      debit: 35000000,
-      credit: 0,
-      referenceType: "capital",
-      referenceId: null,
-      description: "Setoran Modal Kerja Awal Kas & Rekening Operasional",
-      aiVerified: true,
-      createdAt: minutesAgo(4800),
-    },
-    {
-      id: "90000000-0000-4000-8000-000000000002",
-      entryNumber: "JE-INIT-001",
-      entryDate: todayStr,
-      accountCode: "1300",
-      accountName: "Persediaan Barang Dagang",
-      accountType: "asset",
-      debit: 45000000,
-      credit: 0,
-      referenceType: "capital",
-      referenceId: null,
-      description: "Nilai Persediaan Awal Gudang ERP",
-      aiVerified: true,
-      createdAt: minutesAgo(4800),
-    },
-    {
-      id: "90000000-0000-4000-8000-000000000003",
-      entryNumber: "JE-INIT-001",
-      entryDate: todayStr,
-      accountCode: "3100",
-      accountName: "Modal Pemilik",
-      accountType: "equity",
-      debit: 0,
-      credit: 80000000,
-      referenceType: "capital",
-      referenceId: null,
-      description: "Ekuitas Awal Perusahaan WACRM",
-      aiVerified: true,
-      createdAt: minutesAgo(4800),
-    },
-    ...orders.flatMap((o, idx) =>
-      buildDoubleEntryForOrder(o).map((line, lIdx) => ({
-        ...line,
-        id: `90000000-0000-4000-8000-000000001${idx}${lIdx}`,
-        createdAt: minutesAgo(120 - idx * 30),
-      })),
-    ),
-    {
-      id: "90000000-0000-4000-8000-000000000090",
-      entryNumber: "JE-EXP-001",
-      entryDate: todayStr,
-      accountCode: "6100",
-      accountName: "Beban Operasional & Pengiriman",
-      accountType: "expense",
-      debit: 650000,
-      credit: 0,
-      referenceType: "manual",
-      referenceId: null,
-      description: "Biaya pengiriman logistik & listrik kantor minggu ini",
-      aiVerified: true,
-      createdAt: minutesAgo(60),
-    },
-    {
-      id: "90000000-0000-4000-8000-000000000091",
-      entryNumber: "JE-EXP-001",
-      entryDate: todayStr,
-      accountCode: "1100",
-      accountName: "Kas & Bank / QRIS",
-      accountType: "asset",
-      debit: 0,
-      credit: 650000,
-      referenceType: "manual",
-      referenceId: null,
-      description: "Pembayaran biaya logistik & listrik",
-      aiVerified: true,
-      createdAt: minutesAgo(60),
-    },
-  ];
-
-  const stockMovements: ErpStockMovementRecord[] = [
-    {
-      id: "75000000-0000-4000-8000-000000000001",
-      productId: p1,
-      productName: "Paket Grosir Sembako Premium",
-      sku: "GROSIR-50",
-      movementType: "out",
-      quantity: -10,
-      referenceType: "pos_order",
-      referenceId: ord1.id,
-      notes: "Penjualan otomatis AI INV-20261126-1001",
-      createdAt: minutesAgo(95),
-    },
-    {
-      id: "75000000-0000-4000-8000-000000000002",
-      productId: p6,
-      productName: "Paket Bundling Kasir & CRM UMKM",
-      sku: "BUNDLE-UMKM",
-      movementType: "out",
-      quantity: -2,
-      referenceType: "pos_order",
-      referenceId: ord2.id,
-      notes: "Penjualan DM Instagram INV-20261126-1002",
-      createdAt: minutesAgo(62),
-    },
-    {
-      id: "75000000-0000-4000-8000-000000000003",
-      productId: p2,
-      productName: "Kopi Arabika Gayo Roasted 1Kg",
-      sku: "KOPI-GAYO",
-      movementType: "in",
-      quantity: 30,
-      referenceType: "purchase_order",
-      referenceId: "PO-2026-018",
-      notes: "Restok dari CV Kopi Gayo Mandiri",
-      createdAt: minutesAgo(400),
-    },
-  ];
-
+export function buildCleanWorkspaceState(workspaceName = "Usaha Saya"): DemoState {
   const aiAgents: AiAgentRecord[] = buildDefaultAiAgents().map((a, i) => ({
     ...a,
     id: `50000000-0000-4000-8000-00000000000${i + 1}`,
   }));
 
-  const aiKnowledge: AiKnowledgeItemRecord[] = [
-    {
-      id: "51000000-0000-4000-8000-000000000088",
-      sourceType: "sop",
-      sourceId: null,
-      title: "Akses Multi-Agen Bersamaan (Android & Desktop)",
-      content: "Aplikasi dapat digunakan secara bersamaan oleh banyak agen CS/Admin (5 agen atau lebih sekaligus) di ponsel Android maupun komputer Desktop dengan sinkronisasi real-time, pembagian peran RBAC (Owner, Admin, Supervisor, Agent), serta penugasan chat agar balasan tidak tumpang tindih.",
-      tags: ["multi-agen", "android", "desktop", "tim", "cs", "bersamaan"],
-      confidence: 0.99,
-      usageCount: 28,
-      autoGenerated: false,
-      createdAt: minutesAgo(3600),
-      updatedAt: minutesAgo(30),
-    },
-    {
-      id: "51000000-0000-4000-8000-000000000089",
-      sourceType: "sop",
-      sourceId: null,
-      title: "Jam Operasional, Pembayaran & Pengiriman Ekspedisi",
-      content: "Layanan order otomatis aktif 24/7. Pengiriman same-day untuk pembayaran sebelum pukul 15.00 WIB area Kediri & Jawa Timur. Mendukung JNE, J&T, SiCepat, dan Kurir Toko. Pembayaran resmi via QRIS, Transfer BCA/Mandiri, Tunai, dan COD.",
-      tags: ["operasional", "jam-buka", "pengiriman", "ekspedisi", "pembayaran", "qris"],
-      confidence: 0.99,
-      usageCount: 41,
-      autoGenerated: false,
-      createdAt: minutesAgo(3400),
-      updatedAt: minutesAgo(60),
-    },
-    ...products.map((p, idx) => ({
-      id: `51000000-0000-4000-8000-00000000000${idx + 1}`,
-      sourceType: "product" as const,
-      sourceId: p.id,
-      title: `Produk ${p.name} (${p.sku})`,
-      content: `${p.name} [${p.sku}] kategori ${p.category}. Harga ${formatIdr(p.unitPrice)}/${p.unit}. Stok gudang ERP: ${p.stockQty} ${p.unit}. ${p.description}`,
-      tags: ["produk", p.sku.toLowerCase(), p.category.toLowerCase()],
-      confidence: 0.97,
-      usageCount: 18 - idx * 2,
-      autoGenerated: true,
-      createdAt: minutesAgo(1440),
-      updatedAt: minutesAgo(15),
-    })),
-    {
-      id: "51000000-0000-4000-8000-000000000090",
-      sourceType: "sop",
-      sourceId: null,
-      title: "Kebijakan Diskon, PPN & Garansi Resmi",
-      content: "Diskon VIP maksimal 10% untuk pembelian >= 10 unit. Semua invoice otomatis dikenakan PPN 11% dan dilengkapi kode QR label pesanan & verifikasi. Garansi tukar baru 7 hari jika segel cacat/rusak dengan bukti video unboxing (ditangani oleh Admin).",
-      tags: ["sop", "diskon", "ongkir", "garansi", "ppn"],
-      confidence: 0.99,
-      usageCount: 34,
-      autoGenerated: false,
-      createdAt: minutesAgo(3000),
-      updatedAt: minutesAgo(120),
-    },
-  ];
-
-  const aiIncidents: AiSecurityIncidentRecord[] = [
-    {
-      id: "52000000-0000-4000-8000-000000000001",
-      agentKey: "fraud_sentinel",
-      category: "fraud_order",
-      severity: "high",
-      riskScore: 84,
-      title: "Percobaan Order COD Fiktif & Permintaan Diskon 90% Diblokir",
-      description: "Fraud Sentinel mendeteksi chat dengan indikasi manipulasi harga & permintaan kirim tanpa pembayaran resmi.",
-      selfHealed: true,
-      healingAction: "Order otomatis ditahan, balasan verifikasi pembayaran QRIS resmi dikirim, dan sesi tercatat di audit keamanan.",
-      status: "mitigated",
-      relatedEntityType: "conversation",
-      relatedEntityId: conv4,
-      createdAt: minutesAgo(90),
-      resolvedAt: null,
-    },
-    {
-      id: "52000000-0000-4000-8000-000000000002",
-      agentKey: "system_guardian",
-      category: "stock_mismatch",
-      severity: "medium",
-      riskScore: 44,
-      title: "Stok Bubuk Matcha Ceremonial 500gr Menipis (Sisa 6 pack)",
-      description: "Stok berada di bawah batas minimum ERP (10 pack).",
-      selfHealed: true,
-      healingAction: "Basis pengetahuan CS diperbarui otomatis & draf rekomendasi restok disiapkan untuk supplier.",
-      status: "resolved",
-      relatedEntityType: "erp_products",
-      relatedEntityId: p4,
-      createdAt: minutesAgo(40),
-      resolvedAt: minutesAgo(38),
-    },
-  ];
-
   return {
-    workspaceName,
-    workspaceSlug: "wacrm-ai-enterprise",
-    contacts,
-    channels,
-    conversations,
-    messages,
-    notes,
-    quickReplies,
-    templates,
-    members,
-    auditLogs,
+    workspaceName: workspaceName.trim() || "Usaha Saya",
+    workspaceSlug: "usaha-saya",
+    contacts: [],
+    channels: [],
+    conversations: [],
+    messages: {},
+    notes: {},
+    quickReplies: [],
+    templates: [],
+    members: [],
+    auditLogs: [],
     aiAgents,
-    aiKnowledge,
-    aiIncidents,
-    products,
-    suppliers,
-    stockMovements,
-    orders,
-    accountingEntries,
+    aiKnowledge: [],
+    aiIncidents: [],
+    products: [],
+    suppliers: [],
+    stockMovements: [],
+    orders: [],
+    accountingEntries: [],
   };
 }
 
 let memoryFallbackState: DemoState | null = null;
 
+function readSessionHintSafe(): CleanUserHint | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("wacrm_commercial_session_v42");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      businessName?: string;
+      displayName?: string;
+      email?: string;
+      phone?: string;
+      city?: string;
+    };
+    return {
+      businessName: parsed.businessName,
+      displayName: parsed.displayName,
+      email: parsed.email,
+      phone: parsed.phone,
+      city: parsed.city,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function loadDemoState(): DemoState {
+  const hint = readSessionHintSafe();
   if (typeof window === "undefined") {
-    if (!memoryFallbackState) memoryFallbackState = buildInitialDemoState();
+    if (!memoryFallbackState) memoryFallbackState = buildCleanWorkspaceState(hint?.businessName);
     return memoryFallbackState;
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return memoryFallbackState ?? buildInitialDemoState();
+    if (!raw) {
+      const clean = memoryFallbackState ?? buildCleanWorkspaceState(hint?.businessName);
+      return clean;
+    }
     const parsed = JSON.parse(raw) as DemoState;
     // Automatically append any newly released AI agents (e.g. v4.0.0 seo_growth) without losing user data
     if (Array.isArray(parsed.aiAgents)) {
@@ -1045,10 +156,21 @@ function loadDemoState(): DemoState {
           nextIdx += 1;
         }
       }
+    } else {
+      parsed.aiAgents = buildDefaultAiAgents().map((a, i) => ({
+        ...a,
+        id: `50000000-0000-4000-8000-00000000000${i + 1}`,
+      }));
     }
-    return parsed;
+
+    // Automatically scrub any built-in legacy demo/sample records while preserving 100% of user data
+    const scrubbed = scrubDemoWorkspaceState(parsed, hint);
+    if (scrubbed.changed) {
+      saveDemoState(scrubbed.state);
+    }
+    return scrubbed.state;
   } catch {
-    if (!memoryFallbackState) memoryFallbackState = buildInitialDemoState();
+    if (!memoryFallbackState) memoryFallbackState = buildCleanWorkspaceState(hint?.businessName);
     return memoryFallbackState;
   }
 }
@@ -1094,10 +216,11 @@ export function createDemoWorkspaceAdapter(): WorkspaceAdapter {
   let state = loadDemoState();
 
   const pushAudit = (action: string, resourceType: string, resourceId: string | null, details: Record<string, unknown> = {}) => {
+    const hint = readSessionHintSafe();
     state.auditLogs.unshift({
       id: String(Date.now()),
       actorUserId: state.members[0]?.userId ?? null,
-      actorName: state.members[0]?.displayName ?? "Admin Demo",
+      actorName: state.members[0]?.displayName ?? hint?.displayName ?? "Pemilik Usaha",
       action,
       resourceType,
       resourceId,
@@ -1323,11 +446,12 @@ export function createDemoWorkspaceAdapter(): WorkspaceAdapter {
       return { messageId: msg.id, status: "delivered" };
     },
     async addNote(conversationId, bodyText) {
+      const hint = readSessionHintSafe();
       const note: ConversationNoteRecord = {
         id: makeUuid(),
         conversationId,
         authorUserId: state.members[0]?.userId ?? null,
-        authorName: state.members[0]?.displayName ?? "Admin Demo",
+        authorName: state.members[0]?.displayName ?? hint?.displayName ?? "Pemilik Usaha",
         bodyText: bodyText.trim(),
         createdAt: new Date().toISOString(),
       };
@@ -1447,13 +571,33 @@ export function createDemoWorkspaceAdapter(): WorkspaceAdapter {
       state.templates = state.templates.filter((t) => t.id !== templateId);
       commit();
     },
+    async createMember(input) {
+      const cleanName = input.displayName.trim();
+      if (cleanName.length < 2) {
+        throw new Error("Nama anggota tim minimal 2 karakter.");
+      }
+      const member: TeamMemberRecord = {
+        id: makeUuid(),
+        userId: makeUuid(),
+        displayName: cleanName,
+        role: input.role,
+        status: input.status ?? "active",
+        createdAt: new Date().toISOString(),
+      };
+      state.members = [...state.members, member];
+      pushAudit("member.added", "organization_member", member.id, {
+        displayName: member.displayName,
+        role: member.role,
+      });
+      commit();
+      return member;
+    },
     async updateMember(memberId, input) {
       state.members = state.members.map((m) => (m.id === memberId ? { ...m, ...input } : m));
       pushAudit("member.updated", "organization_member", memberId, input);
       commit();
     },
     async deleteMember(memberId) {
-      if (state.members.length <= 1) throw new Error("Minimal satu anggota pemilik harus tetap ada.");
       state.members = state.members.filter((m) => m.id !== memberId);
       pushAudit("member.removed", "organization_member", memberId);
       commit();
@@ -1464,12 +608,18 @@ export function createDemoWorkspaceAdapter(): WorkspaceAdapter {
       commit();
     },
     async deleteWorkspace() {
-      state = buildInitialDemoState();
+      state = buildCleanWorkspaceState(readSessionHintSafe()?.businessName);
       commit();
     },
     async resetDemo() {
-      state = buildInitialDemoState();
+      state = buildCleanWorkspaceState(readSessionHintSafe()?.businessName);
       commit();
+    },
+    async scrubDemoDataOnly() {
+      const res = scrubDemoWorkspaceState(state, readSessionHintSafe());
+      state = res.state;
+      if (res.changed) commit();
+      return { removedCount: res.removedCount };
     },
 
     // =========================================================================

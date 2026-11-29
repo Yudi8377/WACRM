@@ -213,10 +213,10 @@ function SovereignAccountingSuiteInner({
     "statements" | "trial_balance" | "cashflow_tax" | "tax_ratios" | "ar_aging"
   >("statements");
   const [printScope, setPrintScope] = useState<"active_tab" | "full_bundle">("active_tab");
-  const [fixedAssetsIdr, setFixedAssetsIdr] = useState(25_000_000);
+  const [fixedAssetsIdr, setFixedAssetsIdr] = useState(0);
   const [operatingExpCustom, setOperatingExpCustom] = useState<string>("");
-  const [pph21PayrollIdr, setPph21PayrollIdr] = useState(450_000);
-  const [rentExpenseIdr, setRentExpenseIdr] = useState(2_500_000);
+  const [pph21PayrollIdr, setPph21PayrollIdr] = useState(0);
+  const [rentExpenseIdr, setRentExpenseIdr] = useState(0);
 
   const corp = useMemo(
     () =>
@@ -1061,36 +1061,8 @@ function SovereignErpSuiteInner({
     [products, orders],
   );
 
-  // BOM & Production recipes
-  const [boms, setBoms] = useState<ErpBomRecipe[]>(() => [
-    {
-      id: "bom-1",
-      sku: products[0]?.sku || "PKG-BUNDLE-01",
-      finishedProductName: `Paket Bundling ${products[0]?.name || "Produk Unggulan"}`,
-      batchQty: 20,
-      laborAndOverheadIdr: 320_000,
-      components: [
-        {
-          materialName: products[0]?.name || "Unit Produk Utama",
-          qtyPerBatch: 20,
-          unit: "pcs",
-          unitCostIdr: products[0]?.costPrice || 45_000,
-        },
-        {
-          materialName: "Box Premium + Bubble Wrap + Segel QR",
-          qtyPerBatch: 20,
-          unit: "set",
-          unitCostIdr: 6_500,
-        },
-        {
-          materialName: "Kartu Garansi & Stiker Brand",
-          qtyPerBatch: 20,
-          unit: "lbr",
-          unitCostIdr: 1_500,
-        },
-      ],
-    },
-  ]);
+  // BOM & Production recipes (empty by default until user creates a real recipe)
+  const [boms, setBoms] = useState<ErpBomRecipe[]>([]);
 
   // Stock Opname physical counts per productId
   const [physicalCounts, setPhysicalCounts] = useState<Record<string, number>>({});
@@ -1099,72 +1071,33 @@ function SovereignErpSuiteInner({
     [products, physicalCounts],
   );
 
-  // Vendor SLA Scorecard
-  const vendorSlaRows = useMemo(
-    () =>
-      computeVendorSlaScorecard([
-        {
-          vendorName: "PT Distribusi Nusantara Tbk",
-          poCount: 18,
-          onTimeDeliveryPct: 96,
-          defectRatePct: 0.4,
-          avgLeadTimeDays: 2,
-        },
-        {
-          vendorName: "CV Sumber Makmur Jaya",
-          poCount: 12,
-          onTimeDeliveryPct: 88,
-          defectRatePct: 1.2,
-          avgLeadTimeDays: 4,
-        },
-        {
-          vendorName: "PT Logistik Kemasan Prima",
-          poCount: 9,
-          onTimeDeliveryPct: 79,
-          defectRatePct: 2.1,
-          avgLeadTimeDays: 5,
-        },
-      ]),
-    [],
-  );
-
-  const [transfers, setTransfers] = useState<WarehouseTransferRecord[]>(() => [
-    {
-      id: "trf-1",
-      transferCode: "TRF-2026-001",
-      fromWarehouse: "Gudang Pusat Jakarta",
-      toWarehouse: "Cabang Surabaya",
-      sku: products[0]?.sku || "SKU-001",
-      productName: products[0]?.name || "Produk Utama",
-      qty: 25,
-      status: "in_transit",
-      createdAt: new Date().toISOString().slice(0, 10),
-    },
-  ]);
-  const [fromWh, setFromWh] = useState("Gudang Pusat Jakarta");
-  const [toWh, setToWh] = useState("Cabang Surabaya");
+  // Vendor SLA Scorecard (derived from real Purchase Orders created by the user)
+  const [transfers, setTransfers] = useState<WarehouseTransferRecord[]>([]);
+  const [fromWh, setFromWh] = useState("Gudang Utama");
+  const [toWh, setToWh] = useState("Gudang Cabang");
   const [trfSku, setTrfSku] = useState(products[0]?.sku || "");
-  const [trfQty, setTrfQty] = useState(15);
+  const [trfQty, setTrfQty] = useState(1);
 
-  const [posList, setPosList] = useState<CorporatePurchaseOrder[]>(() => {
-    const topReorder = intel[0];
-    if (!topReorder) return [];
-    return [
-      {
-        id: "po-1",
-        poNumber: "PO-CORP-2026-081",
-        supplierName: "PT Distribusi Nusantara Tbk",
-        sku: topReorder.sku,
-        productName: topReorder.name,
-        qtyOrdered: topReorder.eoqQty,
-        unitCostIdr: topReorder.costIdr,
-        totalCostIdr: topReorder.eoqQty * topReorder.costIdr,
-        etaDays: 4,
-        status: "approved",
-        createdAt: new Date().toISOString().slice(0, 10),
-      },
-    ];
-  });
+  const [posList, setPosList] = useState<CorporatePurchaseOrder[]>([]);
+
+  const vendorSlaRows = useMemo(() => {
+    const byVendor = new Map<string, { poCount: number; etaTotal: number }>();
+    for (const po of posList) {
+      const curr = byVendor.get(po.supplierName) ?? { poCount: 0, etaTotal: 0 };
+      curr.poCount += 1;
+      curr.etaTotal += Math.max(1, po.etaDays);
+      byVendor.set(po.supplierName, curr);
+    }
+    return computeVendorSlaScorecard(
+      Array.from(byVendor.entries()).map(([vendorName, agg]) => ({
+        vendorName,
+        poCount: agg.poCount,
+        onTimeDeliveryPct: 100,
+        defectRatePct: 0,
+        avgLeadTimeDays: Math.round(agg.etaTotal / Math.max(1, agg.poCount)),
+      })),
+    );
+  }, [posList]);
 
   function handleAddTransfer() {
     const prod = products.find((p) => p.sku === trfSku) ?? products[0];
@@ -1910,45 +1843,11 @@ function SovereignCrmSuiteInner({
     [contacts, orders],
   );
 
-  const [deals, setDeals] = useState<CorporatePipelineDeal[]>(() => [
-    {
-      id: "deal-1",
-      title: "Kontrak Suplai Grosir Q4 (500 Paket)",
-      companyName: contacts[0]?.company || "PT Maju Bersama Abadi",
-      contactName: contacts[0]?.displayName || "Rina Kartika",
-      valueIdr: 45_000_000,
-      stage: "negotiation",
-      probabilityPct: 85,
-      owner: "Account Director",
-      nextAction: "Kirim Draft MoU & Invoice DP 30% via WA",
-    },
-    {
-      id: "deal-2",
-      title: "Kemitraan Reseller Wilayah Jawa Timur",
-      companyName: contacts[1]?.company || "CV Berkah Niaga",
-      contactName: contacts[1]?.displayName || "Budi Santoso",
-      valueIdr: 22_500_000,
-      stage: "proposal",
-      probabilityPct: 65,
-      owner: "Sales B2B",
-      nextAction: "Presentasi margin grosir & katalog PDF",
-    },
-    {
-      id: "deal-3",
-      title: "Corporate Hampers & Loyalty Program",
-      companyName: "PT Sinergi Digital Nusantara",
-      contactName: "Siti Rahma",
-      valueIdr: 18_000_000,
-      stage: "qualified",
-      probabilityPct: 40,
-      owner: "Enterprise AE",
-      nextAction: "Kirim sampel produk & penawaran paket",
-    },
-  ]);
+  const [deals, setDeals] = useState<CorporatePipelineDeal[]>([]);
 
   const [newDealTitle, setNewDealTitle] = useState("");
   const [newDealCompany, setNewDealCompany] = useState("");
-  const [newDealValue, setNewDealValue] = useState(15_000_000);
+  const [newDealValue, setNewDealValue] = useState(0);
 
   const stageOrder: DealStage[] = ["lead", "qualified", "proposal", "negotiation", "won"];
   const totalPipeline = deals.reduce((s, d) => s + d.valueIdr, 0);

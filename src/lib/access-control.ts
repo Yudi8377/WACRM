@@ -1,4 +1,4 @@
-import type { AiAgentKey, AppEditionId, MemberRole } from "@/lib/crm-types";
+import type { AiAgentKey, AppEditionId, MemberRole, VillageSectorId } from "@/lib/crm-types";
 import {
   APP_EDITIONS,
   editionHasFeature,
@@ -322,7 +322,15 @@ export interface CommercialUserSession {
   email: string;
   displayName: string;
   businessName: string;
+  phone?: string;
   city?: string;
+  address?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: VillageSectorId;
   role: MemberRole;
   editionId: AppEditionId;
   authProvider: "cloud_neon" | "workspace_local";
@@ -510,6 +518,13 @@ export interface LocalCommercialAccount {
   editionId: AppEditionId;
   passwordHash: string;
   city?: string;
+  address?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: VillageSectorId;
   trialStartedAt?: string;
   trialEndsAt?: string;
   trialEditionId?: "pro" | "enterprise" | "sovereign" | null;
@@ -637,6 +652,13 @@ export function registerLocalCommercialAccount(input: {
   businessName: string;
   phone?: string;
   city?: string;
+  address?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: VillageSectorId;
   platform?: "web" | "android";
   editionId?: AppEditionId;
 }): { ok: boolean; account?: LocalCommercialAccount; error?: string } {
@@ -664,13 +686,22 @@ export function registerLocalCommercialAccount(input: {
   const trialEnds =
     trialDays > 0 ? new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000).toISOString() : undefined;
 
+  const cleanKab = input.kabupaten?.trim() || "";
+  const cleanCity = cleanKab || input.city?.trim() || "";
   const account: LocalCommercialAccount = {
     id: `local-${Date.now()}`,
     email: normalizedEmail,
     displayName: input.displayName.trim() || normalizedEmail.split("@")[0],
     businessName: input.businessName.trim() || "Usaha Baru WACRM",
     phone: input.phone?.trim() || "",
-    city: input.city?.trim() || "Indonesia",
+    city: cleanCity,
+    address: input.address?.trim() || "",
+    villageName: input.villageName?.trim() || "",
+    dusun: input.dusun?.trim() || "",
+    kecamatan: input.kecamatan?.trim() || "",
+    kabupaten: cleanKab || cleanCity,
+    provinsi: input.provinsi?.trim() || "",
+    businessSector: input.businessSector,
     role: "owner",
     editionId: chosenEdition,
     passwordHash: hashCommercialPassword(normalizedEmail, input.password),
@@ -720,7 +751,7 @@ export function resetLocalCommercialPassword(
       id: `local-recovered-${Date.now()}`,
       email: normalizedEmail,
       displayName: normalizedEmail.split("@")[0] || "Pengguna WACRM",
-      businessName: "Toko Berkah Nusantara",
+      businessName: "Usaha Saya",
       role: "owner",
       editionId: "starter",
       passwordHash: hashCommercialPassword(normalizedEmail, newPassword),
@@ -820,6 +851,13 @@ export function upsertLocalCommercialAccountFromCloud(input: {
   businessName: string;
   phone?: string;
   city?: string;
+  address?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: VillageSectorId;
   role?: MemberRole;
   editionId: AppEditionId;
   hasPaidLicense?: boolean;
@@ -838,9 +876,16 @@ export function upsertLocalCommercialAccountFromCloud(input: {
     id: existing?.id || input.id || `cloud-${Date.now()}`,
     email: normalizedEmail,
     displayName: input.displayName || existing?.displayName || normalizedEmail.split("@")[0],
-    businessName: input.businessName || existing?.businessName || "Toko WACRM",
+    businessName: input.businessName || existing?.businessName || "Usaha Saya",
     phone: input.phone ?? existing?.phone ?? "",
-    city: input.city ?? existing?.city ?? "Indonesia",
+    city: input.kabupaten || input.city || existing?.city || "",
+    address: input.address ?? existing?.address ?? "",
+    villageName: input.villageName ?? existing?.villageName ?? "",
+    dusun: input.dusun ?? existing?.dusun ?? "",
+    kecamatan: input.kecamatan ?? existing?.kecamatan ?? "",
+    kabupaten: input.kabupaten ?? existing?.kabupaten ?? "",
+    provinsi: input.provinsi ?? existing?.provinsi ?? "",
+    businessSector: input.businessSector ?? existing?.businessSector,
     role: input.role ?? existing?.role ?? "owner",
     editionId: input.editionId || existing?.editionId || "starter",
     passwordHash: input.password

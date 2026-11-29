@@ -148,7 +148,7 @@ export function TenantChangesView({
               Notifikasi &amp; Log Perubahan Data Pelanggan (Before &rarr; After Diff)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-300">
-              Setiap kali pelanggan mengubah <strong>Nama Usaha, PIC, WhatsApp, Kota, NPWP, Alamat, Custom Domain, Data Sensus UMKM Desa, maupun Reset Kata Sandi</strong> di aplikasi WACRM, sistem otomatis merekam perbandingan nilai lama vs baru agar Super Admin dapat langsung meninjau, memverifikasi, atau menerapkannya ke Master Data &amp; Lisensi.
+              Setiap kali pelanggan mengubah <strong>Nama Usaha, PIC, WhatsApp, Domisili Usaha (Desa/Kecamatan/Kabupaten/Provinsi), NPWP, Alamat, Custom Domain, maupun Reset Kata Sandi</strong> di aplikasi WACRM, sistem otomatis merekam perbandingan nilai lama vs baru dan memperbarui Sensus UMKM berdasarkan domisili usaha secara real-time.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -48,6 +48,7 @@ import {
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
 import type { AppEditionId, ContactRecord, StoreBusinessProfile } from "@/lib/crm-types";
+import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { editionHasFeature, getEditionById, saveTenantEdition } from "@/lib/editions";
 import {
   clearLegacyUnscopedLicenseStorage,
@@ -299,12 +300,30 @@ export function WorkspaceApp({
 
   useEffect(() => {
     let active = true;
+    // Automatically & non-destructively scrub any built-in sample/demo data
+    // from existing or fresh installations while preserving 100% of user data.
+    scrubAllClientStorageDemoData(adapter.tenantId, {
+      businessName: commercialUser?.businessName,
+      displayName: commercialUser?.displayName,
+      email: commercialUser?.email,
+      phone: commercialUser?.phone,
+      city: commercialUser?.kabupaten || commercialUser?.city,
+      address: commercialUser?.address,
+      villageName: commercialUser?.villageName,
+      dusun: commercialUser?.dusun,
+      kecamatan: commercialUser?.kecamatan,
+      kabupaten: commercialUser?.kabupaten,
+      provinsi: commercialUser?.provinsi,
+      businessSector: commercialUser?.businessSector,
+    });
+
     adapter
       .loadAll()
       .then((next) => {
         if (!active) return;
+        const cleanProfile = loadStoreProfile(adapter.tenantId, next.workspaceName);
         setSnapshot(next);
-        setStoreProfile(loadStoreProfile(adapter.tenantId, next.workspaceName));
+        setStoreProfile(cleanProfile);
         setError("");
       })
       .catch((err) => {

@@ -50,7 +50,8 @@ import {
   type CommercialUserSession,
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
-import { formatIdr } from "@/lib/crm-types";
+import { formatIdr, type VillageSectorId } from "@/lib/crm-types";
+import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { createDemoWorkspaceAdapter } from "@/lib/demo-store";
 import { APP_EDITIONS, saveTenantEdition } from "@/lib/editions";
 import { clearLegacyUnscopedLicenseStorage } from "@/lib/license-crypto";
@@ -96,7 +97,12 @@ export function CommercialAuthGate({
   const [regName, setRegName] = useState("");
   const [regBusiness, setRegBusiness] = useState("");
   const [regPhone, setRegPhone] = useState("");
-  const [regCity, setRegCity] = useState("Kediri, Jawa Timur");
+  const [regVillageName, setRegVillageName] = useState("");
+  const [regDusun, setRegDusun] = useState("");
+  const [regKecamatan, setRegKecamatan] = useState("");
+  const [regKabupaten, setRegKabupaten] = useState("");
+  const [regProvinsi, setRegProvinsi] = useState("");
+  const [regSector, setRegSector] = useState<VillageSectorId>("perdagangan_warung");
   const [regEdition, setRegEdition] = useState<"starter" | "pro" | "enterprise">("starter");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -197,13 +203,47 @@ export function CommercialAuthGate({
     }
     saveCommercialSession(normalizedSession);
     saveTenantEdition(adapter.tenantId, strictEdition);
+
+    // Automatically remove any built-in sample/demo data while preserving 100% of user data
+    scrubAllClientStorageDemoData(adapter.tenantId, {
+      businessName: normalizedSession.businessName,
+      displayName: normalizedSession.displayName,
+      email: normalizedSession.email,
+      phone: normalizedSession.phone,
+      city: normalizedSession.kabupaten || normalizedSession.city,
+      address: normalizedSession.address,
+      villageName: normalizedSession.villageName,
+      dusun: normalizedSession.dusun,
+      kecamatan: normalizedSession.kecamatan,
+      kabupaten: normalizedSession.kabupaten,
+      provinsi: normalizedSession.provinsi,
+      businessSector: normalizedSession.businessSector,
+    });
+
     if (normalizedSession.businessName) {
-      const store = loadStoreProfile(adapter.tenantId);
+      const store = loadStoreProfile(adapter.tenantId, normalizedSession.businessName);
+      const composedAddress = [
+        normalizedSession.dusun,
+        normalizedSession.villageName,
+        normalizedSession.kecamatan,
+        normalizedSession.kabupaten || normalizedSession.city,
+        normalizedSession.provinsi,
+      ]
+        .filter((part) => Boolean(part && part.trim()))
+        .join(", ");
       saveStoreProfile(adapter.tenantId, {
         ...store,
-        businessName: normalizedSession.businessName,
-        email: normalizedSession.email,
-        address: normalizedSession.city || store.address,
+        businessName: store.businessName?.trim() || normalizedSession.businessName,
+        email: store.email?.trim() || normalizedSession.email,
+        phone: store.phone?.trim() || normalizedSession.phone || "",
+        address: store.address?.trim() || normalizedSession.address || composedAddress || "",
+        city: store.city?.trim() || normalizedSession.kabupaten || normalizedSession.city || "",
+        villageName: store.villageName?.trim() || normalizedSession.villageName || "",
+        dusun: store.dusun?.trim() || normalizedSession.dusun || "",
+        kecamatan: store.kecamatan?.trim() || normalizedSession.kecamatan || "",
+        kabupaten: store.kabupaten?.trim() || normalizedSession.kabupaten || normalizedSession.city || "",
+        provinsi: store.provinsi?.trim() || normalizedSession.provinsi || "",
+        businessSector: store.businessSector || normalizedSession.businessSector,
       });
     }
     setSession(normalizedSession);
@@ -290,6 +330,13 @@ export function CommercialAuthGate({
             email: string;
             phone?: string;
             city?: string;
+            address?: string;
+            villageName?: string;
+            dusun?: string;
+            kecamatan?: string;
+            kabupaten?: string;
+            provinsi?: string;
+            businessSector?: VillageSectorId;
             editionId: "starter" | "pro" | "enterprise" | "sovereign";
             licenseStatus: string;
             licenseKey?: string | null;
@@ -309,6 +356,13 @@ export function CommercialAuthGate({
               businessName: t.businessName,
               phone: t.phone,
               city: t.city,
+              address: t.address,
+              villageName: t.villageName,
+              dusun: t.dusun,
+              kecamatan: t.kecamatan,
+              kabupaten: t.kabupaten,
+              provinsi: t.provinsi,
+              businessSector: t.businessSector,
               role: "owner",
               editionId: t.editionId,
               hasPaidLicense: hasPaid,
@@ -322,7 +376,15 @@ export function CommercialAuthGate({
               email: cached.email,
               displayName: cached.displayName,
               businessName: cached.businessName,
+              phone: cached.phone,
               city: cached.city,
+              address: cached.address,
+              villageName: cached.villageName,
+              dusun: cached.dusun,
+              kecamatan: cached.kecamatan,
+              kabupaten: cached.kabupaten,
+              provinsi: cached.provinsi,
+              businessSector: cached.businessSector,
               role: cached.role,
               editionId: cached.editionId,
               authProvider: "cloud_neon",
@@ -421,7 +483,20 @@ export function CommercialAuthGate({
       const cleanName = regName.trim();
       const cleanBusiness = regBusiness.trim();
       const cleanPhone = regPhone.trim();
-      const cleanCity = regCity.trim() || "Indonesia";
+      const cleanVillage = regVillageName.trim();
+      const cleanDusun = regDusun.trim();
+      const cleanKecamatan = regKecamatan.trim();
+      const cleanKabupaten = regKabupaten.trim();
+      const cleanProvinsi = regProvinsi.trim();
+      const cleanCity = cleanKabupaten || cleanKecamatan || cleanVillage || "Indonesia";
+      const composedAddress = [cleanDusun, cleanVillage, cleanKecamatan, cleanKabupaten, cleanProvinsi]
+        .filter(Boolean)
+        .join(", ");
+
+      if (!cleanVillage || !cleanKabupaten) {
+        setError("Mohon lengkapi Domisili Usaha (minimal Desa/Kelurahan dan Kabupaten/Kota).");
+        return;
+      }
 
       // 1. Register local account (Starter UMKM Gratis Selamanya / Growth Pro 14d Trial / Enterprise 7d Trial)
       const localRes = registerLocalCommercialAccount({
@@ -429,6 +504,13 @@ export function CommercialAuthGate({
         businessName: cleanBusiness,
         phone: cleanPhone,
         city: cleanCity,
+        address: composedAddress,
+        villageName: cleanVillage,
+        dusun: cleanDusun,
+        kecamatan: cleanKecamatan,
+        kabupaten: cleanKabupaten,
+        provinsi: cleanProvinsi,
+        businessSector: regSector,
         email: cleanEmail,
         password: regPassword,
         platform: clientPlatform,
@@ -440,7 +522,7 @@ export function CommercialAuthGate({
         return;
       }
 
-      // 2. Sync new user registration immediately to Neon PostgreSQL & WACRM Publisher HQ!
+      // 2. Sync new user registration & business domicile immediately to Neon PostgreSQL & Publisher HQ!
       let syncedTrialEndsAt = localRes.account.trialEndsAt;
       try {
         const regApiRes = await fetch("/api/auth/register-tenant", {
@@ -452,6 +534,13 @@ export function CommercialAuthGate({
             email: cleanEmail,
             phone: cleanPhone,
             city: cleanCity,
+            address: composedAddress,
+            villageName: cleanVillage,
+            dusun: cleanDusun,
+            kecamatan: cleanKecamatan,
+            kabupaten: cleanKabupaten,
+            provinsi: cleanProvinsi,
+            businessSector: regSector,
             platform: clientPlatform,
             editionId: regEdition,
             password: regPassword,
@@ -489,7 +578,15 @@ export function CommercialAuthGate({
         email: localRes.account.email,
         displayName: localRes.account.displayName,
         businessName: localRes.account.businessName,
+        phone: cleanPhone,
         city: cleanCity,
+        address: composedAddress,
+        villageName: cleanVillage,
+        dusun: cleanDusun,
+        kecamatan: cleanKecamatan,
+        kabupaten: cleanKabupaten,
+        provinsi: cleanProvinsi,
+        businessSector: regSector,
         role: "owner",
         editionId: localRes.account.editionId,
         authProvider: provider,
@@ -950,16 +1047,77 @@ export function CommercialAuthGate({
                     </label>
                   </div>
 
-                  <label className="block text-xs font-semibold text-[#333333]">
-                    Kota / Daerah Usaha *
-                    <input
-                      required
-                      value={regCity}
-                      onChange={(e) => setRegCity(e.target.value)}
-                      placeholder="Contoh: Kediri, Jawa Timur / Jakarta / Bandung"
-                      className="made-input mt-1"
-                    />
-                  </label>
+                  <div className="space-y-2.5 rounded-xl border border-zinc-200 bg-[#F9FBFA] p-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A61]">
+                      Domisili Usaha
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Desa / Kelurahan *
+                        <input
+                          required
+                          value={regVillageName}
+                          onChange={(e) => setRegVillageName(e.target.value)}
+                          placeholder="Contoh: Desa Sukorejo / Kel. Mojoroto"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Kecamatan *
+                        <input
+                          required
+                          value={regKecamatan}
+                          onChange={(e) => setRegKecamatan(e.target.value)}
+                          placeholder="Contoh: Kec. Wates / Kec. Lowokwaru"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Kabupaten / Kota *
+                        <input
+                          required
+                          value={regKabupaten}
+                          onChange={(e) => setRegKabupaten(e.target.value)}
+                          placeholder="Contoh: Kab. Kediri / Kota Surabaya"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Provinsi
+                        <input
+                          value={regProvinsi}
+                          onChange={(e) => setRegProvinsi(e.target.value)}
+                          placeholder="Contoh: Jawa Timur / Jawa Barat"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Dusun / RW / Alamat Lengkap
+                        <input
+                          value={regDusun}
+                          onChange={(e) => setRegDusun(e.target.value)}
+                          placeholder="Contoh: Jl. Merdeka No. 12 / Dusun Krajan"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Sektor Usaha
+                        <select
+                          value={regSector}
+                          onChange={(e) => setRegSector(e.target.value as VillageSectorId)}
+                          className="made-input mt-1"
+                        >
+                          <option value="perdagangan_warung">Perdagangan, Toko &amp; Warung</option>
+                          <option value="olahan_pangan">Olahan Pangan &amp; Kuliner</option>
+                          <option value="pertanian">Pertanian &amp; Perkebunan</option>
+                          <option value="peternakan_perikanan">Peternakan &amp; Perikanan</option>
+                          <option value="kerajinan_konveksi">Kerajinan, Konveksi &amp; Fashion</option>
+                          <option value="jasa_wisata">Jasa, Bengkel &amp; Wisata</option>
+                          <option value="bumdes_koperasi">BUMDes &amp; Koperasi</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
 
                   <div className="space-y-1.5">
                     <span className="block text-xs font-semibold text-[#333333]">

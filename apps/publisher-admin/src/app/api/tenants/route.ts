@@ -12,6 +12,12 @@ export interface LiveRegisteredTenant {
   email: string;
   phone: string;
   city: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: string;
   npwp?: string;
   address?: string;
   tagline?: string;

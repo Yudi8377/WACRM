@@ -9,14 +9,15 @@ import {
   Fingerprint,
   Globe,
   KeyRound,
-  Landmark,
   Lock,
   RotateCcw,
   Save,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Store,
   Trash2,
+  UserPlus,
   Users,
 } from "lucide-react";
 import {
@@ -42,13 +43,13 @@ import {
   loadCompanionFabVisible,
   saveCompanionFabVisible,
 } from "@/lib/warm-voice";
+import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import type {
   AppEditionId,
   MemberRole,
   StoreBusinessProfile,
   TeamMemberRecord,
   VillageSectorId,
-  VillageUmkmProfile,
 } from "@/lib/crm-types";
 import type { WorkspaceAdapter } from "@/lib/workspace-adapter";
 
@@ -91,6 +92,22 @@ export function SettingsView({
   const [email, setEmail] = useState(storeProfile.email);
   const [address, setAddress] = useState(storeProfile.address);
   const [city, setCity] = useState(storeProfile.city);
+  const [villageName, setVillageName] = useState(
+    storeProfile.villageName ?? commercialUser?.villageName ?? "",
+  );
+  const [dusun, setDusun] = useState(storeProfile.dusun ?? commercialUser?.dusun ?? "");
+  const [kecamatan, setKecamatan] = useState(
+    storeProfile.kecamatan ?? commercialUser?.kecamatan ?? "",
+  );
+  const [kabupaten, setKabupaten] = useState(
+    storeProfile.kabupaten ?? commercialUser?.kabupaten ?? storeProfile.city ?? "",
+  );
+  const [provinsi, setProvinsi] = useState(
+    storeProfile.provinsi ?? commercialUser?.provinsi ?? "",
+  );
+  const [businessSector, setBusinessSector] = useState<VillageSectorId>(
+    storeProfile.businessSector ?? commercialUser?.businessSector ?? "perdagangan_warung",
+  );
   const [taxId, setTaxId] = useState(storeProfile.taxId);
   const [defaultCourier, setDefaultCourier] = useState(storeProfile.defaultCourier);
   const [invoiceFooter, setInvoiceFooter] = useState(storeProfile.invoiceFooter);
@@ -102,44 +119,9 @@ export function SettingsView({
   const [dedicatedDbRegion, setDedicatedDbRegion] = useState(
     storeProfile.sovereignConfig?.dedicatedDbRegion ?? "ap-southeast-1 (Singapore)",
   );
-  // Village Program (Program Desa Digital — Sensus UMKM & Tenaga Kerja)
-  const [villageCode, setVillageCode] = useState(storeProfile.villageProfile?.villageCode ?? "");
-  const [villageName, setVillageName] = useState(storeProfile.villageProfile?.villageName ?? "");
-  const [villageDusun, setVillageDusun] = useState(storeProfile.villageProfile?.dusun ?? "Dusun Krajan");
-  const [villageKecamatan, setVillageKecamatan] = useState(storeProfile.villageProfile?.kecamatan ?? "");
-  const [villageKabupaten, setVillageKabupaten] = useState(storeProfile.villageProfile?.kabupaten ?? "Kab. Kediri");
-  const [villageSector, setVillageSector] = useState<VillageSectorId>(
-    storeProfile.villageProfile?.sector ?? "olahan_pangan",
-  );
-  const [villageMainProduct, setVillageMainProduct] = useState(
-    storeProfile.villageProfile?.mainProduct ?? "",
-  );
-  const [permanentWorkers, setPermanentWorkers] = useState(
-    String(storeProfile.villageProfile?.permanentWorkers ?? Math.max(1, members.length)),
-  );
-  const [seasonalWorkers, setSeasonalWorkers] = useState(
-    String(storeProfile.villageProfile?.seasonalWorkers ?? 0),
-  );
-  const [femaleWorkers, setFemaleWorkers] = useState(
-    String(storeProfile.villageProfile?.femaleWorkers ?? 0),
-  );
-  const [monthlyPayrollIdr, setMonthlyPayrollIdr] = useState(
-    String(storeProfile.villageProfile?.monthlyPayrollIdr ?? 0),
-  );
-  const [monthlyCapacityUnits, setMonthlyCapacityUnits] = useState(
-    String(storeProfile.villageProfile?.monthlyCapacityUnits ?? 0),
-  );
-  const [hasNib, setHasNib] = useState(Boolean(storeProfile.villageProfile?.hasNib));
-  const [hasPirt, setHasPirt] = useState(Boolean(storeProfile.villageProfile?.hasPirt));
-  const [hasHalal, setHasHalal] = useState(Boolean(storeProfile.villageProfile?.hasHalal));
-  const [hasQris, setHasQris] = useState(Boolean(storeProfile.villageProfile?.hasQris));
-  const [needsKurFinancing, setNeedsKurFinancing] = useState(
-    Boolean(storeProfile.villageProfile?.needsKurFinancing),
-  );
-  const [syncingVillage, setSyncingVillage] = useState(false);
-  const [villageSyncedAt, setVillageSyncedAt] = useState<string | null>(
-    storeProfile.villageProfile?.syncedAt ?? null,
-  );
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberRole, setNewMemberRole] = useState<MemberRole>("agent");
+  const [addingMember, setAddingMember] = useState(false);
   const [saving, setSaving] = useState(false);
   const [biometricCap, setBiometricCap] = useState<BiometricCapability | null>(null);
   const [enrolledBio, setEnrolledBio] = useState<EnrolledBiometricProfile | null>(null);
@@ -338,6 +320,7 @@ export function SettingsView({
     if (!businessName.trim()) return;
     setSaving(true);
     try {
+      const resolvedCity = kabupaten.trim() || city.trim();
       const next: StoreBusinessProfile = {
         ...storeProfile,
         businessName: businessName.trim(),
@@ -345,7 +328,13 @@ export function SettingsView({
         phone: phone.trim(),
         email: email.trim(),
         address: address.trim(),
-        city: city.trim(),
+        city: resolvedCity,
+        villageName: villageName.trim(),
+        dusun: dusun.trim(),
+        kecamatan: kecamatan.trim(),
+        kabupaten: kabupaten.trim() || resolvedCity,
+        provinsi: provinsi.trim(),
+        businessSector,
         taxId: taxId.trim(),
         defaultCourier: defaultCourier.trim() || "JNE Reguler",
         invoiceFooter: invoiceFooter.trim(),
@@ -366,7 +355,7 @@ export function SettingsView({
         await onRefresh();
       }
 
-      // Sync customer profile changes automatically to Neon + notify Publisher HQ real-time
+      // Sync customer profile & business domicile silently to Neon + Publisher HQ
       const syncEmail = (commercialUser?.email || email || storeProfile.email || "").trim();
       if (syncEmail && syncEmail.includes("@")) {
         void fetch("/api/tenant/profile-sync", {
@@ -378,6 +367,12 @@ export function SettingsView({
             fullName: commercialUser?.displayName || next.businessName,
             phone: next.phone,
             city: next.city,
+            villageName: next.villageName ?? "",
+            dusun: next.dusun ?? "",
+            kecamatan: next.kecamatan ?? "",
+            kabupaten: next.kabupaten ?? "",
+            provinsi: next.provinsi ?? "",
+            businessSector: next.businessSector ?? "",
             npwp: next.taxId,
             address: next.address,
             tagline: next.businessTagline,
@@ -386,6 +381,12 @@ export function SettingsView({
               businessName: storeProfile.businessName,
               phone: storeProfile.phone,
               city: storeProfile.city,
+              villageName: storeProfile.villageName ?? "",
+              dusun: storeProfile.dusun ?? "",
+              kecamatan: storeProfile.kecamatan ?? "",
+              kabupaten: storeProfile.kabupaten ?? "",
+              provinsi: storeProfile.provinsi ?? "",
+              businessSector: storeProfile.businessSector ?? "",
               npwp: storeProfile.taxId,
               address: storeProfile.address,
               tagline: storeProfile.businessTagline,
@@ -396,7 +397,7 @@ export function SettingsView({
       }
 
       onToast(
-        "Profil Toko & Usaha disimpan! Seluruh Invoice, Label Pengiriman QR & Laporan kini memakai identitas usaha Anda.",
+        "Profil Toko & Domisili Usaha disimpan! Seluruh Invoice, Label Pengiriman QR & Laporan kini memakai identitas usaha Anda.",
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Gagal menyimpan profil usaha.", "error");
@@ -405,86 +406,34 @@ export function SettingsView({
     }
   }
 
-  async function handleSaveVillageProfile(e: FormEvent) {
+  async function handleAddMember(e: FormEvent) {
     e.preventDefault();
-    const cleanCode = villageCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
-    if (cleanCode.length < 3 || !villageName.trim()) {
-      onToast("Isi Kode Desa (min. 3 karakter) dan Nama Desa terlebih dahulu.", "error");
+    if (!adapter.createMember) return;
+    if (!seatQuota.canAddMore) {
+      onToast("Kuota kursi anggota tim penuh. Upgrade paket lisensi untuk menambah anggota.", "error");
+      onUpgradeRequest?.();
       return;
     }
-    const perm = Math.max(0, Number.parseInt(permanentWorkers, 10) || 0);
-    const seas = Math.max(0, Number.parseInt(seasonalWorkers, 10) || 0);
-    const fem = Math.min(perm + seas, Math.max(0, Number.parseInt(femaleWorkers, 10) || 0));
-    const payroll = Math.max(0, Number.parseInt(monthlyPayrollIdr, 10) || 0);
-    const capUnits = Math.max(0, Number.parseInt(monthlyCapacityUnits, 10) || 0);
-    const nowIso = new Date().toISOString();
-
-    const vp: VillageUmkmProfile = {
-      villageCode: cleanCode,
-      villageName: villageName.trim(),
-      dusun: villageDusun.trim() || "Dusun Krajan",
-      kecamatan: villageKecamatan.trim(),
-      kabupaten: villageKabupaten.trim(),
-      sector: villageSector,
-      mainProduct: villageMainProduct.trim() || businessTagline.trim() || "Produk Unggulan Desa",
-      permanentWorkers: perm,
-      seasonalWorkers: seas,
-      femaleWorkers: fem,
-      monthlyPayrollIdr: payroll,
-      monthlyCapacityUnits: capUnits,
-      hasNib,
-      hasPirt,
-      hasHalal,
-      hasQris,
-      needsKurFinancing,
-      syncedAt: nowIso,
-    };
-
-    setSyncingVillage(true);
+    const cleanName = newMemberName.trim();
+    if (cleanName.length < 2) {
+      onToast("Masukkan nama anggota tim minimal 2 karakter.", "error");
+      return;
+    }
+    setAddingMember(true);
     try {
-      const nextStore: StoreBusinessProfile = {
-        ...storeProfile,
-        villageProfile: vp,
-      };
-      onSaveStoreProfile(nextStore);
-
-      const activeEmail = (
-        commercialUser?.email ||
-        email ||
-        storeProfile.email ||
-        `${businessName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "umkm"}@desa.wacrm.id`
-      ).trim();
-
-      const res = await fetch("/api/village/profile", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: activeEmail,
-          businessName: businessName.trim() || storeProfile.businessName,
-          ownerName: commercialUser?.displayName || businessName.trim(),
-          phone: phone.trim() || storeProfile.phone,
-          editionId,
-          ...vp,
-        }),
+      await adapter.createMember({
+        displayName: cleanName,
+        role: newMemberRole,
+        status: "active",
       });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errData?.error || `HTTP ${res.status}`);
-      }
-      setVillageCode(cleanCode);
-      setVillageSyncedAt(nowIso);
-      onToast(
-        `Profil UMKM Desa (${cleanCode} · ${vp.villageName}) berhasil disimpan & disinkronkan ke Command Center Desa & M11 Sensus UMKM!`,
-      );
+      setNewMemberName("");
+      setNewMemberRole("agent");
+      await onRefresh();
+      onToast(`Anggota tim "${cleanName}" berhasil ditambahkan.`);
     } catch (err) {
-      onToast(
-        err instanceof Error
-          ? `Tersimpan lokal, namun sinkronisasi cloud tertunda: ${err.message}`
-          : "Profil Desa tersimpan secara lokal.",
-        "error",
-      );
+      onToast(err instanceof Error ? err.message : "Gagal menambahkan anggota tim.", "error");
     } finally {
-      setSyncingVillage(false);
+      setAddingMember(false);
     }
   }
 
@@ -525,12 +474,37 @@ export function SettingsView({
     }
   }
 
+  async function handleScrubDemoOnly() {
+    const report = scrubAllClientStorageDemoData(adapter.tenantId, {
+      businessName: businessName || commercialUser?.businessName,
+      displayName: commercialUser?.displayName,
+      email: commercialUser?.email || email,
+      phone,
+      city: kabupaten || city,
+      address,
+      villageName,
+      dusun,
+      kecamatan,
+      kabupaten,
+      provinsi,
+      businessSector,
+    });
+    const wsRes = adapter.scrubDemoDataOnly ? await adapter.scrubDemoDataOnly() : { removedCount: 0 };
+    await onRefresh();
+    const total = report.totalRemoved + wsRes.removedCount;
+    onToast(
+      total > 0
+        ? `${total} data contoh bawaan dibersihkan. Seluruh data yang Anda input tetap aman.`
+        : "Workspace sudah bersih — tidak ada data contoh bawaan tersisa.",
+    );
+  }
+
   async function handleResetDemo() {
     if (!adapter.resetDemo) return;
-    if (!window.confirm("Kembalikan data contoh lokal ke kondisi awal?")) return;
+    if (!window.confirm("Kosongkan seluruh data workspace lokal ke kondisi bersih (tanpa data contoh)?")) return;
     await adapter.resetDemo();
     await onRefresh();
-    onToast("Data contoh telah direset ke kondisi awal.");
+    onToast("Workspace telah dikosongkan ke kondisi bersih siap pakai.");
   }
 
   const canManage = currentRole === "owner" || currentRole === "admin";
@@ -779,7 +753,7 @@ export function SettingsView({
                   maxLength={120}
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="Contoh: Toko Berkah Nusantara"
+                  placeholder="Contoh: Toko Maju Bersama"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-normal text-slate-900 focus:border-emerald-500 focus:outline-none"
                 />
               </label>
@@ -800,7 +774,7 @@ export function SettingsView({
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+62 812-3456-7890"
+                  placeholder="08xxxxxxxxxx"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900"
                 />
               </label>
@@ -810,7 +784,7 @@ export function SettingsView({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="cs@tokoanda.id"
+                  placeholder="cs@usahaanda.id"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900"
                 />
               </label>
@@ -819,10 +793,82 @@ export function SettingsView({
                 <input
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Kota Kediri"
+                  placeholder="Contoh: Surabaya / Kediri"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900"
                 />
               </label>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                Domisili Usaha
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block font-semibold text-slate-700">
+                  Desa / Kelurahan
+                  <input
+                    value={villageName}
+                    onChange={(e) => setVillageName(e.target.value)}
+                    placeholder="Contoh: Desa Sukorejo / Kel. Mojoroto"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Dusun / Lingkungan / RW
+                  <input
+                    value={dusun}
+                    onChange={(e) => setDusun(e.target.value)}
+                    placeholder="Contoh: Dusun Krajan / RW 03"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Kecamatan
+                  <input
+                    value={kecamatan}
+                    onChange={(e) => setKecamatan(e.target.value)}
+                    placeholder="Contoh: Kec. Wates"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Kabupaten / Kota
+                  <input
+                    value={kabupaten}
+                    onChange={(e) => {
+                      setKabupaten(e.target.value);
+                      if (!city.trim()) setCity(e.target.value);
+                    }}
+                    placeholder="Contoh: Kab. Kediri / Kota Surabaya"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Provinsi
+                  <input
+                    value={provinsi}
+                    onChange={(e) => setProvinsi(e.target.value)}
+                    placeholder="Contoh: Jawa Timur"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Sektor Usaha
+                  <select
+                    value={businessSector}
+                    onChange={(e) => setBusinessSector(e.target.value as VillageSectorId)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  >
+                    <option value="perdagangan_warung">Perdagangan, Toko &amp; Warung</option>
+                    <option value="olahan_pangan">Olahan Pangan &amp; Kuliner</option>
+                    <option value="pertanian">Pertanian &amp; Perkebunan</option>
+                    <option value="peternakan_perikanan">Peternakan &amp; Perikanan</option>
+                    <option value="kerajinan_konveksi">Kerajinan, Batik &amp; Konveksi</option>
+                    <option value="jasa_wisata">Jasa, Bengkel &amp; Wisata</option>
+                    <option value="bumdes_koperasi">BUMDes / Koperasi</option>
+                  </select>
+                </label>
+              </div>
             </div>
 
             <label className="block font-semibold text-slate-700">
@@ -830,7 +876,7 @@ export function SettingsView({
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Jl. Dhoho No. 88, Kota Kediri, Jawa Timur"
+                placeholder="Jl. Merdeka No. 12, RT 01 / RW 02"
                 className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900"
               />
             </label>
@@ -879,218 +925,6 @@ export function SettingsView({
           </form>
         </section>
 
-        {/* Program Desa Digital — Profil Klaster Desa, Tenaga Kerja & Legalitas UMKM */}
-        <section className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50/60 via-white to-emerald-50/40 p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
-                <Landmark className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Program Desa Digital — Sensus UMKM, Tenaga Kerja &amp; Legalitas Desa
-                </h3>
-                <p className="text-xs text-slate-600">
-                  Hubungkan usaha Anda dengan Kode Desa binaan agar data produk terlaris, produsen aktif,
-                  penyerapan tenaga kerja, dan rekomendasi bantuan/KUR desa tersinkron otomatis ke{" "}
-                  <strong>Command Center Desa &amp; M11 Sensus UMKM</strong>.
-                </p>
-              </div>
-            </div>
-            {villageSyncedAt ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-3 py-1 text-[11px] font-bold text-teal-800">
-                <CheckCircle2 className="h-3.5 w-3.5" /> Tersinkron ({villageCode || "DESA"})
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
-                Opsional · Untuk UMKM Binaan Desa
-              </span>
-            )}
-          </div>
-
-          <form onSubmit={handleSaveVillageProfile} className="mt-4 space-y-3.5 text-xs">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block font-semibold text-slate-700">
-                Kode Program Desa *
-                <input
-                  value={villageCode}
-                  onChange={(e) => setVillageCode(e.target.value.toUpperCase())}
-                  placeholder="Contoh: DESA-KDR-001"
-                  className="mt-1 w-full rounded-xl border border-teal-200 bg-white px-3 py-2 font-mono text-sm font-bold uppercase text-slate-900 focus:border-teal-500 focus:outline-none"
-                />
-              </label>
-              <label className="block font-semibold text-slate-700">
-                Nama Desa *
-                <input
-                  value={villageName}
-                  onChange={(e) => setVillageName(e.target.value)}
-                  placeholder="Contoh: Desa Sumberagung"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-              <label className="block font-semibold text-slate-700">
-                Dusun / RW / Lingkungan
-                <input
-                  value={villageDusun}
-                  onChange={(e) => setVillageDusun(e.target.value)}
-                  placeholder="Contoh: Dusun Krajan"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block font-semibold text-slate-700">
-                Kecamatan
-                <input
-                  value={villageKecamatan}
-                  onChange={(e) => setVillageKecamatan(e.target.value)}
-                  placeholder="Contoh: Kec. Plosoklaten"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-              <label className="block font-semibold text-slate-700">
-                Kabupaten / Kota
-                <input
-                  value={villageKabupaten}
-                  onChange={(e) => setVillageKabupaten(e.target.value)}
-                  placeholder="Contoh: Kab. Kediri"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-              <label className="block font-semibold text-slate-700">
-                Sektor Usaha Desa
-                <select
-                  value={villageSector}
-                  onChange={(e) => setVillageSector(e.target.value as VillageSectorId)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                >
-                  <option value="pertanian">Pertanian &amp; Hasil Bumi</option>
-                  <option value="peternakan_perikanan">Peternakan &amp; Perikanan</option>
-                  <option value="olahan_pangan">Olahan Pangan &amp; Kuliner</option>
-                  <option value="kerajinan_konveksi">Kerajinan, Batik &amp; Konveksi</option>
-                  <option value="perdagangan_warung">Perdagangan &amp; Warung Desa</option>
-                  <option value="jasa_wisata">Jasa &amp; Desa Wisata</option>
-                  <option value="bumdes_koperasi">BUMDes / Koperasi Desa</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block font-semibold text-slate-700">
-                Produk / Komoditas Unggulan Utama
-                <input
-                  value={villageMainProduct}
-                  onChange={(e) => setVillageMainProduct(e.target.value)}
-                  placeholder="Contoh: Keripik Nanas Madu, Kopi Robusta Lereng Kelud, Beras Organik"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-              <label className="block font-semibold text-slate-700">
-                Kapasitas Produksi / Bulan (Unit / Kg / Pack)
-                <input
-                  type="number"
-                  min={0}
-                  value={monthlyCapacityUnits}
-                  onChange={(e) => setMonthlyCapacityUnits(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-            </div>
-
-            <div className="rounded-xl border border-teal-200/80 bg-white p-3.5">
-              <p className="text-[11px] font-bold text-teal-900">
-                Data Penyerapan Tenaga Kerja &amp; Upah Warga Desa
-              </p>
-              <div className="mt-2.5 grid gap-3 sm:grid-cols-4">
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Pekerja Tetap (Org)
-                  <input
-                    type="number"
-                    min={0}
-                    value={permanentWorkers}
-                    onChange={(e) => setPermanentWorkers(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-semibold text-slate-900"
-                  />
-                </label>
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Pekerja Harian / Musiman
-                  <input
-                    type="number"
-                    min={0}
-                    value={seasonalWorkers}
-                    onChange={(e) => setSeasonalWorkers(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-semibold text-slate-900"
-                  />
-                </label>
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Pekerja Perempuan (Org)
-                  <input
-                    type="number"
-                    min={0}
-                    value={femaleWorkers}
-                    onChange={(e) => setFemaleWorkers(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-semibold text-slate-900"
-                  />
-                </label>
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Total Upah / Bulan (Rp)
-                  <input
-                    type="number"
-                    min={0}
-                    step={100000}
-                    value={monthlyPayrollIdr}
-                    onChange={(e) => setMonthlyPayrollIdr(e.target.value)}
-                    placeholder="Contoh: 4500000"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-semibold text-slate-900"
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3">
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <input type="checkbox" checked={hasNib} onChange={(e) => setHasNib(e.target.checked)} />
-                Sudah Punya NIB
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <input type="checkbox" checked={hasPirt} onChange={(e) => setHasPirt(e.target.checked)} />
-                PIRT / BPOM
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <input type="checkbox" checked={hasHalal} onChange={(e) => setHasHalal(e.target.checked)} />
-                Sertifikat Halal
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <input type="checkbox" checked={hasQris} onChange={(e) => setHasQris(e.target.checked)} />
-                Aktif QRIS
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                <input
-                  type="checkbox"
-                  checked={needsKurFinancing}
-                  onChange={(e) => setNeedsKurFinancing(e.target.checked)}
-                />
-                Ajukan Rekomendasi KUR / Bantuan Alat Desa
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <p className="text-[11px] text-slate-500">
-                Data transaksi POS &amp; profil tenaga kerja tersinkron terenkripsi ke Command Center Desa Anda.
-              </p>
-              <button
-                type="submit"
-                disabled={syncingVillage}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-teal-700 disabled:opacity-50"
-              >
-                <Landmark className="h-4 w-4" />
-                {syncingVillage ? "Menyinkronkan ke Desa..." : "Simpan & Sinkronkan ke Program Desa"}
-              </button>
-            </div>
-          </form>
-        </section>
-
         {/* Team Members & RBAC */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1109,40 +943,92 @@ export function SettingsView({
               </button>
             )}
           </div>
-          <div className="mt-4 divide-y divide-slate-100">
-            {members.map((m) => (
-              <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{m.displayName}</p>
-                  <p className="text-xs text-slate-500">Status: {m.status}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    disabled={!canManage}
-                    value={m.role}
-                    onChange={(e) => handleRoleChange(m, e.target.value as MemberRole)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
-                  >
-                    <option value="owner">Owner</option>
-                    <option value="admin">Admin</option>
-                    <option value="supervisor">Supervisor</option>
-                    <option value="agent">Agent</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                  {canManage && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveMember(m)}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                      title="Keluarkan anggota"
+
+          {members.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center">
+              <Users className="mx-auto h-7 w-7 text-slate-300" />
+              <p className="mt-2 text-xs font-semibold text-slate-700">
+                Belum ada anggota tim terdaftar
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Tambahkan staf CS, kasir, admin, atau supervisor sesuai kuota kursi lisensi Anda.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 divide-y divide-slate-100">
+              {members.map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">{m.displayName}</p>
+                    <p className="text-xs text-slate-500">Status: {m.status}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      disabled={!canManage}
+                      value={m.role}
+                      onChange={(e) => handleRoleChange(m, e.target.value as MemberRole)}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
+                      <option value="owner">Owner</option>
+                      <option value="admin">Admin</option>
+                      <option value="supervisor">Supervisor</option>
+                      <option value="agent">Agent</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMember(m)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        title="Keluarkan anggota"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
+
+          {canManage && adapter.createMember && (
+            <form
+              onSubmit={(e) => void handleAddMember(e)}
+              className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4 text-xs"
+            >
+              <label className="min-w-[180px] flex-1 font-semibold text-slate-700">
+                Nama Anggota Tim Baru
+                <input
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  placeholder="Contoh: Siti (Admin Kasir)"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900 focus:border-emerald-500 focus:outline-none"
+                />
+              </label>
+              <label className="w-36 font-semibold text-slate-700">
+                Peran
+                <select
+                  value={newMemberRole}
+                  onChange={(e) => setNewMemberRole(e.target.value as MemberRole)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm font-normal text-slate-900"
+                >
+                  <option value="owner">Owner</option>
+                  <option value="admin">Admin</option>
+                  <option value="supervisor">Supervisor</option>
+                  <option value="agent">Agent</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+              </label>
+              <button
+                type="submit"
+                disabled={addingMember || !newMemberName.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" />
+                {addingMember ? "Menambahkan..." : "Tambah Anggota"}
+              </button>
+            </form>
+          )}
         </section>
 
         {/* Sovereign Corporate Infrastructure: Custom Branded APK, Custom Domain & Dedicated Neon DB SLA 99.95% */}
@@ -1296,23 +1182,33 @@ export function SettingsView({
         {/* Reset / Danger Zone */}
         <section className="rounded-2xl border border-red-200 bg-red-50/50 p-5">
           <h3 className="text-sm font-bold text-red-900">
-            {adapter.mode === "demo" ? "Reset Data Contoh" : "Zona Berbahaya"}
+            {adapter.mode === "demo" ? "Pemeliharaan Data Workspace" : "Zona Berbahaya"}
           </h3>
           <p className="mt-1 text-xs text-red-700">
             {adapter.mode === "demo"
-              ? "Kembalikan seluruh data contoh ke kondisi awal."
+              ? "Bersihkan sisa data contoh bawaan secara aman tanpa menghapus data yang telah Anda input, atau kosongkan seluruh workspace."
               : "Menghapus ruang kerja akan menghapus seluruh kontak, percakapan, transaksi POS, dan koneksi kanal secara permanen."}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             {adapter.mode === "demo" ? (
-              <button
-                type="button"
-                onClick={() => void handleResetDemo()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset Data Contoh
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleScrubDemoOnly()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Bersihkan Data Contoh (Aman — Data Usaha Tetap Utuh)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleResetDemo()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Kosongkan Workspace (Reset Bersih)
+                </button>
+              </>
             ) : (
               currentRole === "owner" && (
                 <button

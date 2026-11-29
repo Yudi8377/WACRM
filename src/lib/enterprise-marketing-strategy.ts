@@ -1,3 +1,4 @@
+import { scrubDemoMarketingInitiatives } from "@/lib/demo-data-cleaner";
 import {
   formatIdr,
   type ContactRecord,
@@ -471,47 +472,28 @@ export function buildEnterpriseMarketingBlueprint(params: {
 const MARKETING_INITIATIVES_KEY_PREFIX = "wacrm_sovereign_mkt_initiatives_v53_";
 
 export function getDefaultMarketingInitiatives(
-  blueprint: EnterpriseMarketingBlueprint,
+  _blueprint?: EnterpriseMarketingBlueprint,
 ): MarketingCampaignInitiative[] {
-  const today = new Date().toISOString().slice(0, 10);
-  return [
-    {
-      id: "cmp-1",
-      title: `Broadcast WA VIP — Bundling "${blueprint.dataMetrics.heroProductName}"`,
-      channel: "WhatsApp CRM",
-      budgetIdr: blueprint.forecast.channelAllocations[0]?.monthlyBudgetIdr ?? 1_000_000,
-      targetRevenueIdr: blueprint.forecast.channelAllocations[0]?.projectedMonthlyRevenueIdr ?? 8_500_000,
-      ownerPic: "Tim CRM & CS AI",
-      status: "approved",
-      notes: "Fokus repeat buyer & payday tanggal 25–28.",
-      updatedAt: today,
-    },
-    {
-      id: "cmp-2",
-      title: "TikTok Live Harian + Affiliate Micro-Creator",
-      channel: "TikTok Live & Shop",
-      budgetIdr: blueprint.forecast.channelAllocations[1]?.monthlyBudgetIdr ?? 1_500_000,
-      targetRevenueIdr: blueprint.forecast.channelAllocations[1]?.projectedMonthlyRevenueIdr ?? 6_600_000,
-      ownerPic: "Tim Konten & Live",
-      status: "running",
-      notes: "Demo produk langsung + promo 1 ongkir COD.",
-      updatedAt: today,
-    },
-  ];
+  return [];
 }
 
 export function loadMarketingInitiatives(
   tenantId: string,
-  fallbackBlueprint: EnterpriseMarketingBlueprint,
+  _fallbackBlueprint?: EnterpriseMarketingBlueprint,
 ): MarketingCampaignInitiative[] {
-  if (typeof window === "undefined") return getDefaultMarketingInitiatives(fallbackBlueprint);
+  if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(`${MARKETING_INITIATIVES_KEY_PREFIX}${tenantId}`);
-    if (!raw) return getDefaultMarketingInitiatives(fallbackBlueprint);
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as MarketingCampaignInitiative[];
-    return Array.isArray(parsed) ? parsed : getDefaultMarketingInitiatives(fallbackBlueprint);
+    if (!Array.isArray(parsed)) return [];
+    const scrubbed = scrubDemoMarketingInitiatives(parsed);
+    if (scrubbed.removedCount > 0) {
+      saveMarketingInitiatives(tenantId, scrubbed.items);
+    }
+    return scrubbed.items;
   } catch {
-    return getDefaultMarketingInitiatives(fallbackBlueprint);
+    return [];
   }
 }
 

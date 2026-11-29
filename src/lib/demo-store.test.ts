@@ -7,9 +7,10 @@ describe("Demo workspace adapter full CRUD lifecycle", () => {
     expect(adapter.mode).toBe("demo");
 
     const initial = await adapter.loadAll();
-    expect(initial.contacts.length).toBeGreaterThanOrEqual(4);
-    expect(initial.conversations.length).toBeGreaterThanOrEqual(3);
-    expect(initial.channels.length).toBeGreaterThanOrEqual(2);
+    expect(initial.contacts).toHaveLength(0);
+    expect(initial.conversations).toHaveLength(0);
+    expect(initial.channels).toHaveLength(0);
+    expect(initial.members).toHaveLength(0);
 
     // 1. Contact CRUD
     const createdContact = await adapter.createContact({

@@ -12,6 +12,12 @@ export interface RegisteredTenantRecord {
   email: string;
   phone: string;
   city: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: string;
   npwp?: string;
   address?: string;
   tagline?: string;
@@ -143,6 +149,12 @@ async function ensureRegistrationTable(): Promise<boolean> {
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS tagline TEXT NOT NULL DEFAULT '';
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS custom_domain TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS village_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS dusun TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS kecamatan TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS kabupaten TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS provinsi TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS business_sector TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_pub_tenant_reg_created
         ON publisher_tenant_registrations (created_at DESC);
     `);
@@ -161,6 +173,12 @@ function mapRow(row: Record<string, unknown>): RegisteredTenantRecord {
     email: String(row.email),
     phone: String(row.phone ?? ""),
     city: String(row.city ?? "Indonesia"),
+    villageName: row.village_name ? String(row.village_name) : "",
+    dusun: row.dusun ? String(row.dusun) : "",
+    kecamatan: row.kecamatan ? String(row.kecamatan) : "",
+    kabupaten: row.kabupaten ? String(row.kabupaten) : "",
+    provinsi: row.provinsi ? String(row.provinsi) : "",
+    businessSector: row.business_sector ? String(row.business_sector) : "",
     npwp: row.npwp ? String(row.npwp) : "",
     address: row.address ? String(row.address) : "",
     tagline: row.tagline ? String(row.tagline) : "",
@@ -188,6 +206,13 @@ export async function recordTenantRegistration(input: {
   email: string;
   phone?: string;
   city?: string;
+  address?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: string;
   platform: "web" | "android";
   editionId?: "starter" | "pro" | "enterprise";
   password?: string;
@@ -212,13 +237,22 @@ export async function recordTenantRegistration(input: {
     trialDays > 0 ? "trial" : "free_umkm";
   const stableId = `ten-live-${createHash("sha256").update(email).digest("hex").slice(0, 12)}`;
 
+  const cleanKabupaten = (input.kabupaten ?? "").trim();
+  const cleanCity = cleanKabupaten || (input.city ?? "").trim() || "Indonesia";
   const fallbackRecord: RegisteredTenantRecord = {
     id: stableId,
     fullName: input.fullName.trim(),
     businessName: input.businessName.trim() || input.fullName.trim(),
     email,
     phone: (input.phone ?? "").trim(),
-    city: (input.city ?? "Indonesia").trim() || "Indonesia",
+    city: cleanCity,
+    address: (input.address ?? "").trim(),
+    villageName: (input.villageName ?? "").trim(),
+    dusun: (input.dusun ?? "").trim(),
+    kecamatan: (input.kecamatan ?? "").trim(),
+    kabupaten: cleanKabupaten || cleanCity,
+    provinsi: (input.provinsi ?? "").trim(),
+    businessSector: (input.businessSector ?? "").trim(),
     platform: input.platform,
     editionId: requestedEdition,
     licenseStatus,
@@ -244,6 +278,13 @@ export async function recordTenantRegistration(input: {
       businessName: fallbackRecord.businessName,
       phone: fallbackRecord.phone || existingMem.phone,
       city: fallbackRecord.city || existingMem.city,
+      address: fallbackRecord.address || existingMem.address,
+      villageName: fallbackRecord.villageName || existingMem.villageName,
+      dusun: fallbackRecord.dusun || existingMem.dusun,
+      kecamatan: fallbackRecord.kecamatan || existingMem.kecamatan,
+      kabupaten: fallbackRecord.kabupaten || existingMem.kabupaten,
+      provinsi: fallbackRecord.provinsi || existingMem.provinsi,
+      businessSector: fallbackRecord.businessSector || existingMem.businessSector,
       platform: fallbackRecord.platform,
       updatedAt: now.toISOString(),
     });
@@ -256,13 +297,20 @@ export async function recordTenantRegistration(input: {
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO publisher_tenant_registrations
-          (id, full_name, business_name, email, phone, city, platform, edition_id, license_status, trial_started_at, trial_ends_at, password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::timestamptz, $12)
+          (id, full_name, business_name, email, phone, city, address, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, platform, edition_id, license_status, trial_started_at, trial_ends_at, password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::timestamptz, $18::timestamptz, $19)
          ON CONFLICT (email) DO UPDATE SET
            full_name = EXCLUDED.full_name,
            business_name = EXCLUDED.business_name,
            phone = CASE WHEN EXCLUDED.phone <> '' THEN EXCLUDED.phone ELSE publisher_tenant_registrations.phone END,
            city = CASE WHEN EXCLUDED.city <> '' THEN EXCLUDED.city ELSE publisher_tenant_registrations.city END,
+           address = CASE WHEN EXCLUDED.address <> '' THEN EXCLUDED.address ELSE publisher_tenant_registrations.address END,
+           village_name = CASE WHEN EXCLUDED.village_name <> '' THEN EXCLUDED.village_name ELSE publisher_tenant_registrations.village_name END,
+           dusun = CASE WHEN EXCLUDED.dusun <> '' THEN EXCLUDED.dusun ELSE publisher_tenant_registrations.dusun END,
+           kecamatan = CASE WHEN EXCLUDED.kecamatan <> '' THEN EXCLUDED.kecamatan ELSE publisher_tenant_registrations.kecamatan END,
+           kabupaten = CASE WHEN EXCLUDED.kabupaten <> '' THEN EXCLUDED.kabupaten ELSE publisher_tenant_registrations.kabupaten END,
+           provinsi = CASE WHEN EXCLUDED.provinsi <> '' THEN EXCLUDED.provinsi ELSE publisher_tenant_registrations.provinsi END,
+           business_sector = CASE WHEN EXCLUDED.business_sector <> '' THEN EXCLUDED.business_sector ELSE publisher_tenant_registrations.business_sector END,
            platform = EXCLUDED.platform,
            password_hash = COALESCE(EXCLUDED.password_hash, publisher_tenant_registrations.password_hash),
            updated_at = now()
@@ -274,6 +322,13 @@ export async function recordTenantRegistration(input: {
           email,
           fallbackRecord.phone,
           fallbackRecord.city,
+          fallbackRecord.address ?? "",
+          fallbackRecord.villageName ?? "",
+          fallbackRecord.dusun ?? "",
+          fallbackRecord.kecamatan ?? "",
+          fallbackRecord.kabupaten ?? "",
+          fallbackRecord.provinsi ?? "",
+          fallbackRecord.businessSector ?? "",
           fallbackRecord.platform,
           fallbackRecord.editionId,
           fallbackRecord.licenseStatus,
@@ -520,6 +575,12 @@ export async function updateRegisteredTenantProfile(input: {
   fullName?: string;
   phone?: string;
   city?: string;
+  villageName?: string;
+  dusun?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
+  businessSector?: string;
   npwp?: string;
   address?: string;
   tagline?: string;
@@ -532,13 +593,41 @@ export async function updateRegisteredTenantProfile(input: {
     previous?.id ||
     `ten-live-${createHash("sha256").update(email).digest("hex").slice(0, 12)}`;
 
+  const nextKabupaten =
+    input.kabupaten !== undefined
+      ? input.kabupaten.trim().slice(0, 100)
+      : (previous?.kabupaten ?? "");
+  const nextCity =
+    input.city !== undefined
+      ? (input.city.trim() || nextKabupaten || "Indonesia").slice(0, 80)
+      : nextKabupaten || (previous?.city ?? "Indonesia");
+
   const nextRecord: RegisteredTenantRecord = {
     id: stableId,
     fullName: (input.fullName?.trim() || previous?.fullName || input.businessName?.trim() || email).slice(0, 140),
     businessName: (input.businessName?.trim() || previous?.businessName || email).slice(0, 160),
     email,
     phone: input.phone !== undefined ? input.phone.trim().slice(0, 40) : (previous?.phone ?? ""),
-    city: input.city !== undefined ? (input.city.trim() || "Indonesia").slice(0, 80) : (previous?.city ?? "Indonesia"),
+    city: nextCity,
+    villageName:
+      input.villageName !== undefined
+        ? input.villageName.trim().slice(0, 120)
+        : (previous?.villageName ?? ""),
+    dusun:
+      input.dusun !== undefined ? input.dusun.trim().slice(0, 120) : (previous?.dusun ?? ""),
+    kecamatan:
+      input.kecamatan !== undefined
+        ? input.kecamatan.trim().slice(0, 100)
+        : (previous?.kecamatan ?? ""),
+    kabupaten: nextKabupaten || nextCity,
+    provinsi:
+      input.provinsi !== undefined
+        ? input.provinsi.trim().slice(0, 100)
+        : (previous?.provinsi ?? ""),
+    businessSector:
+      input.businessSector !== undefined
+        ? input.businessSector.trim().slice(0, 40)
+        : (previous?.businessSector ?? ""),
     npwp: input.npwp !== undefined ? input.npwp.trim().slice(0, 40) : (previous?.npwp ?? ""),
     address: input.address !== undefined ? input.address.trim().slice(0, 260) : (previous?.address ?? ""),
     tagline: input.tagline !== undefined ? input.tagline.trim().slice(0, 160) : (previous?.tagline ?? ""),
@@ -561,13 +650,19 @@ export async function updateRegisteredTenantProfile(input: {
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO publisher_tenant_registrations
-          (id, full_name, business_name, email, phone, city, npwp, address, tagline, custom_domain, platform, edition_id, license_status, trial_started_at, trial_ends_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::timestamptz, $15::timestamptz)
+          (id, full_name, business_name, email, phone, city, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, npwp, address, tagline, custom_domain, platform, edition_id, license_status, trial_started_at, trial_ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::timestamptz, $21::timestamptz)
          ON CONFLICT (email) DO UPDATE SET
            full_name = EXCLUDED.full_name,
            business_name = EXCLUDED.business_name,
            phone = EXCLUDED.phone,
            city = EXCLUDED.city,
+           village_name = EXCLUDED.village_name,
+           dusun = EXCLUDED.dusun,
+           kecamatan = EXCLUDED.kecamatan,
+           kabupaten = EXCLUDED.kabupaten,
+           provinsi = EXCLUDED.provinsi,
+           business_sector = EXCLUDED.business_sector,
            npwp = EXCLUDED.npwp,
            address = EXCLUDED.address,
            tagline = EXCLUDED.tagline,
@@ -581,6 +676,12 @@ export async function updateRegisteredTenantProfile(input: {
           nextRecord.email,
           nextRecord.phone,
           nextRecord.city,
+          nextRecord.villageName ?? "",
+          nextRecord.dusun ?? "",
+          nextRecord.kecamatan ?? "",
+          nextRecord.kabupaten ?? "",
+          nextRecord.provinsi ?? "",
+          nextRecord.businessSector ?? "",
           nextRecord.npwp ?? "",
           nextRecord.address ?? "",
           nextRecord.tagline ?? "",

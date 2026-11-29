@@ -6,6 +6,11 @@ import {
   type MasterUnitRecord,
   type StoreBusinessProfile,
 } from "@/lib/crm-types";
+import {
+  scrubDemoPaymentAccounts,
+  scrubDemoStoreProfile,
+  type CleanUserHint,
+} from "@/lib/demo-data-cleaner";
 import { sanitizeImageUrl, sanitizePhoneDigits } from "@/lib/security";
 
 export type SimpleSocialPlatform = "whatsapp" | "instagram" | "facebook" | "tiktok" | "youtube";
@@ -93,30 +98,50 @@ export interface LocalMasterDataState {
   paymentAccounts: MasterPaymentAccountRecord[];
 }
 
+function readCommercialSessionHint(): CleanUserHint | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("wacrm_commercial_session_v42");
+    if (!raw) return null;
+    return JSON.parse(raw) as CleanUserHint;
+  } catch {
+    return null;
+  }
+}
+
 export function getDefaultStoreProfile(workspaceName?: string): StoreBusinessProfile {
+  const hint = readCommercialSessionHint();
+  const rawName = workspaceName?.trim() || hint?.businessName?.trim() || "";
   const cleanName =
-    workspaceName &&
-    !/^wacrm(\s+(ai|demo))?\s*enterprise$/i.test(workspaceName.trim())
-      ? workspaceName.trim()
-      : "Toko Berkah Nusantara";
+    rawName &&
+    !/^wacrm(\s+(ai|demo))?\s*enterprise$/i.test(rawName) &&
+    rawName.toLowerCase() !== "toko berkah nusantara"
+      ? rawName
+      : "";
   return {
     businessName: cleanName,
-    businessTagline: "Grosir & Retail Produk Pilihan",
-    phone: "+62 812-3456-7890",
-    email: "cs@tokoberkahnusantara.id",
-    address: "Jl. Dhoho No. 88, Kota Kediri, Jawa Timur",
-    city: "Kota Kediri",
+    businessTagline: "",
+    phone: hint?.phone?.trim() || "",
+    email: hint?.email?.trim() || "",
+    address: hint?.address?.trim() || "",
+    city: hint?.kabupaten?.trim() || hint?.city?.trim() || "",
+    villageName: hint?.villageName?.trim() || "",
+    dusun: hint?.dusun?.trim() || "",
+    kecamatan: hint?.kecamatan?.trim() || "",
+    kabupaten: hint?.kabupaten?.trim() || "",
+    provinsi: hint?.provinsi?.trim() || "",
+    businessSector: hint?.businessSector,
     taxId: "",
     invoiceFooter:
       "Terima kasih atas kepercayaan Anda. Pindai kode QR untuk verifikasi pesanan & pengiriman.",
     defaultCourier: "JNE Reguler",
     socialHandles: {
-      whatsapp: "081234567890",
-      instagram: "@tokoberkahnusantara",
-      facebook: "tokoberkahnusantara",
-      tiktok: "@tokoberkahnusantara",
-      youtube: "@tokoberkahnusantara",
-      websiteUrl: "https://wacrm-seven-dusky.vercel.app/katalog",
+      whatsapp: hint?.phone?.trim() || "",
+      instagram: "",
+      facebook: "",
+      tiktok: "",
+      youtube: "",
+      websiteUrl: "",
     },
   };
 }
@@ -128,11 +153,16 @@ export function loadStoreProfile(tenantId: string, workspaceName?: string): Stor
     const raw = window.localStorage.getItem(`${PROFILE_STORAGE_PREFIX}${tenantId}`);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<StoreBusinessProfile>;
-    return {
+    const merged: StoreBusinessProfile = {
       ...fallback,
       ...parsed,
       businessName: parsed.businessName?.trim() || fallback.businessName,
     };
+    const scrubbed = scrubDemoStoreProfile(merged, readCommercialSessionHint());
+    if (scrubbed.changed) {
+      saveStoreProfile(tenantId, scrubbed.profile);
+    }
+    return scrubbed.profile;
   } catch {
     return fallback;
   }
@@ -507,7 +537,7 @@ export function getDefaultMasterData(): LocalMasterDataState {
         claimPolicy: "Garansi 100% tukar langsung di tempat saat serah terima dengan kurir internal toko.",
         trackingUrlTemplate: "",
         maxDimensionsCm: "Muat hingga 50 karton via mobil box toko",
-        aiShippingNotes: "Tercepat & gratis ongkir untuk belanja grosir ≥ Rp 2.000.000 area Kota/Kabupaten Kediri & sekitarnya!",
+        aiShippingNotes: "Pengiriman langsung oleh armada internal toko untuk area lokal sekitar lokasi usaha.",
         serviceTiers: [
           {
             id: "toko-instant",
@@ -516,7 +546,7 @@ export function getDefaultMasterData(): LocalMasterDataState {
             minWeightKg: 1,
             maxWeightKg: 50,
             estimatedDays: "2-3 jam setelah konfirmasi",
-            coverageZones: "Kota & Kabupaten Kediri",
+            coverageZones: "Area Lokal Dalam Kota",
             codSupported: true,
             codFeePct: 0,
             insuranceAvailable: true,
@@ -529,7 +559,7 @@ export function getDefaultMasterData(): LocalMasterDataState {
             minWeightKg: 1,
             maxWeightKg: 500,
             estimatedDays: "Hari yang sama (3-6 jam)",
-            coverageZones: "Kediri, Blitar, Tulungagung, Nganjuk, Jombang",
+            coverageZones: "Area Lokal & Sekitarnya",
             codSupported: true,
             codFeePct: 0,
             insuranceAvailable: true,
@@ -539,9 +569,6 @@ export function getDefaultMasterData(): LocalMasterDataState {
       },
     ],
     paymentAccounts: [
-      { id: "pay-1", method: "qris", providerName: "QRIS Nasional Toko", accountNumber: "ID1020260008899", accountHolder: "Toko Berkah Nusantara", isActive: true },
-      { id: "pay-2", method: "bank_transfer", providerName: "Bank BCA", accountNumber: "033-889-1122", accountHolder: "Toko Berkah Nusantara", isActive: true },
-      { id: "pay-3", method: "bank_transfer", providerName: "Bank Mandiri", accountNumber: "141-00-8899112-3", accountHolder: "Toko Berkah Nusantara", isActive: true },
       { id: "pay-4", method: "cash", providerName: "Kas Tunai Kasir", accountNumber: "KAS-01", accountHolder: "Kasir Utama", isActive: true },
     ],
   };
@@ -587,7 +614,9 @@ export function loadLocalMasterData(tenantId: string): LocalMasterDataState {
     const raw = window.localStorage.getItem(`${MASTER_STORAGE_PREFIX}${tenantId}`);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<LocalMasterDataState>;
-    return {
+    const rawAccounts = parsed.paymentAccounts ?? fallback.paymentAccounts;
+    const cleanedAccounts = scrubDemoPaymentAccounts(rawAccounts);
+    const result: LocalMasterDataState = {
       categories: parsed.categories
         ? hydrateCategoryDefaults(parsed.categories, fallback.categories)
         : fallback.categories,
@@ -595,8 +624,12 @@ export function loadLocalMasterData(tenantId: string): LocalMasterDataState {
       couriers: parsed.couriers
         ? hydrateCourierDefaults(parsed.couriers, fallback.couriers)
         : fallback.couriers,
-      paymentAccounts: parsed.paymentAccounts ?? fallback.paymentAccounts,
+      paymentAccounts: cleanedAccounts.accounts,
     };
+    if (cleanedAccounts.removedCount > 0) {
+      saveLocalMasterData(tenantId, result);
+    }
+    return result;
   } catch {
     return fallback;
   }

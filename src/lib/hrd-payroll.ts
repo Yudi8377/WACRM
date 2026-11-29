@@ -1,4 +1,5 @@
 import { formatIdr, type StoreBusinessProfile } from "@/lib/crm-types";
+import { scrubDemoHrdState } from "@/lib/demo-data-cleaner";
 
 export type PtkpStatus = "TK/0" | "TK/1" | "TK/2" | "TK/3" | "K/0" | "K/1" | "K/2" | "K/3";
 export type EmploymentStatus = "PKWTT (Tetap)" | "PKWT (Kontrak)" | "Probation" | "Magang";
@@ -371,165 +372,13 @@ export function buildMonthlyPayrollSummary(
 }
 
 export function getDefaultHrdState(): HrdModuleState {
-  const today = new Date().toISOString().slice(0, 10);
   return {
-    employees: [
-      {
-        id: "emp-1",
-        nik: "EMP-2024-001",
-        fullName: "Andi Pratama, S.E.",
-        position: "Operations & Finance Manager",
-        department: "Finance & Accounting",
-        branchName: "Kantor Pusat",
-        employmentStatus: "PKWTT (Tetap)",
-        joinDate: "2024-02-01",
-        ptkpStatus: "K/1",
-        npwp: "41.234.567.8-601.000",
-        bankName: "BCA",
-        bankAccount: "8810234567",
-        baseSalaryIdr: 9_500_000,
-        positionAllowanceIdr: 2_000_000,
-        mealTransportAllowanceIdr: 1_000_000,
-        bpjsKesehatanActive: true,
-        bpjsKetenagakerjaanActive: true,
-        annualLeaveQuota: 12,
-        annualLeaveUsed: 3,
-        kpiScore: 94,
-        isActive: true,
-      },
-      {
-        id: "emp-2",
-        nik: "EMP-2024-002",
-        fullName: "Nadia Kusuma",
-        position: "Senior Omnichannel Sales Lead",
-        department: "Sales & CRM",
-        branchName: "Kantor Pusat",
-        employmentStatus: "PKWTT (Tetap)",
-        joinDate: "2024-05-15",
-        ptkpStatus: "TK/0",
-        npwp: "52.345.678.9-602.000",
-        bankName: "Mandiri",
-        bankAccount: "140009912345",
-        baseSalaryIdr: 6_500_000,
-        positionAllowanceIdr: 1_200_000,
-        mealTransportAllowanceIdr: 850_000,
-        bpjsKesehatanActive: true,
-        bpjsKetenagakerjaanActive: true,
-        annualLeaveQuota: 12,
-        annualLeaveUsed: 2,
-        kpiScore: 91,
-        isActive: true,
-      },
-      {
-        id: "emp-3",
-        nik: "EMP-2025-003",
-        fullName: "Rizky Hidayat",
-        position: "Warehouse & FIFO Supervisor",
-        department: "ERP & Logistik",
-        branchName: "Gudang Utama",
-        employmentStatus: "PKWT (Kontrak)",
-        joinDate: "2025-01-10",
-        ptkpStatus: "K/0",
-        npwp: "63.456.789.0-603.000",
-        bankName: "BRI",
-        bankAccount: "034101008899501",
-        baseSalaryIdr: 5_200_000,
-        positionAllowanceIdr: 650_000,
-        mealTransportAllowanceIdr: 750_000,
-        bpjsKesehatanActive: true,
-        bpjsKetenagakerjaanActive: true,
-        annualLeaveQuota: 12,
-        annualLeaveUsed: 1,
-        kpiScore: 88,
-        isActive: true,
-      },
-      {
-        id: "emp-4",
-        nik: "EMP-2025-004",
-        fullName: "Sinta Wulandari",
-        position: "Kasir POS & Customer Care",
-        department: "Retail & POS",
-        branchName: "Outlet Cabang 1",
-        employmentStatus: "PKWT (Kontrak)",
-        joinDate: "2025-04-01",
-        ptkpStatus: "TK/0",
-        npwp: "-",
-        bankName: "BCA",
-        bankAccount: "8810998811",
-        baseSalaryIdr: 4_500_000,
-        positionAllowanceIdr: 400_000,
-        mealTransportAllowanceIdr: 600_000,
-        bpjsKesehatanActive: true,
-        bpjsKetenagakerjaanActive: true,
-        annualLeaveQuota: 12,
-        annualLeaveUsed: 0,
-        kpiScore: 89,
-        isActive: true,
-      },
-    ],
-    attendance: [
-      { id: "att-1", employeeId: "emp-1", date: today, status: "hadir", overtimeHours: 4, notes: "Closing bulanan & audit" },
-      { id: "att-2", employeeId: "emp-2", date: today, status: "hadir", overtimeHours: 6, notes: "Campaign flash sale WA" },
-      { id: "att-3", employeeId: "emp-3", date: today, status: "hadir", overtimeHours: 5, notes: "Stock opname gudang FIFO" },
-      { id: "att-4", employeeId: "emp-4", date: today, status: "hadir", overtimeHours: 2, notes: "Shift sore POS" },
-    ],
-    leaveRequests: [
-      {
-        id: "lv-1",
-        employeeId: "emp-2",
-        employeeName: "Nadia Kusuma",
-        leaveType: "Cuti Tahunan",
-        startDate: today,
-        endDate: today,
-        days: 2,
-        reason: "Acara keluarga di luar kota",
-        status: "pending",
-      },
-    ],
-    bonusByEmployeeId: {
-      "emp-2": 750_000,
-    },
-    adjustments: [
-      {
-        id: "adj-1",
-        employeeId: "emp-2",
-        type: "earning",
-        category: "Komisi Penjualan",
-        amountIdr: 350_000,
-        notes: "Insentif pencapaian target omzet WhatsApp & Reels",
-        createdAt: today,
-      },
-    ],
-    kpiEvaluations: [
-      {
-        id: "kpi-1",
-        employeeId: "emp-1",
-        periodLabel: "Q4 2026",
-        targetOutputScore: 96,
-        disciplineScore: 95,
-        qualityScore: 94,
-        collaborationScore: 90,
-        weightedScore: 94,
-        managerNotes: "Closing laporan PSAK & pajak tepat waktu dengan akurasi 100%.",
-        nextOkrTarget: "Otomasi rekonsiliasi COD & pajak PPN < 24 jam.",
-        recommendedAction: "Layak Bonus Kinerja 1,5x & Kandidat Promosi",
-        updatedAt: today,
-      },
-      {
-        id: "kpi-2",
-        employeeId: "emp-2",
-        periodLabel: "Q4 2026",
-        targetOutputScore: 92,
-        disciplineScore: 88,
-        qualityScore: 91,
-        collaborationScore: 93,
-        weightedScore: 91,
-        managerNotes: "Konversi chat WA & repeat order naik +28% bulan ini.",
-        nextOkrTarget: "Capai target bundling minimal 45 paket/bulan.",
-        recommendedAction: "Bonus Komisi Penjualan & Pelatihan Lead CRM",
-        updatedAt: today,
-      },
-    ],
+    employees: [],
+    attendance: [],
+    leaveRequests: [],
+    bonusByEmployeeId: {},
+    adjustments: [],
+    kpiEvaluations: [],
     lastPostedPeriod: null,
   };
 }
@@ -543,8 +392,8 @@ export function loadHrdState(tenantId: string): HrdModuleState {
     if (!raw) return getDefaultHrdState();
     const parsed = JSON.parse(raw) as Partial<HrdModuleState>;
     const def = getDefaultHrdState();
-    return {
-      employees: Array.isArray(parsed.employees) && parsed.employees.length > 0 ? parsed.employees : def.employees,
+    const merged: HrdModuleState = {
+      employees: Array.isArray(parsed.employees) ? parsed.employees : def.employees,
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : def.attendance,
       leaveRequests: Array.isArray(parsed.leaveRequests) ? parsed.leaveRequests : def.leaveRequests,
       bonusByEmployeeId: parsed.bonusByEmployeeId ?? def.bonusByEmployeeId,
@@ -552,6 +401,12 @@ export function loadHrdState(tenantId: string): HrdModuleState {
       kpiEvaluations: Array.isArray(parsed.kpiEvaluations) ? parsed.kpiEvaluations : def.kpiEvaluations,
       lastPostedPeriod: parsed.lastPostedPeriod ?? null,
     };
+    const scrubbed = scrubDemoHrdState(merged as unknown as Parameters<typeof scrubDemoHrdState>[0]);
+    const clean = scrubbed.state as unknown as HrdModuleState;
+    if (scrubbed.changed) {
+      saveHrdState(tenantId, clean);
+    }
+    return clean;
   } catch {
     return getDefaultHrdState();
   }

@@ -950,6 +950,7 @@ export interface RemoteLiveVillageProfile {
   dusun: string;
   kecamatan: string;
   kabupaten: string;
+  provinsi?: string;
   sector: VillageSectorId;
   mainProduct: string;
   permanentWorkers: number;
@@ -987,7 +988,8 @@ export function mergeLiveVillageProfiles(
     if (!code) continue;
 
     // Auto-create village profile shell if a brand-new village code registers from the client app
-    if (!villages.some((v) => v.villageCode === code)) {
+    const existingVillage = villages.find((v) => v.villageCode === code);
+    if (!existingVillage) {
       villages.push({
         id: `vil-live-${code.toLowerCase()}`,
         villageCode: code,
@@ -995,7 +997,7 @@ export function mergeLiveVillageProfiles(
         villageName: r.villageName || `Desa ${code}`,
         kecamatan: r.kecamatan || "Kecamatan Binaan",
         kabupaten: r.kabupaten || "Kabupaten Binaan",
-        provinsi: "Jawa Timur",
+        provinsi: r.provinsi?.trim() || "Indonesia",
         balaiDesaAddress: `Balai ${r.villageName || code}`,
         phone: r.phone || "-",
         email: `pemdes@${code.toLowerCase()}.desa.id`,
@@ -1004,7 +1006,7 @@ export function mergeLiveVillageProfiles(
         bumdesName: `BUMDes ${r.villageName || code}`,
         bumdesDirectorName: "Direktur BUMDes",
         suratPrefix: `410/${code}`,
-        dusunList: [r.dusun || "Dusun Krajan"],
+        dusunList: [r.dusun || "Lingkungan Utama"],
         packageId: "desa_rintisan",
         maxUmkmQuota: 50,
         contractStartDate: new Date().toISOString().slice(0, 10),
@@ -1015,6 +1017,14 @@ export function mergeLiveVillageProfiles(
         totalPopulation: 4000,
         workingAgePopulation: 2400,
       });
+    } else if (
+      r.dusun &&
+      r.dusun.trim() &&
+      !existingVillage.dusunList.some(
+        (d) => d.trim().toLowerCase() === r.dusun.trim().toLowerCase(),
+      )
+    ) {
+      existingVillage.dusunList = [...existingVillage.dusunList, r.dusun.trim()];
     }
 
     const daysSinceActive = Math.max(

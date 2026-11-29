@@ -96,8 +96,10 @@ describe("WACRM v5.0 — Commercial Launch Readiness E2E Verification", () => {
 
   it("executes full Starter UMKM ERP & Gudang + POS COD + Accounting Double-Entry lifecycle cleanly", async () => {
     const adapter = createDemoWorkspaceAdapter();
+    await adapter.resetDemo?.();
     const initial = await adapter.loadAll();
-    expect(initial.products.length).toBeGreaterThan(0);
+    expect(initial.products).toHaveLength(0);
+    expect(initial.members).toHaveLength(0);
     expect(initial.financialReport.isBalanced).toBe(true);
 
     // 1. Add new supplier in ERP & Gudang
@@ -200,7 +202,39 @@ describe("WACRM v5.0 — Commercial Launch Readiness E2E Verification", () => {
 
   it("renders Universal Printer HTML & ESC/POS outputs cleanly without broken tokens or NaN", async () => {
     const adapter = createDemoWorkspaceAdapter();
-    const snap = await adapter.loadAll();
+    let snap = await adapter.loadAll();
+    if (snap.products.length === 0) {
+      const p = await adapter.createProduct({
+        sku: "PRINT-SKU-01",
+        name: "Produk Cetak Uji",
+        category: "Umum",
+        unitPrice: 120_000,
+        costPrice: 70_000,
+        stockQty: 25,
+        minStock: 5,
+      });
+      await adapter.createPosOrder({
+        customerName: "Pelanggan Cetak",
+        customerPhone: "081234567899",
+        shippingAddress: "Jl. Sudirman No. 1, Kediri",
+        channel: "whatsapp",
+        paymentMethod: "qris",
+        shippingCourier: "JNE Reguler",
+        shippingService: "REG",
+        shippingCost: 12_000,
+        items: [
+          {
+            productId: p.id,
+            sku: p.sku,
+            productName: p.name,
+            quantity: 2,
+            unitPrice: p.unitPrice,
+            costPrice: p.costPrice,
+          },
+        ],
+      });
+      snap = await adapter.loadAll();
+    }
     const order = snap.orders[0];
     const dummyQr = "data:image/png;base64,iVBORw0KGgo=";
 
@@ -302,7 +336,19 @@ describe("WACRM v5.0 — Commercial Launch Readiness E2E Verification", () => {
 
   it("verifies FIFO QR batch roundtrip & security guards (URL XSS, password policy, rate limiter)", async () => {
     const adapter = createDemoWorkspaceAdapter();
-    const snap = await adapter.loadAll();
+    let snap = await adapter.loadAll();
+    if (snap.products.length === 0) {
+      await adapter.createProduct({
+        sku: "FIFO-SKU-01",
+        name: "Produk FIFO Uji",
+        category: "Pangan",
+        unitPrice: 80_000,
+        costPrice: 45_000,
+        stockQty: 30,
+        minStock: 5,
+      });
+      snap = await adapter.loadAll();
+    }
     const batches = buildSeedFifoBatches(snap.products);
     const first = batches[0];
     const encoded = encodeBatchQrPayload({

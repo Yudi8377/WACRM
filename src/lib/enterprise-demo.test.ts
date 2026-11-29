@@ -2,16 +2,17 @@ import { describe, expect, it } from "vitest";
 import { createDemoWorkspaceAdapter } from "./demo-store";
 
 describe("Enterprise Autonomous Suite Demo Adapter (AI + POS QR + ERP + Accounting)", () => {
-  it("loads seeded AI agents, knowledge base, ERP products, POS orders, and balanced accounting ledger", async () => {
+  it("loads clean zero-demo workspace with 9 AI agents and balanced zero accounting ledger", async () => {
     const adapter = createDemoWorkspaceAdapter();
     await adapter.resetDemo?.();
     const snap = await adapter.loadAll();
 
     expect(snap.aiAgents.length).toBe(9);
-    expect(snap.aiKnowledge.length).toBeGreaterThanOrEqual(7);
-    expect(snap.products.length).toBeGreaterThanOrEqual(6);
-    expect(snap.suppliers.length).toBeGreaterThanOrEqual(3);
-    expect(snap.orders.length).toBeGreaterThanOrEqual(3);
+    expect(snap.aiKnowledge).toHaveLength(0);
+    expect(snap.products).toHaveLength(0);
+    expect(snap.suppliers).toHaveLength(0);
+    expect(snap.orders).toHaveLength(0);
+    expect(snap.members).toHaveLength(0);
     expect(snap.financialReport.isBalanced).toBe(true);
     expect(snap.financialReport.totalDebits).toBe(snap.financialReport.totalCredits);
   });
@@ -19,12 +20,32 @@ describe("Enterprise Autonomous Suite Demo Adapter (AI + POS QR + ERP + Accounti
   it("auto-replies via Multi-Agent AI, creates POS order with QR, deducts ERP stock & posts balanced journal", async () => {
     const adapter = createDemoWorkspaceAdapter();
     await adapter.resetDemo?.();
-    const before = await adapter.loadAll();
-    const convId = before.conversations[0].id;
-    const kopiBefore = before.products.find((p) => p.sku === "KOPI-GAYO")!;
 
+    const contact = await adapter.createContact({
+      displayName: "Ibu Ani Rahayu",
+      phoneE164: "+628123450099",
+      lifecycleStage: "lead",
+    });
+    const conv = await adapter.createConversation({
+      contactId: contact.id,
+      channel: "whatsapp",
+      priority: "normal",
+      subject: "Order Kopi",
+    });
+    const kopiBefore = await adapter.createProduct({
+      sku: "KOPI-GAYO",
+      name: "Kopi Arabika Gayo 1Kg",
+      category: "Minuman",
+      unitPrice: 185000,
+      costPrice: 115000,
+      stockQty: 50,
+      minStock: 10,
+      description: "Kopi Arabika Gayo specialty freshly roasted.",
+    });
+
+    const before = await adapter.loadAll();
     const result = await adapter.runAiAutoReply(
-      convId,
+      conv.id,
       "Halo kak, saya pesan 2 Kopi Arabika Gayo kirim ke Jl. Dhoho 12 Kediri bayar QRIS ya!",
     );
 

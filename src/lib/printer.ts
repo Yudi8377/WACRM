@@ -1347,7 +1347,7 @@ export function renderErpReportPrintHtml(
     .join("");
   return `
     <div style="border-bottom:2px solid #059669;padding-bottom:10px;margin-bottom:14px;">
-      <h1 style="margin:0;color:#0f172a;">${escHtml(store.businessName)}</h1>
+      <h1 style="margin:0;color:#0f172a;">${escHtml(store.businessName || "Usaha Saya")}</h1>
       <div style="font-size:14px;font-weight:700;color:#059669;margin-top:2px;">Laporan Stok &amp; Inventaris Gudang</div>
       <p class="muted">${escHtml(store.address || "")} · Dicetak ${escHtml(new Date().toLocaleString("id-ID"))} · ${products.length} SKU · Nilai Persediaan: ${escHtml(formatIdr(totalValue))}</p>
     </div>

@@ -40,59 +40,8 @@ interface PublicCatalogItem {
   storeName: string;
 }
 
-const FALLBACK_CATALOG: PublicCatalogItem[] = [
-  {
-    id: "cat-1",
-    sku: "GROSIR-50",
-    name: "Paket Grosir Berkah Nusantara (Isi 12 Pack)",
-    category: "Grosir Sembako",
-    description:
-      "Paket grosir unggulan untuk toko, reseller, dan agen dengan stok ERP real-time, invoice resmi ber-QR, dan pengiriman cepat ke seluruh Indonesia.",
-    unit: "karton",
-    unitPrice: 285000,
-    stockQty: 140,
-    storeName: "Toko Berkah Nusantara",
-  },
-  {
-    id: "cat-2",
-    sku: "KOPI-GAYO",
-    name: "Kopi Arabika Gayo Specialty Roasted 1Kg",
-    category: "Minuman & Kopi",
-    description:
-      "Biji kopi Arabika Gayo grade specialty freshly roasted, cocok untuk kafe, kedai kopi, maupun stok rumah tangga dengan kemasan valve kedap udara.",
-    unit: "kg",
-    unitPrice: 185000,
-    stockQty: 68,
-    storeName: "Toko Berkah Nusantara",
-  },
-  {
-    id: "cat-3",
-    sku: "TUMBLER-PRO",
-    name: "Tumbler Stainless Vacuum Insulated 750ml",
-    category: "Merchandise & Souvenir",
-    description:
-      "Tumbler stainless steel 304 tahan panas & dingin hingga 12 jam, siap custom logo perusahaan untuk souvenir korporat dan hadiah pelanggan VIP.",
-    unit: "pcs",
-    unitPrice: 145000,
-    stockQty: 95,
-    storeName: "Toko Berkah Nusantara",
-  },
-  {
-    id: "cat-4",
-    sku: "PRINTER-BT58",
-    name: "Printer Thermal Bluetooth & USB-C OTG 58mm",
-    category: "Perangkat Kasir POS",
-    description:
-      "Printer kasir portable mendukung Bluetooth, kabel USB-C OTG, dan Micro-USB untuk cetak struk invoice & label pengiriman QR langsung dari HP Android.",
-    unit: "unit",
-    unitPrice: 365000,
-    stockQty: 24,
-    storeName: "Toko Berkah Nusantara",
-  },
-];
-
 async function loadPublicCatalog(): Promise<PublicCatalogItem[]> {
-  if (!isDatabaseConfigured()) return FALLBACK_CATALOG;
+  if (!isDatabaseConfigured()) return [];
   try {
     const res = await db.query<{
       id: string;
@@ -113,7 +62,7 @@ async function loadPublicCatalog(): Promise<PublicCatalogItem[]> {
        ORDER BY p.updated_at DESC
        LIMIT 24
     `);
-    if (res.rows.length === 0) return FALLBACK_CATALOG;
+    if (res.rows.length === 0) return [];
     return res.rows.map((r) => ({
       id: r.id,
       sku: r.sku,
@@ -123,10 +72,10 @@ async function loadPublicCatalog(): Promise<PublicCatalogItem[]> {
       unit: r.unit || "pcs",
       unitPrice: Number(r.unit_price),
       stockQty: Number(r.stock_qty),
-      storeName: r.store_name || "Toko Berkah Nusantara",
+      storeName: r.store_name || "UMKM WACRM",
     }));
   } catch {
-    return FALLBACK_CATALOG;
+    return [];
   }
 }
 
@@ -196,6 +145,23 @@ export default async function PublicCatalogPage() {
           </p>
         </header>
 
+        {items.length === 0 ? (
+          <section className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center">
+            <ShoppingBag className="mx-auto h-10 w-10 text-[#00A885]/60" />
+            <h2 className="font-heading mt-3 text-lg font-extrabold text-[#222222]">
+              Belum Ada Produk Dipublikasikan
+            </h2>
+            <p className="mx-auto mt-1 max-w-md text-sm text-[#666666]">
+              Tambahkan produk di menu ERP &amp; Produk aplikasi WACRM untuk menampilkannya secara otomatis di katalog publik terindeks Google SEO ini.
+            </p>
+            <Link
+              href="/"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#00A885] px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-white hover:bg-[#008C6F]"
+            >
+              Buka Aplikasi WACRM
+            </Link>
+          </section>
+        ) : (
         <section
           aria-label="Daftar Produk"
           className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
@@ -248,6 +214,7 @@ export default async function PublicCatalogPage() {
             );
           })}
         </section>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-5 py-4 text-xs text-[#555555]">
           <div className="inline-flex items-center gap-2 font-medium">

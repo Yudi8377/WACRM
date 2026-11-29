@@ -272,7 +272,47 @@ const SAMPLE_REPORT: FinancialReportSummary = {
 
 describe("v5.3 Commercial & Sovereign AI Suite", () => {
   it("Point 1: HRD & Payroll handles adjustments, weighted KPI 40/20/20/20 & all 6 print HTML renderers", () => {
-    const baseState = getDefaultHrdState();
+    const emptyBase = getDefaultHrdState();
+    expect(emptyBase.employees).toHaveLength(0);
+    const baseState = {
+      ...emptyBase,
+      employees: [
+        {
+          id: "emp-u2",
+          nik: "EMP-2026-002",
+          fullName: "Nadia Sales Lead",
+          position: "Sales Lead",
+          department: "Sales & CRM",
+          branchName: "Kantor Pusat",
+          employmentStatus: "PKWTT (Tetap)" as const,
+          joinDate: "2025-05-01",
+          ptkpStatus: "TK/0" as const,
+          npwp: "52.345.678.9-602.000",
+          bankName: "Mandiri",
+          bankAccount: "140009912345",
+          baseSalaryIdr: 6_500_000,
+          positionAllowanceIdr: 1_200_000,
+          mealTransportAllowanceIdr: 850_000,
+          bpjsKesehatanActive: true,
+          bpjsKetenagakerjaanActive: true,
+          annualLeaveQuota: 12,
+          annualLeaveUsed: 1,
+          kpiScore: 91,
+          isActive: true,
+        },
+      ],
+      adjustments: [
+        {
+          id: "adj-earn-1",
+          employeeId: "emp-u2",
+          type: "earning" as const,
+          category: "Komisi Penjualan" as const,
+          amountIdr: 350_000,
+          notes: "Insentif pencapaian target omzet",
+          createdAt: "2026-11-26",
+        },
+      ],
+    };
     const weighted = computeWeightedKpiScore({
       targetOutputScore: 95,
       disciplineScore: 90,
@@ -287,7 +327,7 @@ describe("v5.3 Commercial & Sovereign AI Suite", () => {
         ...baseState.adjustments,
         {
           id: "adj-ded-1",
-          employeeId: "emp-2",
+          employeeId: "emp-u2",
           type: "deduction" as const,
           category: "Kasbon / Pinjaman" as const,
           amountIdr: 200_000,
@@ -298,7 +338,7 @@ describe("v5.3 Commercial & Sovereign AI Suite", () => {
     };
 
     const summary = buildMonthlyPayrollSummary(stateWithDeduction, "November 2026");
-    const emp2Line = summary.lines.find((l) => l.employee.id === "emp-2");
+    const emp2Line = summary.lines.find((l) => l.employee.id === "emp-u2");
     expect(emp2Line).toBeDefined();
     expect(emp2Line!.extraEarningsIdr).toBe(350_000);
     expect(emp2Line!.extraDeductionsIdr).toBe(200_000);

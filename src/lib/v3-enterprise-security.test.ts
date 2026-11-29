@@ -131,8 +131,18 @@ describe("WACRM v3.0.0 — Contextual AI, Escalation, Companion Memory, White-La
 
     const adapter = createDemoWorkspaceAdapter();
     await adapter.resetDemo?.();
-    const before = await adapter.loadAll();
-    const convId = before.conversations[0].id;
+    const escContact = await adapter.createContact({
+      displayName: "Budi Santoso",
+      phoneE164: "+6281111222333",
+      lifecycleStage: "customer",
+    });
+    const escConv = await adapter.createConversation({
+      contactId: escContact.id,
+      channel: "whatsapp",
+      priority: "normal",
+      subject: "Komplain Refund",
+    });
+    const convId = escConv.id;
 
     const res = await adapter.runAiAutoReply(
       convId,
@@ -246,6 +256,35 @@ describe("WACRM v3.0.0 — Contextual AI, Escalation, Companion Memory, White-La
   it("auto-fills paid invoice metadata & posts balanced settlement journal on payment confirmation", async () => {
     const adapter = createDemoWorkspaceAdapter();
     await adapter.resetDemo?.();
+    const prod = await adapter.createProduct({
+      sku: "PRD-SETTLE-1",
+      name: "Paket Reseller Kopi",
+      category: "Minuman",
+      unitPrice: 250000,
+      costPrice: 140000,
+      stockQty: 20,
+      minStock: 5,
+    });
+    await adapter.createPosOrder({
+      customerName: "Sari Wulandari",
+      customerPhone: "+6281234567890",
+      shippingAddress: "Jl. Raya Darmo 20, Surabaya",
+      channel: "whatsapp",
+      paymentMethod: "cod",
+      shippingCourier: "JNE Reguler",
+      shippingService: "REG",
+      shippingCost: 15000,
+      items: [
+        {
+          productId: prod.id,
+          sku: prod.sku,
+          productName: prod.name,
+          quantity: 2,
+          unitPrice: prod.unitPrice,
+          costPrice: prod.costPrice,
+        },
+      ],
+    });
     const before = await adapter.loadAll();
     const unpaid = before.orders.find((o) => o.paymentStatus === "unpaid");
     expect(unpaid).toBeDefined();
@@ -263,6 +302,17 @@ describe("WACRM v3.0.0 — Contextual AI, Escalation, Companion Memory, White-La
   it("runs continuous 24/7 AI Companion dialogue loop (prospect analysis -> confirm -> execute -> Meta guide -> 'cukup')", async () => {
     const adapter = createDemoWorkspaceAdapter();
     await adapter.resetDemo?.();
+    const prospect = await adapter.createContact({
+      displayName: "Hendra Wijaya",
+      phoneE164: "+6281333444555",
+      lifecycleStage: "prospect",
+    });
+    await adapter.createConversation({
+      contactId: prospect.id,
+      channel: "whatsapp",
+      priority: "high",
+      subject: "Tanya Harga Grosir",
+    });
     const snapshot = await adapter.loadAll();
     let pending: CompanionPendingAction | null = null;
 

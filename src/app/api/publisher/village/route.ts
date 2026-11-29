@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyPublisherSyncSecret } from "@/lib/publisher-sync";
 import {
+  backfillRegisteredTenantsToVillage,
   listVillageOfficialProfiles,
   listVillageUmkmProfiles,
   normalizeVillageCode,
@@ -62,6 +63,8 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawCode = url.searchParams.get("code") || "";
   const villageCode = rawCode ? normalizeVillageCode(rawCode) : undefined;
+  // Auto-backfill any registered tenant into village census by business domicile
+  await backfillRegisteredTenantsToVillage().catch(() => 0);
   const [profiles, officials] = await Promise.all([
     listVillageUmkmProfiles(villageCode, 400),
     listVillageOfficialProfiles(villageCode),

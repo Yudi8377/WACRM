@@ -4,6 +4,7 @@ import {
   type MasterCategoryRecord,
   type StoreBusinessProfile,
 } from "@/lib/crm-types";
+import { scrubDemoFifoBatches } from "@/lib/demo-data-cleaner";
 import { normalizeProductGroup, type NormalizedProductGroup } from "@/lib/store-profile";
 
 export type ExpiryHealthStatus =
@@ -552,21 +553,25 @@ export function buildSeedFifoBatches(products: ErpProductRecord[]): FifoBatchRec
   return list;
 }
 
-export function loadFifoBatches(tenantId: string, products: ErpProductRecord[]): FifoBatchRecord[] {
+export function loadFifoBatches(tenantId: string, _products?: ErpProductRecord[]): FifoBatchRecord[] {
   if (typeof window !== "undefined") {
     try {
       const raw = window.localStorage.getItem(fifoStorageKey(tenantId));
       if (raw) {
         const parsed = JSON.parse(raw) as FifoBatchRecord[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          const scrubbed = scrubDemoFifoBatches(parsed);
+          if (scrubbed.removedCount > 0) {
+            saveFifoBatches(tenantId, scrubbed.batches);
+          }
+          return scrubbed.batches;
+        }
       }
     } catch {
-      // fall through to seed
+      // return empty clean state
     }
   }
-  const seeded = buildSeedFifoBatches(products);
-  saveFifoBatches(tenantId, seeded);
-  return seeded;
+  return [];
 }
 
 export function saveFifoBatches(tenantId: string, batches: FifoBatchRecord[]): void {

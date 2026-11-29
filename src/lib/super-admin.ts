@@ -21,7 +21,7 @@ function hoursAgoIso(hours: number): string {
   return new Date(Date.now() - hours * 3_600_000).toISOString();
 }
 
-function buildSeededPlatformTenants(): SuperAdminTenantRecord[] {
+export function buildSeededPlatformTenants(): SuperAdminTenantRecord[] {
   return [
     {
       tenantId: "tenant-kediri-kopi",
@@ -156,20 +156,31 @@ function buildSeededPlatformTenants(): SuperAdminTenantRecord[] {
   ];
 }
 
+const DEMO_SUPER_ADMIN_TENANT_IDS = new Set([
+  "tenant-kopi-gayo",
+  "tenant-fashion-bdg",
+  "tenant-herbal-solo",
+  "tenant-frozen-malang",
+]);
+
 export function loadStoredSuperAdminTenants(): SuperAdminTenantRecord[] {
-  if (typeof window === "undefined") return buildSeededPlatformTenants();
+  if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(SUPER_ADMIN_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SuperAdminTenantRecord[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.filter((t) => !DEMO_SUPER_ADMIN_TENANT_IDS.has(t.tenantId));
+        if (cleaned.length !== parsed.length) {
+          saveStoredSuperAdminTenants(cleaned);
+        }
+        return cleaned;
+      }
     }
   } catch {
     // ignore storage errors
   }
-  const seeded = buildSeededPlatformTenants();
-  saveStoredSuperAdminTenants(seeded);
-  return seeded;
+  return [];
 }
 
 export function saveStoredSuperAdminTenants(tenants: SuperAdminTenantRecord[]): void {
