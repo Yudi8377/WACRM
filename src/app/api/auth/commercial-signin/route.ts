@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { federateCommercialSignIn } from "@/lib/auth-federation";
+import {
+  appendSecurityAuditEvent,
+  buildCommercialSessionCookieHeader,
+  checkAccountBruteForceLockout,
+  clearAccountAuthFailures,
+  parseJsonWithLimit,
+  recordAccountAuthFailure,
+  signCommercialSessionToken,
+} from "@/lib/data-security";
 import { isDatabaseConfigured } from "@/lib/db";
 import { authenticateRegisteredTenant } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
@@ -13,6 +22,27 @@ const signInSchema = z.object({
   password: z.string().min(6, "Masukkan kata sandi Anda.").max(128),
 });
 
+function buildSignedInResponse(
+  tenant: { id: string; email: string; editionId: string; [key: string]: unknown },
+  extra: Record<string, unknown> = {},
+) {
+  const res = NextResponse.json(
+    { ok: true, tenant, ...extra },
+    { headers: { "Cache-Control": "no-store, private" } },
+  );
+  try {
+    const sessionToken = signCommercialSessionToken({
+      email: tenant.email,
+      tenantId: tenant.id,
+      editionId: tenant.editionId,
+    });
+    res.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(sessionToken));
+  } catch {
+    // Non-fatal if signing secret is unconfigured in minimal preview environments
+  }
+  return res;
+}
+
 export async function POST(request: Request) {
   const ip = getClientIpFromRequest(request);
   const rate = checkRateLimit(`commercial_signin:${ip}`, 20, 10 * 60 * 1000);
@@ -22,12 +52,22 @@ export async function POST(request: Request) {
         ok: false,
         error: `Terlalu banyak percobaan masuk. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,
       },
-      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSeconds),
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = signInSchema.safeParse(body);
+  const jsonRes = await parseJsonWithLimit(request, 16 * 1024);
+  if (!jsonRes.ok) {
+    return NextResponse.json({ ok: false, error: jsonRes.error }, { status: jsonRes.status });
+  }
+
+  const parsed = signInSchema.safeParse(jsonRes.data);
   if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: parsed.error.issues[0]?.message || "Email atau kata sandi tidak valid." },
@@ -35,13 +75,49 @@ export async function POST(request: Request) {
     );
   }
 
-  // 1. When local Neon PostgreSQL is configured, verify locally first.
-  const localAuth = await authenticateRegisteredTenant(parsed.data.email, parsed.data.password);
-  if (localAuth.ok && localAuth.tenant) {
-    return NextResponse.json({
-      ok: true,
-      tenant: localAuth.tenant,
+  const normalizedEmail = parsed.data.email.trim().toLowerCase();
+
+  // Distributed per-account brute-force lockout (blocks credential stuffing across rotating IPs)
+  const lockout = checkAccountBruteForceLockout(normalizedEmail);
+  if (lockout.locked) {
+    appendSecurityAuditEvent({
+      eventType: "auth_account_locked",
+      actor: normalizedEmail,
+      ip,
+      outcome: "deny",
+      details: { recentFailures: lockout.recentFailures, retryAfterSeconds: lockout.retryAfterSeconds },
     });
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "ACCOUNT_TEMPORARILY_LOCKED",
+        error: `Akun dikunci sementara demi keamanan setelah beberapa percobaan gagal. Coba lagi dalam ${lockout.retryAfterSeconds} detik atau klik 'Lupa Sandi'.`,
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(lockout.retryAfterSeconds),
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+
+  // 1. When local Neon PostgreSQL is configured, verify locally first.
+  const localAuth = await authenticateRegisteredTenant(normalizedEmail, parsed.data.password);
+  if (localAuth.ok && localAuth.tenant) {
+    clearAccountAuthFailures(normalizedEmail);
+    appendSecurityAuditEvent({
+      eventType: "auth_signin_success",
+      actor: normalizedEmail,
+      tenantId: localAuth.tenant.id,
+      ip,
+      outcome: "allow",
+      details: { federated: false },
+    });
+    return buildSignedInResponse(
+      localAuth.tenant as unknown as { id: string; email: string; editionId: string; [key: string]: unknown },
+    );
   }
 
   // 2. When running on Cloudflare Workers without direct DATABASE_URL (or when an account
@@ -49,26 +125,51 @@ export async function POST(request: Request) {
   if (!isDatabaseConfigured() || localAuth.error?.includes("belum terdaftar")) {
     const federated = await federateCommercialSignIn(
       request,
-      parsed.data.email,
+      normalizedEmail,
       parsed.data.password,
     );
     if (federated.ok && federated.tenant) {
-      return NextResponse.json({
-        ok: true,
-        tenant: federated.tenant,
-        federated: true,
+      clearAccountAuthFailures(normalizedEmail);
+      appendSecurityAuditEvent({
+        eventType: "auth_signin_success",
+        actor: normalizedEmail,
+        tenantId: federated.tenant.id,
+        ip,
+        outcome: "allow",
+        details: { federated: true },
       });
+      return buildSignedInResponse(
+        federated.tenant as unknown as { id: string; email: string; editionId: string; [key: string]: unknown },
+        { federated: true },
+      );
     }
     if (federated.attempted && federated.error) {
+      const failState = recordAccountAuthFailure(normalizedEmail);
+      appendSecurityAuditEvent({
+        eventType: failState.locked ? "auth_account_locked" : "auth_signin_failed",
+        actor: normalizedEmail,
+        ip,
+        outcome: "deny",
+        details: { federated: true, recentFailures: failState.recentFailures },
+      });
       return NextResponse.json(
         { ok: false, error: federated.error },
-        { status: federated.status },
+        { status: federated.status, headers: { "Cache-Control": "no-store" } },
       );
     }
   }
 
+  const failState = recordAccountAuthFailure(normalizedEmail);
+  appendSecurityAuditEvent({
+    eventType: failState.locked ? "auth_account_locked" : "auth_signin_failed",
+    actor: normalizedEmail,
+    ip,
+    outcome: "deny",
+    details: { federated: false, recentFailures: failState.recentFailures },
+  });
+
   return NextResponse.json(
     { ok: false, error: localAuth.error || "Email atau kata sandi tidak cocok." },
-    { status: 401 },
+    { status: 401, headers: { "Cache-Control": "no-store" } },
   );
 }

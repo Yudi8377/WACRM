@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Globe, Search, ShoppingBag, Sparkles, Tag } from "lucide-react";
 import { formatIdr } from "@/lib/crm-types";
 import { db, isDatabaseConfigured } from "@/lib/db";
+import { safeJsonLdStringify } from "@/lib/security";
 import { slugifySeo } from "@/lib/seo-engine";
 import { CorporateFooter, CorporateNavbar } from "@/components/brand-chrome";
 
@@ -118,7 +119,7 @@ export default async function PublicCatalogPage() {
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-8 sm:px-6">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(itemListJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: safeJsonLdStringify(itemListJsonLd) }}
         />
 
         <header className="rounded-2xl bg-[#222222] p-6 text-white shadow-lg sm:p-8">

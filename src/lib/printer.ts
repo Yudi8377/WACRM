@@ -17,6 +17,7 @@ import {
   loadInvoiceLayoutSettings,
   type InvoiceLayoutSettings,
 } from "@/lib/invoice-layout";
+import { sanitizePrintHtml } from "@/lib/security";
 import type {
   EnterpriseProductIntelligence,
   SovereignBuyerForecast,
@@ -909,7 +910,7 @@ export function printViaWifiHtml(
         ${pageCss}
       }
     `;
-    container.innerHTML = bodyHtml;
+    container.innerHTML = sanitizePrintHtml(bodyHtml);
     android.printWifiDocument(title);
     return {
       ok: true,

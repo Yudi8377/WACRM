@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -6,6 +5,12 @@ import {
   getEffectiveCommercialConfig,
   saveCommercialRuntimeConfigPatch,
 } from "@/lib/commercial-runtime-config";
+import {
+  appendSecurityAuditEvent,
+  constantTimeSecretEqual,
+  parseJsonWithLimit,
+  validateSafeOutboundUrl,
+} from "@/lib/data-security";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 import {
   buildPasswordResetOtpEmail,
@@ -16,11 +21,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function secureMatch(a: string, b: string): boolean {
-  if (!a || !b) return false;
-  const ba = Buffer.from(a, "utf8");
-  const bb = Buffer.from(b, "utf8");
-  if (ba.length !== bb.length) return false;
-  return timingSafeEqual(ba, bb);
+  return constantTimeSecretEqual(a, b);
 }
 
 function isAdminAuthorized(request: Request, adminKeyFromBody?: string): boolean {
@@ -102,8 +103,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const rawBody = await request.json().catch(() => null);
-  const parsed = BodySchema.safeParse(rawBody);
+  const jsonRes = await parseJsonWithLimit(request, 32 * 1024);
+  if (!jsonRes.ok) {
+    return NextResponse.json({ ok: false, error: jsonRes.error }, { status: jsonRes.status });
+  }
+  const parsed = BodySchema.safeParse(jsonRes.data);
   if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: parsed.error.issues[0]?.message || "Format konfigurasi tidak valid." },
@@ -112,6 +116,13 @@ export async function POST(request: Request) {
   }
 
   if (!isAdminAuthorized(request, parsed.data.adminSecret)) {
+    appendSecurityAuditEvent({
+      eventType: "access_publisher_unauthorized",
+      actor: "anonymous",
+      ip,
+      outcome: "deny",
+      details: { route: "/api/system/commercial-config", action: parsed.data.action },
+    });
     return NextResponse.json(
       {
         ok: false,
@@ -123,9 +134,32 @@ export async function POST(request: Request) {
   }
 
   if (parsed.data.action === "save") {
+    // SSRF Firewall: validate outbound emailWebhookUrl before saving
+    const webhookUrl = parsed.data.patch.emailWebhookUrl?.trim();
+    if (webhookUrl) {
+      const ssrfCheck = validateSafeOutboundUrl(webhookUrl);
+      if (!ssrfCheck.ok) {
+        appendSecurityAuditEvent({
+          eventType: "ssrf_blocked",
+          actor: "admin",
+          ip,
+          outcome: "deny",
+          details: { field: "emailWebhookUrl", reason: ssrfCheck.error },
+        });
+        return NextResponse.json({ ok: false, error: ssrfCheck.error }, { status: 400 });
+      }
+    }
+
     try {
       const result = await saveCommercialRuntimeConfigPatch(parsed.data.patch);
       const refreshed = await getEffectiveCommercialConfig(true);
+      appendSecurityAuditEvent({
+        eventType: "config_updated",
+        actor: "admin",
+        ip,
+        outcome: "allow",
+        details: { savedKeys: result.savedKeys, encryptedCount: result.encryptedKeys.length },
+      });
       return NextResponse.json({
         ok: true,
         message: `Berhasil menyimpan ${result.savedKeys.length} pengaturan (${result.encryptedKeys.length} kunci rahasia dienkripsi AES-256-GCM) — langsung aktif tanpa redeploy!`,

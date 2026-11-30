@@ -152,3 +152,36 @@ export function getClientIpFromRequest(request: Request): string {
   }
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
+
+/**
+ * Safely serializes JSON-LD for `<script type="application/ld+json">` without
+ * allowing `</script>` tag breakout XSS. Safe for both Server and Client bundles.
+ */
+export function safeJsonLdStringify(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Strips executable vectors from printable HTML snippets prior to `innerHTML` / `document.write`
+ * while preserving safe invoice/receipt formatting tags and inline CSS.
+ */
+export function sanitizePrintHtml(rawHtml: string): string {
+  if (!rawHtml || typeof rawHtml !== "string") return "";
+  return rawHtml
+    .replace(
+      /<\s*(script|iframe|object|embed|applet|form|base|meta|link)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,
+      "",
+    )
+    .replace(/<\s*(script|iframe|object|embed|applet|base|link)\b[^>]*\/?>/gi, "")
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(
+      /(href|src|action|xlink:href)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^"']*\2/gi,
+      '$1="#"',
+    )
+    .replace(/(href|src|action|xlink:href)\s*=\s*(?:javascript|vbscript):[^\s>]*/gi, '$1="#"');
+}

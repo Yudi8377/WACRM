@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { federateTenantRegistration } from "@/lib/auth-federation";
+import {
+  appendSecurityAuditEvent,
+  buildCommercialSessionCookieHeader,
+  parseJsonWithLimit,
+  sanitizePlainTextInput,
+  signCommercialSessionToken,
+} from "@/lib/data-security";
 import { isDatabaseConfigured } from "@/lib/db";
 import {
   checkRegistrationEmailConflict,
@@ -58,8 +65,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = registerTenantSchema.safeParse(body);
+  const jsonRes = await parseJsonWithLimit(request, 32 * 1024);
+  if (!jsonRes.ok) {
+    return NextResponse.json({ ok: false, error: jsonRes.error }, { status: jsonRes.status });
+  }
+  const parsed = registerTenantSchema.safeParse(jsonRes.data);
   if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: parsed.error.issues[0]?.message || "Data pendaftaran tidak valid." },
@@ -71,7 +81,7 @@ export async function POST(request: Request) {
   const detectedPlatform: "web" | "android" =
     parsed.data.platform ?? (/wacrm-android/i.test(ua) ? "android" : "web");
 
-  const resolvedCity = parsed.data.kabupaten || parsed.data.city || "Indonesia";
+  const resolvedCity = sanitizePlainTextInput(parsed.data.kabupaten || parsed.data.city || "Indonesia", 80);
   const resolvedSector =
     parsed.data.businessSector ||
     (parsed.data.businessModel
@@ -82,23 +92,23 @@ export async function POST(request: Request) {
       : "");
 
   const registrationPayload = {
-    fullName: parsed.data.fullName,
-    businessName: parsed.data.businessName,
-    email: parsed.data.email,
+    fullName: sanitizePlainTextInput(parsed.data.fullName, 120),
+    businessName: sanitizePlainTextInput(parsed.data.businessName, 140),
+    email: parsed.data.email.trim().toLowerCase(),
     phone: sanitizePhoneDigits(parsed.data.phone),
     city: resolvedCity,
-    address: parsed.data.address,
-    villageName: parsed.data.villageName,
-    dusun: parsed.data.dusun,
-    kecamatan: parsed.data.kecamatan,
-    kabupaten: parsed.data.kabupaten || resolvedCity,
-    provinsi: parsed.data.provinsi,
-    businessSector: resolvedSector,
-    businessModel: parsed.data.businessModel,
-    businessSubSectorCode: parsed.data.businessSubSectorCode,
-    businessSubSectorName: parsed.data.businessSubSectorName,
+    address: sanitizePlainTextInput(parsed.data.address, 260),
+    villageName: sanitizePlainTextInput(parsed.data.villageName, 120),
+    dusun: sanitizePlainTextInput(parsed.data.dusun, 120),
+    kecamatan: sanitizePlainTextInput(parsed.data.kecamatan, 100),
+    kabupaten: sanitizePlainTextInput(parsed.data.kabupaten || resolvedCity, 100),
+    provinsi: sanitizePlainTextInput(parsed.data.provinsi, 100),
+    businessSector: sanitizePlainTextInput(resolvedSector, 40),
+    businessModel: sanitizePlainTextInput(parsed.data.businessModel, 60),
+    businessSubSectorCode: sanitizePlainTextInput(parsed.data.businessSubSectorCode, 40),
+    businessSubSectorName: sanitizePlainTextInput(parsed.data.businessSubSectorName, 160),
     registrationSource:
-      parsed.data.registrationSource ||
+      sanitizePlainTextInput(parsed.data.registrationSource, 60) ||
       (detectedPlatform === "android" ? "android_apk" : "web_portal"),
     platform: detectedPlatform,
     editionId: parsed.data.editionId,
@@ -269,7 +279,16 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json(
+  appendSecurityAuditEvent({
+    eventType: "auth_register_success",
+    actor: tenant.email,
+    tenantId: tenant.id,
+    ip,
+    outcome: "allow",
+    details: { platform: detectedPlatform, editionId: tenant.editionId },
+  });
+
+  const res = NextResponse.json(
     {
       ok: true,
       tenant,
@@ -278,6 +297,17 @@ export async function POST(request: Request) {
       trialEndsAt: tenant.trialEndsAt,
       syncedToPublisherHq,
     },
-    { status: 201 },
+    { status: 201, headers: { "Cache-Control": "no-store, private" } },
   );
+  try {
+    const token = signCommercialSessionToken({
+      email: tenant.email,
+      tenantId: tenant.id,
+      editionId: tenant.editionId,
+    });
+    res.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(token));
+  } catch {
+    // Non-fatal in minimal environments
+  }
+  return res;
 }

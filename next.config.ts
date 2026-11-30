@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
           "camera=(self), microphone=(self), usb=(self), serial=(self), publickey-credentials-get=(self), publickey-credentials-create=(self), geolocation=()",
       },
       { key: "X-DNS-Prefetch-Control", value: "off" },
+      { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+      { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
     ];
 
     if (isProd) {
@@ -53,6 +56,13 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: baseHeaders,
+      },
+      {
+        source: "/api/(.*)",
+        headers: [
+          { key: "Cache-Control", value: "no-store, no-cache, must-revalidate, private" },
+          { key: "Pragma", value: "no-cache" },
+        ],
       },
       {
         source: "/sw.js",

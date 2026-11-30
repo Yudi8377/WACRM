@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/api-auth";
 import type { AppEditionId, SubscriptionStatus, SuperAdminTenantRecord } from "@/lib/crm-types";
+import { appendSecurityAuditEvent, parseJsonWithLimit } from "@/lib/data-security";
 import { db } from "@/lib/db";
 import { getEditionById } from "@/lib/editions";
+import { checkRateLimit } from "@/lib/security";
 import { computeSuperAdminOverview } from "@/lib/super-admin";
 
 export const runtime = "nodejs";
@@ -15,7 +17,10 @@ function parseSuperAdminEmails(): string[] {
     .filter(Boolean);
 }
 
-async function assertSuperAdmin(userId: string, email: string | undefined): Promise<{
+async function assertSuperAdmin(
+  userId: string,
+  email: string | undefined,
+): Promise<{
   allowed: boolean;
   isConfiguredAllowlist: boolean;
 }> {
@@ -26,6 +31,16 @@ async function assertSuperAdmin(userId: string, email: string | undefined): Prom
     return {
       allowed: allowlist.includes(normalizedEmail),
       isConfiguredAllowlist: true,
+    };
+  }
+
+  // CRITICAL SECURITY LOCK: Fail CLOSED in production when SUPER_ADMIN_EMAILS is unset.
+  // Never grant global multi-tenant Super Admin access to arbitrary workspace owners in production.
+  const isProd = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+  if (isProd) {
+    return {
+      allowed: false,
+      isConfiguredAllowlist: false,
     };
   }
 
@@ -45,9 +60,20 @@ export async function GET() {
   const auth = await requireSession();
   if (!auth.ok) return auth.response;
 
+  const rate = checkRateLimit(`super_admin_get:${auth.session.user.id}`, 30, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return Response.json({ error: "Terlalu banyak permintaan Super Admin." }, { status: 429 });
+  }
+
   try {
     const gate = await assertSuperAdmin(auth.session.user.id, auth.session.user.email);
     if (!gate.allowed) {
+      appendSecurityAuditEvent({
+        eventType: "access_super_admin_denied",
+        actor: auth.session.user.email || auth.session.user.id,
+        outcome: "deny",
+        details: { method: "GET", allowlistConfigured: gate.isConfiguredAllowlist },
+      });
       return Response.json(
         { error: "Akses ditolak. Hanya Super Admin platform yang dapat membuka Command Center ini." },
         { status: 403 },
@@ -198,17 +224,39 @@ export async function PATCH(request: Request) {
   const auth = await requireSession();
   if (!auth.ok) return auth.response;
 
+  const rate = checkRateLimit(`super_admin_patch:${auth.session.user.id}`, 20, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return Response.json({ error: "Terlalu banyak perubahan Super Admin." }, { status: 429 });
+  }
+
   try {
     const gate = await assertSuperAdmin(auth.session.user.id, auth.session.user.email);
     if (!gate.allowed) {
+      appendSecurityAuditEvent({
+        eventType: "access_super_admin_denied",
+        actor: auth.session.user.email || auth.session.user.id,
+        outcome: "deny",
+        details: { method: "PATCH", allowlistConfigured: gate.isConfiguredAllowlist },
+      });
       return Response.json({ error: "Akses Super Admin diperlukan." }, { status: 403 });
     }
 
-    const parsed = patchSchema.safeParse(await request.json().catch(() => null));
+    const jsonRes = await parseJsonWithLimit(request, 16 * 1024);
+    if (!jsonRes.ok) {
+      return Response.json({ error: jsonRes.error }, { status: jsonRes.status });
+    }
+    const parsed = patchSchema.safeParse(jsonRes.data);
     if (!parsed.success) {
       return Response.json({ error: "Payload aksi Super Admin tidak valid." }, { status: 400 });
     }
     const body = parsed.data;
+    appendSecurityAuditEvent({
+      eventType: "config_updated",
+      actor: auth.session.user.email || auth.session.user.id,
+      tenantId: body.tenantId || "global",
+      outcome: "allow",
+      details: { action: body.action },
+    });
 
     if (body.action === "update_tenant") {
       const edition = getEditionById(body.editionId ?? "enterprise");

@@ -1,8 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { federateApiRequest } from "@/lib/auth-federation";
+import {
+  appendSecurityAuditEvent,
+  getCommercialSessionFromRequest,
+  maskLicenseKey,
+  maskNpwp,
+  parseJsonWithLimit,
+  sanitizePlainTextInput,
+} from "@/lib/data-security";
 import { isDatabaseConfigured } from "@/lib/db";
-import { findRegisteredTenantByEmail, updateRegisteredTenantProfile } from "@/lib/publisher-sync";
+import {
+  findRegisteredTenantByEmail,
+  updateRegisteredTenantProfile,
+  verifyPublisherSyncSecret,
+} from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest, sanitizePhoneDigits } from "@/lib/security";
 import {
   computeTenantFieldDiffs,
@@ -15,11 +27,39 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const ip = getClientIpFromRequest(request);
+  const rate = checkRateLimit(`tenant_profile_read:${ip}`, 40, 10 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Terlalu banyak permintaan profil. Coba lagi dalam ${rate.retryAfterSeconds} detik.` },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds), "Cache-Control": "no-store" } },
+    );
+  }
+
   const url = new URL(request.url);
   const email = url.searchParams.get("email")?.trim().toLowerCase();
   if (!email) {
     return NextResponse.json({ ok: false, error: "Parameter email wajib diisi." }, { status: 400 });
   }
+
+  const callerSession = getCommercialSessionFromRequest(request);
+  const isPublisherCaller = verifyPublisherSyncSecret(request);
+  // Strict IDOR protection: an authenticated session for email A can NEVER read email B's profile
+  if (callerSession && !isPublisherCaller && callerSession.email !== email) {
+    appendSecurityAuditEvent({
+      eventType: "access_idor_blocked",
+      actor: callerSession.email,
+      tenantId: callerSession.tenantId,
+      ip,
+      outcome: "deny",
+      details: { action: "GET /api/tenant/profile-sync", targetEmail: email },
+    });
+    return NextResponse.json(
+      { ok: false, error: "Akses ditolak: Anda hanya dapat mengakses profil akun Anda sendiri." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   if (!isDatabaseConfigured()) {
     const federated = await federateApiRequest(request, `${url.pathname}${url.search}`, {
       method: "GET",
@@ -29,8 +69,9 @@ export async function GET(request: Request) {
   try {
     const tenant = await findRegisteredTenantByEmail(email);
     if (!tenant) {
-      return NextResponse.json({ ok: true, profile: null });
+      return NextResponse.json({ ok: true, profile: null }, { headers: { "Cache-Control": "no-store" } });
     }
+    const isVerifiedOwner = Boolean(isPublisherCaller || (callerSession && callerSession.email === email));
     return NextResponse.json(
       {
         ok: true,
@@ -49,17 +90,22 @@ export async function GET(request: Request) {
           businessModel: tenant.businessModel,
           businessSubSectorCode: tenant.businessSubSectorCode,
           businessSubSectorName: tenant.businessSubSectorName,
-          npwp: tenant.npwp,
+          npwp: isVerifiedOwner ? tenant.npwp : tenant.npwp ? maskNpwp(tenant.npwp) : "",
           address: tenant.address,
           tagline: tenant.tagline,
           editionId: tenant.editionId,
           licenseStatus: tenant.licenseStatus,
-          licenseKey: tenant.licenseKey,
+          // UU PDP & license secret protection: never leak raw licenseKey to unverified callers
+          licenseKey: isVerifiedOwner
+            ? tenant.licenseKey
+            : tenant.licenseKey
+              ? maskLicenseKey(tenant.licenseKey)
+              : null,
           trialEndsAt: tenant.trialEndsAt,
           updatedAt: tenant.updatedAt,
         },
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff" } },
     );
   } catch (err) {
     return NextResponse.json(
@@ -137,8 +183,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = profileSyncSchema.safeParse(body);
+  const jsonRes = await parseJsonWithLimit(request, 64 * 1024);
+  if (!jsonRes.ok) {
+    return NextResponse.json({ ok: false, error: jsonRes.error }, { status: jsonRes.status });
+  }
+
+  const parsed = profileSyncSchema.safeParse(jsonRes.data);
   if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: parsed.error.issues[0]?.message || "Payload profil usaha tidak valid." },
@@ -146,7 +196,47 @@ export async function POST(request: Request) {
     );
   }
 
-  const d = parsed.data;
+  const rawD = parsed.data;
+  const targetEmail = rawD.email.trim().toLowerCase();
+  const callerSession = getCommercialSessionFromRequest(request);
+  const isPublisherCaller = verifyPublisherSyncSecret(request);
+  if (callerSession && !isPublisherCaller && callerSession.email !== targetEmail) {
+    appendSecurityAuditEvent({
+      eventType: "access_idor_blocked",
+      actor: callerSession.email,
+      tenantId: callerSession.tenantId,
+      ip,
+      outcome: "deny",
+      details: { action: "POST /api/tenant/profile-sync", targetEmail },
+    });
+    return NextResponse.json(
+      { ok: false, error: "Akses ditolak: Anda tidak diizinkan mengubah profil akun lain." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const d = {
+    ...rawD,
+    email: targetEmail,
+    businessName: sanitizePlainTextInput(rawD.businessName, 160),
+    fullName: rawD.fullName !== undefined ? sanitizePlainTextInput(rawD.fullName, 140) : undefined,
+    city: rawD.city !== undefined ? sanitizePlainTextInput(rawD.city, 80) : undefined,
+    villageName: rawD.villageName !== undefined ? sanitizePlainTextInput(rawD.villageName, 120) : undefined,
+    dusun: rawD.dusun !== undefined ? sanitizePlainTextInput(rawD.dusun, 120) : undefined,
+    kecamatan: rawD.kecamatan !== undefined ? sanitizePlainTextInput(rawD.kecamatan, 100) : undefined,
+    kabupaten: rawD.kabupaten !== undefined ? sanitizePlainTextInput(rawD.kabupaten, 100) : undefined,
+    provinsi: rawD.provinsi !== undefined ? sanitizePlainTextInput(rawD.provinsi, 100) : undefined,
+    businessSector: rawD.businessSector !== undefined ? sanitizePlainTextInput(rawD.businessSector, 40) : undefined,
+    businessModel: rawD.businessModel !== undefined ? sanitizePlainTextInput(rawD.businessModel, 60) : undefined,
+    businessSubSectorCode:
+      rawD.businessSubSectorCode !== undefined ? sanitizePlainTextInput(rawD.businessSubSectorCode, 40) : undefined,
+    businessSubSectorName:
+      rawD.businessSubSectorName !== undefined ? sanitizePlainTextInput(rawD.businessSubSectorName, 160) : undefined,
+    npwp: rawD.npwp !== undefined ? sanitizePlainTextInput(rawD.npwp, 40) : undefined,
+    address: rawD.address !== undefined ? sanitizePlainTextInput(rawD.address, 260) : undefined,
+    tagline: rawD.tagline !== undefined ? sanitizePlainTextInput(rawD.tagline, 160) : undefined,
+    customDomain: rawD.customDomain !== undefined ? sanitizePlainTextInput(rawD.customDomain, 160) : undefined,
+  };
 
   // On Cloudflare Workers without direct DATABASE_URL, federate POST to Neon Cloud backend
   // so Android APK profile changes & industry change requests always persist to Neon & Publisher HQ!

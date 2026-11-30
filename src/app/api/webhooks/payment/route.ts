@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { getEffectiveCommercialConfig } from "@/lib/commercial-runtime-config";
+import { appendSecurityAuditEvent } from "@/lib/data-security";
 import {
   verifyAndParsePaymentWebhook,
   type PaymentGatewayProvider,
 } from "@/lib/payment-gateway";
+import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +53,24 @@ function detectWebhookProvider(
  * - Tripay Callback URL: https://<domain>/api/webhooks/payment?provider=tripay
  */
 export async function POST(request: Request) {
+  const ip = getClientIpFromRequest(request);
+  const rate = checkRateLimit(`payment_webhook:${ip}`, 120, 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Terlalu banyak permintaan webhook pembayaran." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
+  }
+
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > 1_000_000) {
+    return NextResponse.json({ ok: false, error: "Payload webhook melebihi batas 1 MB." }, { status: 413 });
+  }
+
   const rawBody = await request.text();
+  if (Buffer.byteLength(rawBody, "utf8") > 1_000_000) {
+    return NextResponse.json({ ok: false, error: "Payload webhook melebihi batas 1 MB." }, { status: 413 });
+  }
   const provider = detectWebhookProvider(request, rawBody);
 
   if (!provider) {
@@ -77,6 +96,13 @@ export async function POST(request: Request) {
   });
 
   if (!verified.validSignature) {
+    appendSecurityAuditEvent({
+      eventType: "webhook_signature_invalid",
+      actor: `webhook:${provider}`,
+      ip,
+      outcome: "deny",
+      details: { provider, error: verified.error || "invalid_signature" },
+    });
     return NextResponse.json(
       { ok: false, error: verified.error || "Tanda tangan webhook pembayaran tidak valid." },
       { status: 401 },

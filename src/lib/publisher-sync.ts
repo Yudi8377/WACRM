@@ -111,12 +111,22 @@ export function resetMemoryTenantRegistryForTest(): void {
   globalRegStore.__wacrmRegisteredPasswordHashes?.clear();
 }
 
-const PBKDF2_ITERATIONS = 60_000;
+const PBKDF2_ITERATIONS = 210_000;
+const DUMMY_TIMING_SALT = "00112233445566778899aabbccddeeff";
 
 export function hashTenantPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
   const derived = pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, "sha256").toString("hex");
   return `pbkdf2:${PBKDF2_ITERATIONS}:${salt}:${derived}`;
+}
+
+export function needsPasswordHashUpgrade(storedHash: string): boolean {
+  const parts = storedHash.split(":");
+  if (parts[0] === "pbkdf2" && parts.length === 4) {
+    const iterations = Number(parts[1]);
+    return !Number.isFinite(iterations) || iterations < PBKDF2_ITERATIONS;
+  }
+  return false;
 }
 
 export function verifyTenantPassword(password: string, storedHash: string): boolean {
@@ -125,7 +135,9 @@ export function verifyTenantPassword(password: string, storedHash: string): bool
     const iterations = Number(parts[1]);
     const salt = parts[2];
     const hexDigest = parts[3];
-    if (!Number.isFinite(iterations) || iterations < 10_000 || !salt || !hexDigest) return false;
+    if (!Number.isFinite(iterations) || iterations < 10_000 || iterations > 2_000_000 || !salt || !hexDigest) {
+      return false;
+    }
     try {
       const derived = pbkdf2Sync(password, salt, iterations, 32, "sha256");
       const expected = Buffer.from(hexDigest, "hex");
@@ -646,9 +658,20 @@ export async function authenticateRegisteredTenant(
               error: "Kata sandi tidak cocok untuk email ini. Klik 'Lupa Sandi' untuk mereset.",
             };
           }
+          // Transparently upgrade legacy lower-iteration hashes to OWASP 210,000-iteration PBKDF2-SHA256
+          if (needsPasswordHashUpgrade(storedHash)) {
+            const upgradedHash = hashTenantPassword(password);
+            await pool
+              .query(
+                `UPDATE publisher_tenant_registrations SET password_hash = $2, updated_at = now() WHERE lower(email) = $1`,
+                [email, upgradedHash],
+              )
+              .catch(() => undefined);
+            getMemoryPasswordRegistry().set(email, upgradedHash);
+          }
         } else if (password.length >= 8) {
           // Legacy pre-v5.1 account registered before password_hash column existed:
-          // bind scrypt hash cleanly on first verified return sign-in.
+          // bind strong PBKDF2 hash cleanly on first verified return sign-in.
           const migratedHash = hashTenantPassword(password);
           await pool
             .query(
@@ -674,11 +697,18 @@ export async function authenticateRegisteredTenant(
 
   const memTenant = getMemoryRegistry().get(email);
   if (!memTenant) {
+    // Perform constant-time dummy KDF work to neutralize timing-based email enumeration
+    pbkdf2Sync(password, DUMMY_TIMING_SALT, PBKDF2_ITERATIONS, 32, "sha256");
     return { ok: false, error: "Email belum terdaftar di server." };
   }
   const memHash = getMemoryPasswordRegistry().get(email);
-  if (memHash && !verifyTenantPassword(password, memHash)) {
-    return { ok: false, error: "Kata sandi tidak cocok. Klik 'Lupa Sandi' untuk mereset." };
+  if (memHash) {
+    if (!verifyTenantPassword(password, memHash)) {
+      return { ok: false, error: "Kata sandi tidak cocok. Klik 'Lupa Sandi' untuk mereset." };
+    }
+    if (needsPasswordHashUpgrade(memHash)) {
+      getMemoryPasswordRegistry().set(email, hashTenantPassword(password));
+    }
   }
   return { ok: true, tenant: memTenant };
 }
