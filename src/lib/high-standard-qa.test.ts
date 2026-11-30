@@ -433,7 +433,7 @@ describe("High-Standard QA 2 — Real-Time Signup Sync (Web & Android) + 14-Day 
     expect(strCaps.masterData).toBe(true);
     expect(strCaps.posQrShippingLabel).toBe(true);
     expect(strCaps.universalPrinting).toBe(true);
-    expect(strCaps.zeroClickAiAutoReply).toBe(false);
+    expect(strCaps.zeroClickAiAutoReply).toBe(true);
     expect(strCaps.erpWarehouse).toBe(true);
     expect(strCaps.qrCameraFifoScanner).toBe(false);
     expect(strCaps.seoGrowthAi).toBe(false);

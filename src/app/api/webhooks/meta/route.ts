@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db } from '@/lib/db';
 import { safeEqual, verifyMetaSignature } from '@/lib/connectors/meta-signature';
+import { processPendingWebhooksAutonomously } from '@/lib/server-autonomous-inbox';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -61,5 +62,8 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Webhook persistence failed' }, { status: 503 });
   }
 
-  return Response.json({ received: true }, { status: 200 });
+  // Zero-click 24/7 autonomous multi-agent inbound processing & outbound WhatsApp reply
+  const autonomous = await processPendingWebhooksAutonomously(5).catch(() => null);
+
+  return Response.json({ received: true, autonomous }, { status: 200 });
 }

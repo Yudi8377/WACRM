@@ -781,12 +781,38 @@ export async function runAutonomousMultiAgentPatrol(options?: {
   }
 
   // --- PILLAR 4: Autonomous Unanswered Inbound Client Chat Recovery ---
+  const PROACTIVE_NOTIFICATION_INTENTS = new Set<string>([
+    "license_expiry_warning",
+    "license_status_change",
+    "profile_data_change",
+    "industry_pack_provisioned",
+    "billing_invoice_notice",
+    "client_rights_welcome",
+    "system_update_notice",
+  ]);
   if (policy.autoReplyClientChat && isGlobalClientAutoReplyEnabled()) {
     const chatStore = getClientChatStore();
     for (const thread of chatStore.values()) {
       if (!thread.autoReplyEnabled) continue;
-      const lastMsg = thread.messages[thread.messages.length - 1];
-      if (!lastMsg || lastMsg.sender !== "client") continue;
+      // Find the latest inbound client message and verify whether a conversational AI/Admin reply
+      // has already answered it (proactive outbound alerts do NOT count as answering a client question!).
+      let lastClientIdx = -1;
+      for (let i = thread.messages.length - 1; i >= 0; i -= 1) {
+        if (thread.messages[i]?.sender === "client") {
+          lastClientIdx = i;
+          break;
+        }
+      }
+      if (lastClientIdx === -1) continue;
+      const alreadyAnswered = thread.messages.slice(lastClientIdx + 1).some((m) => {
+        if (m.sender === "publisher_admin") return true;
+        if (m.sender === "ai_agent" && !PROACTIVE_NOTIFICATION_INTENTS.has(m.intent || "")) {
+          return true;
+        }
+        return false;
+      });
+      if (alreadyAnswered) continue;
+      const lastMsg = thread.messages[lastClientIdx];
       const chatRes = await processInboundClientChat({
         message: lastMsg.text,
         channel: thread.channel,

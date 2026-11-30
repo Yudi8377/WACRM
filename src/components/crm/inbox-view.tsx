@@ -9,7 +9,6 @@ import {
   CheckCheck,
   Clock,
   Info,
-  Lock,
   MessageSquarePlus,
   Plus,
   QrCode,
@@ -44,7 +43,6 @@ import {
   type QuickReplyRecord,
   type TeamMemberRecord,
 } from "@/lib/crm-types";
-import { editionHasFeature } from "@/lib/editions";
 import type { WorkspaceAdapter } from "@/lib/workspace-adapter";
 
 interface InboxViewProps {
@@ -75,19 +73,20 @@ function formatTime(iso: string | null): string {
 
 export function InboxView({
   adapter,
-  editionId = "starter",
+  editionId: _editionId = "starter",
   conversations,
   contacts,
   channels,
   quickReplies,
   members,
   initialConversationId,
-  onUpgradeRequest,
+  onUpgradeRequest: _onUpgradeRequest,
   onRefresh,
   onOpenPos,
   onToast,
 }: InboxViewProps) {
-  const zeroClickAllowed = editionHasFeature(editionId, "zero_click_ai");
+  void _editionId;
+  void _onUpgradeRequest;
   const [manualSelectedId, setManualSelectedId] = useState<string | null>(initialConversationId ?? null);
   const [mobileShowDetail, setMobileShowDetail] = useState(Boolean(initialConversationId));
   const [showInspector, setShowInspector] = useState(false);
@@ -126,8 +125,10 @@ export function InboxView({
   const [newTagInput, setNewTagInput] = useState("");
   const [aiAutoReplyOn, setAiAutoReplyOn] = useState(true);
   const [aiAutoFollowUpOn, setAiAutoFollowUpOn] = useState(true);
-  const effectiveAiAutoReplyOn = zeroClickAllowed && aiAutoReplyOn;
-  const effectiveAiAutoFollowUpOn = zeroClickAllowed && aiAutoFollowUpOn;
+  // Zero-Click Autonomous AI Auto-Reply is ALWAYS active by default across ALL editions
+  // (never conventional click-waiting!). Human approval is ONLY requested on credential decisions.
+  const effectiveAiAutoReplyOn = aiAutoReplyOn;
+  const effectiveAiAutoFollowUpOn = aiAutoFollowUpOn;
   const [idleThresholdSec, setIdleThresholdSec] = useState<number>(1800); // default 30 menit (or 15 detik in demo test)
   const [runningAi, setRunningAi] = useState(false);
   const [runningFollowUp, setRunningFollowUp] = useState(false);
@@ -347,8 +348,16 @@ export function InboxView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiAutoFollowUpOn, idleThresholdSec, nowTick, currentDetail?.conversation.id, currentDetail?.messages.length]);
 
+  const credentialEscalationCount = conversations.filter((c) =>
+    c.tags.includes("perlu-admin"),
+  ).length;
+
   const filtered = conversations.filter((conv) => {
-    if (statusFilter !== "all" && conv.status !== statusFilter) return false;
+    if (statusFilter === "credential") {
+      if (!conv.tags.includes("perlu-admin")) return false;
+    } else if (statusFilter !== "all" && conv.status !== statusFilter) {
+      return false;
+    }
     if (channelFilter !== "all" && conv.channel !== channelFilter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -506,6 +515,19 @@ export function InboxView({
           </div>
 
           <div className="mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setStatusFilter("credential")}
+              className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                statusFilter === "credential"
+                  ? "bg-amber-600 text-white"
+                  : credentialEscalationCount > 0
+                    ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              🔐 Kredensial ({credentialEscalationCount})
+            </button>
             {(["all", "open", "pending", "resolved"] as const).map((st) => (
               <button
                 key={st}
@@ -731,20 +753,26 @@ export function InboxView({
               {activeConv.tags.includes("perlu-admin") && (
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                   <div className="flex items-center gap-1.5 font-semibold">
-                    <ShieldAlert className="h-4 w-4 text-amber-600" />
-                    Eskalasi Admin Aktif: Pesan ini di luar wewenang AI — silakan dibalas langsung oleh Admin.
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+                    <span>
+                      🔐 <strong>Keputusan Kredensial / Wewenang Manusia:</strong> AI menahan tindakan otomatis karena menyangkut keamanan akun, refund, diskon/kontrak khusus, atau permintaan Admin.
+                    </span>
                   </div>
                   <button
                     type="button"
                     onClick={() =>
                       void handleUpdateConv(
-                        { tags: activeConv.tags.filter((t) => t !== "perlu-admin") },
-                        "Eskalasi diselesaikan — AI Auto-Reply kembali aktif untuk chat ini.",
+                        {
+                          tags: activeConv.tags.filter(
+                            (t) => t !== "perlu-admin" && t !== "keputusan-kredensial",
+                          ),
+                        },
+                        "Keputusan kredensial selesai — Mode Otonom AI 24/7 kembali aktif penuh.",
                       )
                     }
                     className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
                   >
-                    Tandai Ditangani Admin
+                    Selesai Ditangani · Lanjut Otonom AI
                   </button>
                 </div>
               )}
@@ -753,71 +781,34 @@ export function InboxView({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!zeroClickAllowed) {
-                        onToast(
-                          "AI Auto-Reply 24/7 Otomatis Tanpa Klik membutuhkan minimal lisensi Growth Pro. Starter UMKM mendukung klik manual 'Jalankan AI' (2 Agen Dasar).",
-                          "error",
-                        );
-                        onUpgradeRequest?.();
-                        return;
-                      }
-                      setAiAutoReplyOn((v) => !v);
-                    }}
+                    onClick={() => setAiAutoReplyOn((v) => !v)}
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                      !zeroClickAllowed
-                        ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                        : effectiveAiAutoReplyOn
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "bg-slate-200 text-slate-600"
+                      effectiveAiAutoReplyOn
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "bg-slate-200 text-slate-600"
                     }`}
+                    title="Otonom 24/7 Tanpa Klik: AI membalas semua chat masuk & menindaklanjuti chat keluar otomatis kecuali keputusan kredensial"
                   >
-                    {!zeroClickAllowed ? (
-                      <>
-                        <Lock className="h-3 w-3" />
-                        Auto-Reply 24/7 (Growth Pro)
-                      </>
-                    ) : (
-                      <>
-                        <Bot className="h-3.5 w-3.5" />
-                        {effectiveAiAutoReplyOn ? "AI Auto-Reply AKTIF" : "AI Auto-Reply Dijeda"}
-                      </>
-                    )}
+                    <Bot className="h-3.5 w-3.5" />
+                    {effectiveAiAutoReplyOn
+                      ? "● AI Auto-Reply Otonom 24/7 (Tanpa Klik)"
+                      : "AI Auto-Reply Dijeda"}
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!zeroClickAllowed) {
-                        onToast(
-                          "Auto Follow-Up & Cross-Sell AI membutuhkan minimal lisensi Growth Pro (6 Agen AI).",
-                          "error",
-                        );
-                        onUpgradeRequest?.();
-                        return;
-                      }
-                      setAiAutoFollowUpOn((v) => !v);
-                    }}
+                    onClick={() => setAiAutoFollowUpOn((v) => !v)}
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                      !zeroClickAllowed
-                        ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                        : effectiveAiAutoFollowUpOn
-                          ? "bg-indigo-600 text-white shadow-xs"
-                          : "bg-slate-200 text-slate-600"
+                      effectiveAiAutoFollowUpOn
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "bg-slate-200 text-slate-600"
                     }`}
-                    title="Jika calon pelanggan lambat membalas, AI otomatis mengirim follow-up klarifikasi & menawarkan produk lain jika batal checkout (maks 2x anti-spam)"
+                    title="Otonom Outbound: Jika calon pelanggan lambat membalas, AI otomatis mengirim follow-up & cross-sell tanpa menunggu klik (maks 2x anti-spam)"
                   >
-                    {!zeroClickAllowed ? (
-                      <>
-                        <Lock className="h-3 w-3" />
-                        Auto Follow-Up (Growth Pro)
-                      </>
-                    ) : (
-                      <>
-                        <BellRing className="h-3.5 w-3.5" />
-                        {effectiveAiAutoFollowUpOn ? "Auto Follow-Up & Cross-Sell ON" : "Auto Follow-Up OFF"}
-                      </>
-                    )}
+                    <BellRing className="h-3.5 w-3.5" />
+                    {effectiveAiAutoFollowUpOn
+                      ? "Outbound Follow-Up Otonom ON"
+                      : "Outbound Follow-Up OFF"}
                   </button>
 
                   {effectiveAiAutoFollowUpOn && (
@@ -837,46 +828,19 @@ export function InboxView({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {adapter.runAiProactiveFollowUp && zeroClickAllowed && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={runningFollowUp || runningAi}
-                        onClick={() => void handleRunProactiveFollowUp(1, false)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
-                        title="Kirim pesan follow-up sopan menanyakan apakah pelanggan masih tertarik"
-                      >
-                        <BellRing className="h-3.5 w-3.5" />
-                        Follow-Up Idle
-                      </button>
-                      <button
-                        type="button"
-                        disabled={runningFollowUp || runningAi}
-                        onClick={() => void handleRunProactiveFollowUp(2, false)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1.5 text-[11px] font-bold text-violet-800 hover:bg-violet-100 disabled:opacity-50"
-                        title="Tawarkan produk alternatif dari katalog admin jika pelanggan ragu/batal checkout"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        Cross-Sell Produk
-                      </button>
-                    </>
+                  {runningAi && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                      <Sparkles className="h-3.5 w-3.5 animate-spin" />
+                      AI Membalas Otomatis...
+                    </span>
                   )}
-                  <button
-                    type="button"
-                    disabled={runningAi}
-                    onClick={() => void handleRunAiAutoReply()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50 disabled:opacity-50"
-                  >
-                    <Sparkles className={`h-3.5 w-3.5 ${runningAi ? "animate-spin" : ""}`} />
-                    {runningAi ? "AI Menganalisis..." : "Jalankan AI"}
-                  </button>
                   <button
                     type="button"
                     onClick={() => setShowAiSim((v) => !v)}
                     className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
                   >
                     <QrCode className="h-3.5 w-3.5" />
-                    Simulasi Chat
+                    Uji Pesan Masuk
                   </button>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { Pool } from "pg";
+import { processPendingWebhooksAutonomously } from "@/lib/server-autonomous-inbox";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,9 +51,12 @@ export async function POST(request: Request) {
         LIMIT 25`,
     );
 
+    const autonomous = await processPendingWebhooksAutonomously(25).catch(() => null);
+
     return NextResponse.json({
       ok: true,
       pendingCount: pending.rows.length,
+      autonomous,
       checkedAt: new Date().toISOString(),
     });
   } catch {

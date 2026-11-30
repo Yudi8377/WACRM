@@ -1,4 +1,5 @@
 import { getAndroidBridge } from "@/lib/printer";
+import { naturalizeIndonesianSpeechText } from "@/lib/speech-naturalizer";
 
 export type WarmVoicePersonaId = "warm_friendly" | "calm_mentor" | "cheerful_host";
 
@@ -312,16 +313,11 @@ export function selectWarmIndonesianVoice(
 }
 
 /**
- * Strips markdown, emojis, URLs, and code artifacts so spoken speech sounds genuinely human.
+ * Strips markdown, emojis, URLs, and naturalizes ALL-CAPS words (like CYBERMEDIA),
+ * business jargon, currency, versions & acronyms so spoken speech sounds genuinely human.
  */
 export function prepareNaturalSpeechText(raw: string): string {
-  return raw
-    .replace(/https?:\/\/\S+/g, "tautan di layar")
-    .replace(/[*_`~#>[\]()]/g, " ")
-    .replace(/[🔒🔓🎙️🔊✨🚀🎉👍👎⚠️✅❌💡📊📈📉💬🤖]/g, " ")
-    .replace(/\bRp\s*(\d[\d.]*)/gi, (_, num: string) => `rupiah ${num.replace(/\./g, "")}`)
-    .replace(/\s+/g, " ")
-    .trim();
+  return naturalizeIndonesianSpeechText(raw);
 }
 
 /**

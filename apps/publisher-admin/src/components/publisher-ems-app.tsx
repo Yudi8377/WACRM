@@ -762,7 +762,8 @@ export function PublisherEmsApp() {
           const msgObj = {
             id: `cmsg-${Date.now()}-adm`,
             sender: "publisher_admin" as const,
-            agentName: "Admin Publisher HQ",
+            direction: "outbound_admin" as const,
+            agentName: "Admin Publisher HQ (Keputusan Kredensial)",
             text: params.message,
             timestamp: now,
           };
@@ -770,8 +771,11 @@ export function PublisherEmsApp() {
             ? {
                 ...existing,
                 status: "ai_handled",
+                escalationCategory: null,
+                escalationReason: null,
+                autoReplyEnabled: true,
                 unreadCount: 0,
-                lastAgentName: "Admin Publisher HQ",
+                lastAgentName: "Keputusan Admin Selesai · AI Otonom Aktif",
                 updatedAt: now,
                 messages: [...existing.messages, msgObj],
               }
@@ -789,6 +793,8 @@ export function PublisherEmsApp() {
                 channel: "publisher_hq",
                 autoReplyEnabled: true,
                 status: "ai_handled",
+                escalationCategory: null,
+                escalationReason: null,
                 unreadCount: 0,
                 lastAgentName: "Admin Publisher HQ",
                 messages: [msgObj],
@@ -803,15 +809,17 @@ export function PublisherEmsApp() {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            action: "admin_reply",
+            action: "approve_credential_decision",
             threadId: params.threadKey,
             email: params.email,
             message: params.message,
-            sendToWhatsapp: params.sendToWhatsapp,
+            sendToWhatsapp: params.sendToWhatsapp !== false,
             gatewayOverride: gatewayConfig,
           }),
         }).catch(() => undefined);
-        showToast(`Balasan manual Admin dikirim ke ${params.companyName}.`);
+        showToast(
+          `Keputusan Admin dikirim ke ${params.companyName} — Mode Auto-Reply Otonom 24/7 kembali aktif penuh.`,
+        );
         return;
       }
 
@@ -867,12 +875,19 @@ export function PublisherEmsApp() {
             (t.email || t.whatsapp || t.id).toLowerCase() === keyLower,
         );
         const newMsgs = [
-          { id: `cmsg-${Date.now()}-u`, sender: "client" as const, text: params.message, timestamp: now },
+          {
+            id: `cmsg-${Date.now()}-u`,
+            sender: "client" as const,
+            direction: "inbound" as const,
+            text: params.message,
+            timestamp: now,
+          },
           ...(gatewayConfig.autoReplyInboundEnabled
             ? [
                 {
                   id: `cmsg-${Date.now()}-ai`,
                   sender: "ai_agent" as const,
+                  direction: "outbound_autonomous" as const,
                   agentId: ai.agentId,
                   agentName: ai.agentName,
                   intent: ai.intent,
@@ -886,6 +901,9 @@ export function PublisherEmsApp() {
           ? {
               ...existing,
               status: ai.needsHumanEscalation ? "needs_human" : "ai_handled",
+              escalationCategory: ai.needsHumanEscalation ? (ai.escalationCategory ?? null) : null,
+              escalationReason: ai.needsHumanEscalation ? (ai.escalationReason ?? null) : null,
+              autonomousInboundCount: (existing.autonomousInboundCount ?? 0) + 1,
               lastAgentName: ai.agentName,
               updatedAt: now,
               messages: [...existing.messages, ...newMsgs],

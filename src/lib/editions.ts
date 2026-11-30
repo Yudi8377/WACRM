@@ -65,6 +65,7 @@ export const APP_EDITIONS: AppEditionDefinition[] = [
     },
     features: [
       "omnichannel_inbox",
+      "zero_click_ai",
       "master_data",
       "pos_qr_shipping_label",
       "erp_warehouse",
@@ -72,11 +73,12 @@ export const APP_EDITIONS: AppEditionDefinition[] = [
     ],
     highlights: [
       "Gratis selamanya tanpa batas trial (wajib mendaftar akun email terlebih dahulu)",
+      "AI Auto-Reply 24/7 Otonom Tanpa Klik (Masuk & Keluar Otomatis; jeda hanya untuk keputusan kredensial)",
       "Hingga 2 agen CS bersamaan (Web & Android + Login Biometrik Sidik Jari/Face ID), maks 300 kontak & 2 kanal",
       "ERP & Gudang aktif penuh: Pantau Stok Real-Time, Mutasi Keluar-Masuk, Peringatan Stok Menipis & Supplier",
       "Master Data, POS Kasir, COD Marketplace + Lacak Pengiriman & Label QR",
       "Cetak universal Plug & Play: USB-C/Micro-USB OTG, Bluetooth, WiFi, Inkjet/LaserJet & EDC",
-      "2 Agen AI Dasar (CS & Order Extractor) + Pusat FAQ Multi-Agen AI & Komunitas",
+      "2 Agen AI Otonom (CS & Order Extractor) + Pusat FAQ Multi-Agen AI & Komunitas",
     ],
   },
   {

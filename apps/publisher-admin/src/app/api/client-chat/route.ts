@@ -35,7 +35,13 @@ const postSchema = z.object({
 });
 
 const patchSchema = z.object({
-  action: z.enum(["admin_reply", "toggle_thread_auto_reply", "toggle_global_auto_reply", "mark_resolved"]),
+  action: z.enum([
+    "admin_reply",
+    "approve_credential_decision",
+    "toggle_thread_auto_reply",
+    "toggle_global_auto_reply",
+    "mark_resolved",
+  ]),
   threadId: z.string().trim().optional(),
   email: z.string().trim().optional(),
   message: z.string().trim().max(3000).optional(),
@@ -72,10 +78,25 @@ export async function GET(request: Request) {
   if (filterEmail) {
     threads = threads.filter((t) => t.email.toLowerCase() === filterEmail);
   }
+  const credentialPendingCount = threads.filter((t) => t.status === "needs_human").length;
+  const autonomousHandledCount = threads.filter((t) => t.status === "ai_handled").length;
+  const totalAutonomousInbound = threads.reduce(
+    (sum, t) => sum + (t.autonomousInboundCount ?? 0),
+    0,
+  );
+  const totalAutonomousOutbound = threads.reduce(
+    (sum, t) => sum + (t.autonomousOutboundCount ?? 0),
+    0,
+  );
+
   return NextResponse.json(
     {
       ok: true,
       count: threads.length,
+      credentialPendingCount,
+      autonomousHandledCount,
+      totalAutonomousInbound,
+      totalAutonomousOutbound,
       globalAutoReplyEnabled: isGlobalClientAutoReplyEnabled(),
       gateway: getActiveGatewayStatusSummary(),
       threads,
@@ -164,10 +185,49 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: true, thread: updated }, { headers: CORS_HEADERS });
   }
 
-  if (d.action === "mark_resolved") {
-    const updated = { ...thread, status: "resolved" as const, unreadCount: 0, updatedAt: now };
+  if (d.action === "mark_resolved" || d.action === "approve_credential_decision") {
+    const decisionNote =
+      d.message?.trim() ||
+      (d.action === "approve_credential_decision"
+        ? "Keputusan kredensial telah diverifikasi & diputuskan oleh Admin Publisher HQ. Mode Auto-Reply Otonom 24/7 kembali aktif penuh."
+        : "");
+    let whatsappDelivery = null;
+    if (d.action === "approve_credential_decision" && d.sendToWhatsapp !== false && thread.whatsapp && decisionNote) {
+      whatsappDelivery = await dispatchWhatsappTextServer({
+        to: thread.whatsapp,
+        text: decisionNote,
+        gatewayOverride: d.gatewayOverride,
+      });
+    }
+    const updated = {
+      ...thread,
+      status: d.action === "mark_resolved" ? ("resolved" as const) : ("ai_handled" as const),
+      escalationCategory: null,
+      escalationReason: null,
+      autoReplyEnabled: true,
+      unreadCount: 0,
+      lastAgentName:
+        d.action === "approve_credential_decision"
+          ? "Keputusan Admin Selesai · AI Otonom Aktif"
+          : thread.lastAgentName,
+      updatedAt: now,
+      messages: decisionNote
+        ? [
+            ...thread.messages,
+            {
+              id: `cmsg-${Date.now()}-adm-dec`,
+              sender: "publisher_admin" as const,
+              direction: "outbound_admin" as const,
+              agentName: "Admin Publisher HQ (Keputusan Kredensial)",
+              text: decisionNote,
+              timestamp: now,
+              deliveredViaWhatsapp: whatsappDelivery?.deliveryStatus === "sent_api",
+            },
+          ]
+        : thread.messages,
+    };
     store.set(foundKey, updated);
-    return NextResponse.json({ ok: true, thread: updated }, { headers: CORS_HEADERS });
+    return NextResponse.json({ ok: true, thread: updated, whatsappDelivery }, { headers: CORS_HEADERS });
   }
 
   if (d.action === "admin_reply" && d.message) {
@@ -182,6 +242,8 @@ export async function PATCH(request: Request) {
     const updated = {
       ...thread,
       status: "ai_handled" as const,
+      escalationCategory: null,
+      escalationReason: null,
       unreadCount: 0,
       lastAgentName: "Admin Publisher HQ",
       updatedAt: now,
@@ -190,6 +252,7 @@ export async function PATCH(request: Request) {
         {
           id: `cmsg-${Date.now()}-adm`,
           sender: "publisher_admin" as const,
+          direction: "outbound_admin" as const,
           agentName: "Admin Publisher HQ",
           text: d.message,
           timestamp: now,

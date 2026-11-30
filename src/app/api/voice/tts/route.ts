@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
+import { naturalizeIndonesianSpeechText } from "@/lib/speech-naturalizer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,14 +25,7 @@ interface TtsSynthesisResult {
 }
 
 export function sanitizeTtsText(raw: string): string {
-  return raw
-    .replace(/https?:\/\/\S+/g, "tautan di layar")
-    .replace(/[*_`~#>[\]()]/g, " ")
-    .replace(/\bRp\s*(\d[\d.]*)/gi, (_, num: string) => `rupiah ${num.replace(/\./g, "")}`)
-    .replace(/[^\p{L}\p{N}\s.,!?;:%/-]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_TTS_CHARS);
+  return naturalizeIndonesianSpeechText(raw, MAX_TTS_CHARS);
 }
 
 function splitForTtsChunks(text: string, maxLen = CHUNK_MAX_CHARS): string[] {

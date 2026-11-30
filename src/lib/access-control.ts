@@ -56,7 +56,7 @@ export const TAB_REQUIRED_FEATURE: Partial<Record<WorkspaceTabId, EditionFeature
   marketing_strategy: "enterprise_marketing_strategy",
   forecast: "ai_product_recommender",
   seo_growth: "seo_growth_ai",
-  templates: "zero_click_ai",
+  templates: "seo_growth_ai",
 };
 
 export const EDITION_ALLOWED_AI_AGENT_KEYS: Record<AppEditionId, AiAgentKey[]> = {

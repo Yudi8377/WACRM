@@ -756,40 +756,73 @@ function significantTokens(text: string): string[] {
   return tokenize(text).filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
 }
 
+export type HumanEscalationCategory =
+  | "credential_security"
+  | "financial_refund"
+  | "contract_pricing"
+  | "human_requested";
+
 /**
- * Checks whether a message requires Human Admin decision/authority (credentials, refunds,
- * custom B2B contracts, heavy complaints, account/token changes, or tax/legal approvals).
+ * Checks whether a message requires Human Admin decision/authority (credentials, OTP/PIN/password,
+ * bank account changes, data/account deletion, refunds, custom B2B contracts/discounts,
+ * heavy complaints/legal claims, or explicit human escalation).
+ * Routine inquiries (prices, stock, orders, promos, shipping, tracking, FAQs) return required: false
+ * so AI handles them 100% autonomously without waiting for user clicks.
  */
 export function evaluateHumanEscalation(message: string): {
   required: boolean;
+  category: HumanEscalationCategory | null;
   reason: string | null;
 } {
   const lower = message.toLowerCase();
-  if (/(kredensial|token|api\s*key|waba|reset\s*password|ganti\s*rekening|ubah\s*rekening|akses\s*owner|hak\s*akses)/i.test(lower)) {
+  if (
+    /(kredensial|credential|token|api\s*key|secret\s*key|waba|reset\s*password|ubah\s*password|ganti\s*password|kata\s*sandi|kode\s*otp|\botp\b|pin\s*(?:akun|rekening|kasir)|ganti\s*rekening|ubah\s*rekening|rekening\s*pencairan|akses\s*owner|hak\s*akses|hapus\s*(?:akun|data|database)|tutup\s*akun|pindah\s*kepemilikan|transfer\s*ownership|data\s*npwp)/i.test(
+      lower,
+    )
+  ) {
     return {
       required: true,
-      reason: "Permintaan terkait kredensial, akses akun, atau perubahan rekening memerlukan verifikasi & persetujuan langsung dari Admin manusia.",
+      category: "credential_security",
+      reason:
+        "Permintaan terkait kredensial, akses akun, OTP/sandi, penghapusan data, atau perubahan rekening bersifat sensitif dan memerlukan verifikasi serta keputusan langsung dari Pemilik/Admin.",
     };
   }
-  if (/(refund|pengembalian\s*dana|komplain\s*berat|barang\s*rusak|cacat|salah\s*kirim|klaim\s*asuransi|kecewa\s*berat|lapor\s*polisi)/i.test(lower)) {
+  if (
+    /(refund|pengembalian\s*dana|transfer\s*balik|uang\s*kembali|komplain\s*berat|barang\s*rusak|cacat|salah\s*kirim|klaim\s*asuransi|kecewa\s*berat|somasi|tuntutan\s*hukum|lapor\s*polisi|batal\s*(?:transaksi|pembayaran)\s*lunas)/i.test(
+      lower,
+    )
+  ) {
     return {
       required: true,
-      reason: "Keluhan/klaim pengembalian dana (refund) memerlukan keputusan langsung dari Supervisor/Admin.",
+      category: "financial_refund",
+      reason:
+        "Klaim pengembalian dana (refund), pembatalan transaksi lunas, komplain berat, atau aspek hukum memerlukan keputusan langsung dari Supervisor/Admin.",
     };
   }
-  if (/(kontrak\s*khusus|nego\s*harga|harga\s*khusus\s*distributor|faktur\s*pajak|ppn\s*faktur|tempo\s*(?:30|45|60)\s*hari|batal\s*(?:pesanan|order)\s*(?:sudah|telah)\s*kirim)/i.test(lower)) {
+  if (
+    /(kontrak\s*khusus|\bmou\b|perjanjian\s*kerjasama|nego\s*harga|diskon\s*(?:khusus|besar|grosir)|potongan\s*khusus|harga\s*khusus\s*(?:distributor|reseller|korporat)|faktur\s*pajak|ppn\s*faktur|tempo\s*(?:14|30|45|60|90)\s*hari|termin\s*kredit|batal\s*(?:pesanan|order)\s*(?:sudah|telah)\s*kirim)/i.test(
+      lower,
+    )
+  ) {
     return {
       required: true,
-      reason: "Negosiasi kontrak khusus, termin kredit, atau faktur pajak memerlukan persetujuan manajemen/Admin.",
+      category: "contract_pricing",
+      reason:
+        "Negosiasi kontrak khusus, diskon di luar katalog, termin kredit, atau faktur pajak memerlukan persetujuan manajemen/Admin.",
     };
   }
-  if (/(bicara\s*dengan\s*(?:admin|manusia|owner|cs\s*asli)|hubungkan\s*(?:ke\s*)?admin|operator\s*manusia)/i.test(lower)) {
+  if (
+    /(bicara\s*dengan\s*(?:admin|manusia|owner|cs\s*asli|pemilik)|hubungkan\s*(?:ke\s*)?(?:admin|owner|manusia)|operator\s*manusia|langsung\s*ke\s*owner)/i.test(
+      lower,
+    )
+  ) {
     return {
       required: true,
-      reason: "Pelanggan secara eksplisit meminta berbicara langsung dengan Admin manusia.",
+      category: "human_requested",
+      reason: "Pelanggan secara eksplisit meminta berbicara langsung dengan Admin/Pemilik manusia.",
     };
   }
-  return { required: false, reason: null };
+  return { required: false, category: null, reason: null };
 }
 
 /**

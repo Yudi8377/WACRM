@@ -751,6 +751,105 @@ export function WorkspaceApp({
     snapshot?.aiAgents.filter(
       (a) => a.enabled && isAiAgentAllowedInEdition(editionId, a.agentKey),
     ).length ?? 0;
+
+  // --- WORKSPACE-WIDE 24/7 AUTONOMOUS AI INBOUND & OUTBOUND DISPATCHER (ZERO CLICK!) ---
+  // Automatically handles ALL open conversations across ALL tabs without waiting for the user
+  // to open Inbox or click any button. Strictly yields to Human Authority ONLY on credential,
+  // financial refund, bank/OTP, contract, or anti-fraud decisions.
+  const autonomousHandledInboundIdsRef = useRef<Set<string>>(new Set());
+  const autonomousFollowUpIdsRef = useRef<Set<string>>(new Set());
+  const autonomousSweepRunningRef = useRef(false);
+  const [autonomousHandledCount, setAutonomousHandledCount] = useState(0);
+
+  useEffect(() => {
+    if (!snapshot || !adapter.runAiAutoReply) return;
+    const csSalesEnabled = snapshot.aiAgents.some(
+      (a) =>
+        a.agentKey === "cs_sales" &&
+        a.enabled &&
+        isAiAgentAllowedInEdition(editionId, a.agentKey),
+    );
+    if (!csSalesEnabled) return;
+
+    let cancelled = false;
+
+    const runWorkspaceAutonomousSweep = async () => {
+      if (cancelled || autonomousSweepRunningRef.current || !adapter.runAiAutoReply) return;
+      autonomousSweepRunningRef.current = true;
+      let didMutate = false;
+      try {
+        const candidates = snapshot.conversations
+          .filter((c) => c.status !== "resolved" && !c.tags.includes("perlu-admin"))
+          .slice(0, 8);
+
+        for (const conv of candidates) {
+          if (cancelled) break;
+          const detail = await adapter.loadConversationDetail(conv.id).catch(() => null);
+          if (!detail || detail.messages.length === 0) continue;
+
+          const latest = detail.messages[detail.messages.length - 1];
+          // 1) Autonomous Inbound Auto-Reply (Zero-Click!)
+          if (
+            latest.direction === "inbound" &&
+            !autonomousHandledInboundIdsRef.current.has(latest.id)
+          ) {
+            autonomousHandledInboundIdsRef.current.add(latest.id);
+            const result = await adapter.runAiAutoReply(conv.id).catch(() => null);
+            if (result) {
+              didMutate = true;
+              setAutonomousHandledCount((c) => c + 1);
+              if (result.escalationRequired) {
+                showToast(
+                  `🔐 Keputusan Kredensial diperlukan (${conv.contactName}): ${result.escalationReason ?? "Menunggu persetujuan Admin."}`,
+                  "error",
+                );
+              }
+            }
+            continue;
+          }
+
+          // 2) Autonomous Proactive Outbound Follow-Up (Zero-Click for idle leads >= 30 mins!)
+          if (
+            latest.direction === "outbound" &&
+            adapter.runAiProactiveFollowUp &&
+            !conv.tags.includes("ai-cross-sell")
+          ) {
+            const idleMs = Date.now() - new Date(latest.createdAt).getTime();
+            const attempt: 1 | 2 = conv.tags.includes("ai-follow-up") ? 2 : 1;
+            const followKey = `${conv.id}:${latest.id}:a${attempt}`;
+            if (idleMs >= 30 * 60 * 1000 && !autonomousFollowUpIdsRef.current.has(followKey)) {
+              autonomousFollowUpIdsRef.current.add(followKey);
+              const sentFollow = await adapter
+                .runAiProactiveFollowUp(conv.id, attempt)
+                .catch(() => null);
+              if (sentFollow) {
+                didMutate = true;
+                setAutonomousHandledCount((c) => c + 1);
+              }
+            }
+          }
+        }
+        if (didMutate && !cancelled) {
+          await refresh();
+        }
+      } finally {
+        autonomousSweepRunningRef.current = false;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void runWorkspaceAutonomousSweep();
+    }, 650);
+    const intervalId = window.setInterval(() => {
+      void runWorkspaceAutonomousSweep();
+    }, 12_000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [adapter, editionId, refresh, showToast, snapshot]);
   const voiceCompanionUnlocked = editionHasFeature(editionId, "voice_companion_24_7");
   const syncedClock = snapshot?.syncedAt
     ? new Date(snapshot.syncedAt).toLocaleTimeString("id-ID", {
@@ -808,6 +907,34 @@ export function WorkspaceApp({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setTab("inbox")}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+              escalationTotal > 0
+                ? "border-amber-400 bg-amber-50 text-amber-900 shadow-xs"
+                : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+            }`}
+            title={
+              escalationTotal > 0
+                ? `${escalationTotal} chat kredensial/sensitif menunggu keputusan Anda di Kotak Masuk.`
+                : "AI Auto-Reply 24/7 aktif penuh di latar belakang (masuk & keluar tanpa klik)."
+            }
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                escalationTotal > 0 ? "animate-ping bg-amber-500" : "animate-pulse bg-emerald-500"
+              }`}
+            />
+            <span className="hidden sm:inline">
+              {escalationTotal > 0
+                ? `Kredensial (${escalationTotal})`
+                : `AI Otonom 24/7${autonomousHandledCount > 0 ? ` · ${autonomousHandledCount}` : ""}`}
+            </span>
+            <span className="sm:hidden">
+              {escalationTotal > 0 ? `🔐 ${escalationTotal}` : "AI 24/7"}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => {

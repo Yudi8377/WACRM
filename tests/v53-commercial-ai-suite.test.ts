@@ -427,9 +427,9 @@ describe("v5.3 Commercial & Sovereign AI Suite", () => {
   });
 
   it("Point 4: Strict 4-edition commercial differentiation restricts Enterprise accounting vs Sovereign Corporate", () => {
-    // Starter UMKM: operational core only
+    // Starter UMKM: operational core + Zero-Click Autonomous AI (never click-waiting!)
     expect(editionHasFeature("starter", "erp_warehouse")).toBe(true);
-    expect(editionHasFeature("starter", "zero_click_ai")).toBe(false);
+    expect(editionHasFeature("starter", "zero_click_ai")).toBe(true);
     expect(editionHasFeature("starter", "double_entry_accounting")).toBe(false);
 
     // Growth Pro: unlocks Zero-Click AI, QR FIFO, SEO, White-Label; still no Accounting or AI Recommender

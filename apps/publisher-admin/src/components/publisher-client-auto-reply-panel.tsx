@@ -171,6 +171,8 @@ export function PublisherClientAutoReplyPanel({
   }, [clientThreads, state.tenants, state.licenses]);
 
   const [selectedThreadId, setSelectedThreadId] = useState<string>(unifiedThreads[0]?.id ?? "");
+  const [threadFilter, setThreadFilter] = useState<"all" | "credential" | "autonomous">("all");
+  const [showManualTools, setShowManualTools] = useState(false);
   const [chatText, setChatText] = useState("");
   const [sendingMsg, setSendingMsg] = useState(false);
 
@@ -295,9 +297,31 @@ export function PublisherClientAutoReplyPanel({
       : "https://wacrm-publisher-hq.vercel.app/api/whatsapp/webhook";
 
   // ═══════════════════════════════════════════════════════════════
-  // MODE 1: AUTO-REPLY CHAT KLIEN 24/7 (MULTI-AGENT AI)
+  // MODE 1: AUTO-REPLY CHAT KLIEN 24/7 (OTONOM PENUH MASUK & KELUAR)
   // ═══════════════════════════════════════════════════════════════
   if (mode === "client_chat") {
+    const credentialThreads = unifiedThreads.filter((t) => t.status === "needs_human");
+    const autonomousThreads = unifiedThreads.filter((t) => t.status !== "needs_human");
+    const visibleThreads =
+      threadFilter === "credential"
+        ? credentialThreads
+        : threadFilter === "autonomous"
+          ? autonomousThreads
+          : unifiedThreads;
+    const totalAutoInbound = unifiedThreads.reduce(
+      (sum, t) =>
+        sum +
+        (t.autonomousInboundCount ??
+          t.messages.filter((m) => m.sender === "client").length),
+      0,
+    );
+    const totalAutoOutbound = unifiedThreads.reduce(
+      (sum, t) =>
+        sum +
+        (t.autonomousOutboundCount ??
+          t.messages.filter((m) => m.sender === "ai_agent").length),
+      0,
+    );
     const liveCtx = activeThread
       ? resolveClientLiveContextFromState(state.tenants, state.licenses, state.invoices, {
           tenantId: activeThread.tenantId,
@@ -306,24 +330,43 @@ export function PublisherClientAutoReplyPanel({
         })
       : undefined;
     const daysLeft = computeDaysUntilExpiry(liveCtx?.expiresAt ?? activeThread?.expiresAt);
+    const isCredentialPending = activeThread?.status === "needs_human";
 
     return (
       <div className="space-y-4">
-        {/* Status Banner */}
+        {/* Status Banner — True Zero-Click Autonomous Inbound + Outbound */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
               <Bot className="h-4 w-4 text-emerald-400" />
               <h3 className="text-sm font-extrabold text-white">
-                Auto-Reply Chat Klien Multi-Agent AI 24/7 (Pengetahuan Penuh WACRM v5.3.5)
+                Auto-Reply Chat Klien 24/7 — Otonom Penuh (Chat Masuk &amp; Keluar Tanpa Klik)
               </h3>
               <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${effectiveGatewayBadge.tone}`}>
                 {effectiveGatewayBadge.label}
               </span>
             </div>
             <p className="text-xs text-slate-300">
-              5 Agen AI spesialis (Nadia, Bima, Raka, Sinta, Damar) otomatis menjawab chat klien dari Aplikasi WACRM &amp; WhatsApp seputar petunjuk instalasi APK/Windows, pengisian form yang benar, aktivasi License Key, tanggal kadaluarsa, dan hak klien secara real-time.
+              Seluruh chat masuk klien (instalasi APK, form 12×54 sektor, lisensi, troubleshooting teknis) dan pesan keluar proaktif (selamat datang, pengingat kadaluarsa H-14/H-7/H-3/H-1, perubahan data/lisensi) ditangani <strong>100% OTONOM tanpa menunggu klik Anda</strong>. Admin <strong>hanya</strong> diminta keputusan untuk perkara penting &amp; kredensial (refund, hapus akun/data, kredensial/rekening, buka suspend, kontrak/MoU).
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-bold text-emerald-300">
+                ⬇ Chat Masuk Otonom: {totalAutoInbound}
+              </span>
+              <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-bold text-cyan-300">
+                ⬆ Chat Keluar Otonom: {totalAutoOutbound}
+              </span>
+              <span
+                className={`rounded-lg border px-2.5 py-0.5 font-bold ${
+                  credentialThreads.length > 0
+                    ? "border-amber-500/50 bg-amber-500/20 text-amber-200"
+                    : "border-slate-700 bg-slate-900 text-slate-300"
+                }`}
+              >
+                🔐 Menunggu Keputusan Kredensial: {credentialThreads.length}
+              </span>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -340,7 +383,7 @@ export function PublisherClientAutoReplyPanel({
               }`}
             >
               <Power className="h-3.5 w-3.5" />
-              Auto-Reply 24/7: {gatewayConfig.autoReplyInboundEnabled ? "AKTIF" : "JEDA"}
+              Otonom 24/7: {gatewayConfig.autoReplyInboundEnabled ? "AKTIF PENUH" : "JEDA"}
             </button>
             <button
               type="button"
@@ -349,21 +392,58 @@ export function PublisherClientAutoReplyPanel({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingChat ? "animate-spin" : ""}`} />
-              Sync Chat Klien
+              Segarkan Stream
             </button>
           </div>
         </div>
 
         {/* 2-Column Client Chat Workspace */}
         <div className="grid gap-4 lg:grid-cols-12">
-          {/* Left: Client Threads Directory */}
+          {/* Left: Client Threads Directory with Credential Filter */}
           <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/95 p-3 lg:col-span-4">
             <div className="flex items-center justify-between px-1 pb-1 text-[11px] font-bold text-slate-400">
-              <span>Daftar Klien &amp; Thread Chat ({unifiedThreads.length})</span>
-              <span className="text-emerald-400">{agents.filter((a) => a.isActive).length}/5 Agen Aktif</span>
+              <span>Aliran Chat Klien ({visibleThreads.length})</span>
+              <span className="text-emerald-400">{agents.filter((a) => a.isActive).length}/5 Agen Siaga</span>
             </div>
-            <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
-              {unifiedThreads.map((th) => {
+            <div className="flex flex-wrap gap-1.5 pb-1">
+              <button
+                type="button"
+                onClick={() => setThreadFilter("credential")}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition ${
+                  threadFilter === "credential"
+                    ? "bg-amber-500 text-slate-950"
+                    : credentialThreads.length > 0
+                      ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
+                      : "bg-slate-800 text-slate-300"
+                }`}
+              >
+                🔐 Kredensial ({credentialThreads.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setThreadFilter("all")}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                  threadFilter === "all"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                Semua ({unifiedThreads.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setThreadFilter("autonomous")}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                  threadFilter === "autonomous"
+                    ? "bg-cyan-500 text-slate-950"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                🤖 Otonom ({autonomousThreads.length})
+              </button>
+            </div>
+            <div className="max-h-[540px] space-y-2 overflow-y-auto pr-1">
+              {visibleThreads.map((th) => {
                 const selected = activeThread?.id === th.id;
                 const dLeft = computeDaysUntilExpiry(th.expiresAt);
                 return (
@@ -374,7 +454,9 @@ export function PublisherClientAutoReplyPanel({
                     className={`w-full rounded-xl border p-3 text-left transition ${
                       selected
                         ? "border-emerald-500/60 bg-emerald-500/10"
-                        : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                        : th.status === "needs_human"
+                          ? "border-amber-500/40 bg-amber-950/20 hover:border-amber-400"
+                          : "border-slate-800 bg-slate-950 hover:border-slate-700"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -392,11 +474,13 @@ export function PublisherClientAutoReplyPanel({
                       <span
                         className={`rounded-full px-2 py-0.5 font-bold ${
                           th.status === "needs_human"
-                            ? "bg-rose-500/20 text-rose-300"
+                            ? "bg-amber-500/20 text-amber-200"
                             : "bg-emerald-500/15 text-emerald-300"
                         }`}
                       >
-                        {th.status === "needs_human" ? "Perlu Admin HQ" : `Auto-Reply AI (${th.messages.length} pesan)`}
+                        {th.status === "needs_human"
+                          ? "🔐 Keputusan Kredensial"
+                          : `🤖 Otonom (${th.messages.length} pesan)`}
                       </span>
                       {dLeft !== null && dLeft <= 14 && (
                         <span className="font-mono font-bold text-amber-300">
@@ -407,15 +491,17 @@ export function PublisherClientAutoReplyPanel({
                   </button>
                 );
               })}
-              {unifiedThreads.length === 0 && (
+              {visibleThreads.length === 0 && (
                 <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-center text-xs text-slate-400">
-                  Belum ada klien terdaftar.
+                  {threadFilter === "credential"
+                    ? "✅ Nol antrean kredensial — seluruh chat masuk & keluar sedang ditangani 100% otonom oleh AI."
+                    : "Belum ada klien terdaftar."}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Right: Active Client Chat Stream & Multi-Agent Auto-Reply */}
+          {/* Right: Active Client Chat Stream & Credential Decision Authority */}
           <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/95 p-4 lg:col-span-8">
             {activeThread ? (
               <>
@@ -450,7 +536,7 @@ export function PublisherClientAutoReplyPanel({
                           : "bg-slate-800 text-slate-400"
                       }`}
                     >
-                      AI Thread: {activeThread.autoReplyEnabled ? "ON" : "OFF"}
+                      Otonom Thread: {activeThread.autoReplyEnabled ? "AKTIF" : "JEDA"}
                     </button>
                     {activeThread.whatsapp && (
                       <a
@@ -468,34 +554,60 @@ export function PublisherClientAutoReplyPanel({
                   </div>
                 </div>
 
-                {/* Quick Test Client Questions */}
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">
-                    Uji Auto-Reply AI:
-                  </span>
-                  {CLIENT_QUICK_TEST_PROMPTS.map((qp) => (
+                {/* Credential Decision Authority Banner — ONLY shown when Human Decision is required! */}
+                {isCredentialPending ? (
+                  <div className="mt-3 rounded-xl border border-amber-500/50 bg-amber-950/35 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-amber-200">
+                        <AlertTriangle className="h-4 w-4 text-amber-400" />
+                        🔐 KEPUTUSAN KREDENSIAL DIPERLUKAN (WEWENANG ADMIN MANUSIA)
+                      </div>
+                      <button
+                        type="button"
+                        disabled={sendingMsg}
+                        onClick={() =>
+                          void handleSubmitChat(
+                            "admin_reply",
+                            chatText.trim() ||
+                              `Halo Bapak/Ibu ${activeThread.clientName}, permintaan kredensial Anda telah kami verifikasi dan putuskan langsung oleh Admin Publisher HQ. Silakan balas jika masih ada kebutuhan lain — Multi-Agent AI 24/7 kembali siaga untuk Anda.`,
+                          )
+                        }
+                        className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                      >
+                        Putuskan &amp; Kembalikan ke Otonom AI 24/7
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[11px] text-amber-100/90">
+                      {activeThread.escalationReason ||
+                        "AI menghentikan eksekusi otomatis karena perkara ini menyangkut keputusan penting/kredensial (refund, hapus akun/data, keamanan kredensial, pencabutan suspend, atau kontrak khusus)."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-950/20 px-3 py-2 text-[11px] text-emerald-200">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                      Status Otonom Penuh: Semua chat masuk &amp; keluar klien ini diproses otomatis 24/7 tanpa klik Anda.
+                    </span>
                     <button
-                      key={qp.label}
                       type="button"
-                      disabled={sendingMsg}
-                      onClick={() => void handleSubmitChat("client_sim", qp.text)}
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:border-emerald-500/50 hover:text-emerald-300 disabled:opacity-50"
+                      onClick={() => setShowManualTools((v) => !v)}
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:text-white"
                     >
-                      {qp.label}
+                      {showManualTools ? "Tutup Alat Uji / Manual" : "Alat Uji / Intervensi Manual"}
                     </button>
-                  ))}
-                </div>
+                  </div>
+                )}
 
-                {/* Message Stream */}
+                {/* Message Stream (Unified Inbound + Autonomous Outbound + Admin Credential Decisions) */}
                 <div className="mt-3 max-h-[380px] min-h-[260px] flex-1 space-y-2.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-3">
                   {activeThread.messages.length === 0 ? (
                     <div className="flex h-full min-h-[220px] flex-col items-center justify-center text-center">
                       <Sparkles className="h-7 w-7 text-emerald-400/70" />
                       <p className="mt-2 text-xs font-bold text-slate-300">
-                        Multi-Agent AI Siaga 24/7 untuk {activeThread.companyName}
+                        Multi-Agent AI Otonom 24/7 Siaga Penuh untuk {activeThread.companyName}
                       </p>
                       <p className="mt-1 max-w-md text-[11px] text-slate-400">
-                        Saat klien ini mengirim chat dari Aplikasi WACRM atau WhatsApp, 5 Agen AI otomatis membalas lengkap dengan data lisensi &amp; tanggal kadaluarsa akunnya. Klik salah satu tombol uji di atas untuk melihat respon cerdasnya sekarang!
+                        Tidak perlu klik apa pun — setiap chat masuk klien maupun pesan keluar proaktif (selamat datang, peringatan kadaluarsa, pembaruan lisensi &amp; data) akan otomatis dieksekusi dan tercatat di sini.
                       </p>
                     </div>
                   ) : (
@@ -512,7 +624,7 @@ export function PublisherClientAutoReplyPanel({
                               isClient
                                 ? "border border-slate-700 bg-slate-900 text-slate-100"
                                 : isAdmin
-                                  ? "border border-sky-500/40 bg-sky-500/15 text-sky-100"
+                                  ? "border border-amber-500/45 bg-amber-500/15 text-amber-50"
                                   : "border border-emerald-500/35 bg-emerald-500/15 text-emerald-50"
                             }`}
                           >
@@ -522,13 +634,15 @@ export function PublisherClientAutoReplyPanel({
                                   isClient
                                     ? "text-amber-300"
                                     : isAdmin
-                                      ? "text-sky-300"
+                                      ? "text-amber-200"
                                       : "text-emerald-300"
                                 }
                               >
                                 {isClient
-                                  ? `👤 ${activeThread.clientName} (${activeThread.companyName})`
-                                  : `🤖 ${m.agentName || "Multi-Agent AI"}`}
+                                  ? `⬇ Chat Masuk · ${activeThread.clientName}`
+                                  : isAdmin
+                                    ? `🔐 ${m.agentName || "Keputusan Admin Publisher HQ"}`
+                                    : `⬆ Otonom AI · ${m.agentName || "Multi-Agent AI"}`}
                               </span>
                               <span className="font-mono text-[9px] text-slate-400">
                                 {new Date(m.timestamp).toLocaleTimeString("id-ID", {
@@ -546,36 +660,77 @@ export function PublisherClientAutoReplyPanel({
                   )}
                 </div>
 
-                {/* Chat Input Controls */}
-                <div className="mt-3 space-y-2">
-                  <textarea
-                    rows={2}
-                    value={chatText}
-                    onChange={(e) => setChatText(e.target.value)}
-                    placeholder="Ketik pertanyaan simulasi klien (untuk uji Auto-Reply AI) atau ketik balasan manual Admin Publisher HQ..."
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={!chatText.trim() || sendingMsg}
-                      onClick={() => void handleSubmitChat("client_sim")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                    >
-                      <Bot className="h-3.5 w-3.5" />
-                      Simulasi Chat Klien → Auto-Reply Multi-Agent AI
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!chatText.trim() || sendingMsg}
-                      onClick={() => void handleSubmitChat("admin_reply")}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      Balas Manual Admin (+ Kirim ke WA)
-                    </button>
+                {/* Human Decision Composer (shown directly when Credential Decision pending, or on-demand via Manual Tools) */}
+                {(isCredentialPending || showManualTools) && (
+                  <div className="mt-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                    {showManualTools && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-400">
+                          Uji Skenario Otonom vs Kredensial:
+                        </span>
+                        {CLIENT_QUICK_TEST_PROMPTS.map((qp) => (
+                          <button
+                            key={qp.label}
+                            type="button"
+                            disabled={sendingMsg}
+                            onClick={() => void handleSubmitChat("client_sim", qp.text)}
+                            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:border-emerald-500/50 hover:text-emerald-300 disabled:opacity-50"
+                          >
+                            {qp.label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={sendingMsg}
+                          onClick={() =>
+                            void handleSubmitChat(
+                              "client_sim",
+                              "Saya minta refund pembayaran Growth Pro dan ubah email owner akun saya.",
+                            )
+                          }
+                          className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-900/50 disabled:opacity-50"
+                        >
+                          🔐 Uji Eskalasi Kredensial (Refund + Ubah Owner)
+                        </button>
+                      </div>
+                    )}
+                    <textarea
+                      rows={2}
+                      value={chatText}
+                      onChange={(e) => setChatText(e.target.value)}
+                      placeholder={
+                        isCredentialPending
+                          ? "Tulis keputusan resmi Admin Publisher HQ untuk perkara kredensial ini (langsung terkirim ke WA klien & mengaktifkan kembali Otonom AI)..."
+                          : "Tulis catatan intervensi manual Admin atau teks uji simulasi klien..."
+                      }
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={!chatText.trim() || sendingMsg}
+                        onClick={() => void handleSubmitChat("admin_reply")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {isCredentialPending
+                          ? "Kirim Keputusan Kredensial Admin (+ WA)"
+                          : "Kirim Intervensi Admin (+ WA)"}
+                      </button>
+                      {showManualTools && (
+                        <button
+                          type="button"
+                          disabled={!chatText.trim() || sendingMsg}
+                          onClick={() => void handleSubmitChat("client_sim")}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                        >
+                          <Bot className="h-3.5 w-3.5" />
+                          Uji Simulasi Chat Klien
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             ) : null}
           </div>

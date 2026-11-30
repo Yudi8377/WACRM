@@ -14,9 +14,18 @@ import type {
 
 export type ClientChatChannel = "whatsapp" | "client_app" | "web_portal" | "publisher_hq";
 
+export type PublisherCredentialCategory =
+  | "refund_billing_dispute"
+  | "account_data_deletion"
+  | "credential_security_ownership"
+  | "license_suspend_override"
+  | "legal_custom_contract"
+  | "explicit_owner_escalation";
+
 export interface ClientChatMessage {
   id: string;
   sender: "client" | "ai_agent" | "publisher_admin";
+  direction?: "inbound" | "outbound_autonomous" | "outbound_admin";
   agentId?: PublisherAiAgentId;
   agentName?: string;
   intent?: string;
@@ -39,6 +48,10 @@ export interface ClientChatThread {
   channel: ClientChatChannel;
   autoReplyEnabled: boolean;
   status: "ai_handled" | "needs_human" | "resolved";
+  escalationCategory?: PublisherCredentialCategory | null;
+  escalationReason?: string | null;
+  autonomousInboundCount?: number;
+  autonomousOutboundCount?: number;
   unreadCount: number;
   lastAgentName: string;
   messages: ClientChatMessage[];
@@ -118,8 +131,111 @@ export interface MultiAgentClientReplyResult {
   reply: string;
   suggestedEdition: EditionId | null;
   needsHumanEscalation: boolean;
+  escalationCategory?: PublisherCredentialCategory | null;
+  escalationReason?: string | null;
   quickReplies: string[];
   knowledgeTopics: string[];
+}
+
+/**
+ * Strict Human-Authority Credential Gate for Publisher HQ Auto-Reply 24/7.
+ * Routine inbound & outbound client chats (pricing, onboarding, APK install, forms,
+ * expiry checks, routine troubleshooting) are handled 100% AUTONOMOUSLY without admin clicks.
+ * Human Admin authority is ONLY invoked for important and highly credential decisions.
+ */
+export function evaluatePublisherCredentialDecision(message: string): {
+  required: boolean;
+  category: PublisherCredentialCategory | null;
+  label: string | null;
+  reason: string | null;
+} {
+  const q = message.toLowerCase();
+
+  if (
+    /(refund|pengembalian\s*dana|uang\s*kembali|batal\s*pembayaran|batalkan\s*pembayaran|sengketa\s*(?:tagihan|billing)|dispute\s*billing|transfer\s*salah\s*rekening|double\s*charge|kelebihan\s*transfer)/i.test(
+      q,
+    )
+  ) {
+    return {
+      required: true,
+      category: "refund_billing_dispute",
+      label: "Refund & Sengketa Tagihan",
+      reason:
+        "Permintaan pengembalian dana (refund), pembatalan pembayaran, atau sengketa billing memerlukan otorisasi keuangan langsung dari Admin Publisher HQ.",
+    };
+  }
+
+  if (
+    /(hapus\s*(?:akun|data|database|tenant|workspace)|tutup\s*akun\s*(?:permanen)?|delete\s*account|penghapusan\s*data)/i.test(
+      q,
+    )
+  ) {
+    return {
+      required: true,
+      category: "account_data_deletion",
+      label: "Penghapusan Akun / Data Permanen",
+      reason:
+        "Penghapusan akun atau data tenant bersifat permanen dan wajib diverifikasi serta disetujui langsung oleh Super Admin Publisher HQ.",
+    };
+  }
+
+  if (
+    /(kredensial|credential|reset\s*password|ganti\s*password|ubah\s*password|kata\s*sandi\s*owner|kode\s*otp|\botp\b|api\s*key|secret\s*key|token\s*akses|ganti\s*rekening|ubah\s*rekening|pindah\s*kepemilikan|transfer\s*ownership|ganti\s*email\s*(?:owner|utama|akun)|akses\s*super\s*admin)/i.test(
+      q,
+    )
+  ) {
+    return {
+      required: true,
+      category: "credential_security_ownership",
+      label: "Keamanan Kredensial & Kepemilikan Akun",
+      reason:
+        "Perubahan kredensial sensitif, email owner, kepemilikan akun, rekening pencairan, atau kunci akses API hanya boleh diputuskan oleh Admin manusia.",
+    };
+  }
+
+  if (
+    /(buka\s*suspend|cabut\s*suspend|unsuspend|akun\s*(?:saya\s*)?di\s*suspend|akun\s*(?:saya\s*)?diblokir|aktifkan\s*manual\s*tanpa\s*bayar|reset\s*license\s*key|kompensasi\s*sla)/i.test(
+      q,
+    )
+  ) {
+    return {
+      required: true,
+      category: "license_suspend_override",
+      label: "Otorisasi Suspend & Override Lisensi",
+      reason:
+        "Pencabutan status suspend, override aktivasi lisensi manual, atau kompensasi SLA memerlukan keputusan langsung dari Admin Publisher HQ.",
+    };
+  }
+
+  if (
+    /(kontrak\s*khusus|custom\s*sla|\bmou\b|perjanjian\s*kerjasama|diskon\s*(?:khusus|korporat|besar)|nego\s*harga|negosiasi\s*harga|harga\s*khusus\s*(?:korporat|instansi|pemda|reseller)|somasi|tuntutan\s*hukum|audit\s*kepatuhan|faktur\s*pajak\s*khusus)/i.test(
+      q,
+    )
+  ) {
+    return {
+      required: true,
+      category: "legal_custom_contract",
+      label: "Kontrak Khusus, Diskon Korporat & Legal",
+      reason:
+        "Negosiasi kontrak khusus, MoU, diskon korporat di luar harga standar, atau permintaan legal/pajak memerlukan persetujuan manajemen Publisher HQ.",
+    };
+  }
+
+  if (
+    /(bicara\s*dengan\s*(?:owner|admin\s*manusia|manusia|cs\s*asli|pimpinan)|hubungkan\s*(?:ke\s*)?(?:admin|owner|manusia)|minta\s*cs\s*asli|operator\s*manusia|komplain\s*berat)/i.test(
+      q,
+    )
+  ) {
+    return {
+      required: true,
+      category: "explicit_owner_escalation",
+      label: "Permintaan Langsung Owner / Admin Manusia",
+      reason:
+        "Klien secara eksplisit meminta eskalasi langsung atau menyampaikan komplain berat yang memerlukan keputusan Admin manusia.",
+    };
+  }
+
+  return { required: false, category: null, label: null, reason: null };
 }
 
 export interface ExpiryAlertCandidate {
@@ -243,6 +359,36 @@ export function generateWacrmClientMultiAgentReply(
 
   const resolveAgentName = (id: PublisherAiAgentId, fallback: string) =>
     agents?.find((a) => a.id === id)?.name || fallback;
+
+  // 0. STRICT CREDENTIAL / HUMAN-AUTHORITY GATE (CHECKED FIRST!)
+  // Only genuinely important & highly credential matters pause for Human Admin decision.
+  const credentialGate = evaluatePublisherCredentialDecision(raw);
+  if (credentialGate.required) {
+    return {
+      agentId: "ai_retention",
+      agentName: resolveAgentName("ai_retention", "Damar AI · Credential & Authority Guard"),
+      intent: "credential_human_decision",
+      confidence: 0.98,
+      reply: [
+        `${greeting}permintaan Anda termasuk kategori **Keputusan Kredensial / Otoritas Khusus (${credentialGate.label})** sehingga Multi-Agent AI tidak mengambil keputusan sepihak demi melindungi keamanan akun dan hak resmi Anda.`,
+        statusBlock || null,
+        `🔐 **Alasan Eskalasi:** ${credentialGate.reason}`,
+        "Pesan Anda sudah otomatis masuk ke **Antrean Prioritas Keputusan Kredensial Admin Publisher HQ** untuk segera diputuskan dan dikonfirmasi langsung ke Anda. Untuk pertanyaan teknis atau operasional lainnya, Multi-Agent AI 24/7 tetap siap membantu instan!",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      suggestedEdition: context?.editionId ?? null,
+      needsHumanEscalation: true,
+      escalationCategory: credentialGate.category,
+      escalationReason: credentialGate.reason,
+      quickReplies: [
+        "Cek status lisensi saya",
+        "Panduan instalasi APK v5.3.5",
+        "Lihat daftar hak klien resmi",
+      ],
+      knowledgeTopics: ["credential_gate", "human_authority", "security"],
+    };
+  }
 
   const isExplicitPaymentQuery =
     q.includes("bayar") ||
@@ -571,33 +717,41 @@ export function generateWacrmClientMultiAgentReply(
     };
   }
 
-  // 7. PENDAFTARAN, DEMO, ATAU ESKALASI KE ADMIN MANUSIA
+  // 7. TROUBLESHOOTING TEKNIS RUTIN — DITANGANI 100% OTONOM OLEH SINTA AI (TANPA MENUNGGU KLIK ADMIN!)
   if (
-    q.includes("admin") ||
-    q.includes("manusia") ||
-    q.includes("cs asli") ||
-    q.includes("keluhan") ||
-    q.includes("komplain") ||
-    q.includes("refund") ||
     q.includes("error") ||
-    q.includes("bug")
+    q.includes("bug") ||
+    q.includes("kendala") ||
+    q.includes("gagal") ||
+    q.includes("tidak bisa") ||
+    q.includes("suara") ||
+    q.includes("voice") ||
+    q.includes("lemot") ||
+    q.includes("sinkron")
   ) {
     return {
-      agentId: "ai_concierge",
-      agentName: resolveAgentName("ai_concierge", "Nadia AI · Sales & Support Concierge 24/7"),
-      intent: "human_escalation",
-      confidence: 0.92,
+      agentId: "ai_onboarding",
+      agentName: resolveAgentName("ai_onboarding", "Sinta AI · Autonomous Technical Specialist"),
+      intent: "autonomous_technical_troubleshooting",
+      confidence: 0.95,
       reply: [
-        `${greeting}pesan Anda sudah kami tandai **Prioritas Eskalasi ke Tim Admin Publisher HQ** agar langsung ditangani spesialis kami.`,
+        `${greeting}tenang, saya **Sinta AI** langsung membantu menyelesaikan kendala teknis Anda secara otonom:`,
         statusBlock || null,
-        "Sambil menunggu admin bergabung, Anda bisa menuliskan detail kendala/screenshot pesan error di sini — Multi-Agent AI kami juga tetap siap memberikan solusi teknis instan.",
+        "🛠️ **Langkah Perbaikan Cepat WACRM v5.3.5:**\n1. **Muat Ulang & Sinkronisasi Cloud:** Tarik layar ke bawah (atau tekan tombol **Sinkron Cloud**) agar status lisensi, profil, dan data terbaru langsung tertarik dari Neon PostgreSQL.\n2. **Suara AI Companion Tidak Keluar:** Pastikan volume media HP/laptop tidak bisu, lalu klik tombol **Tes Suara** di jendela Asisten Suara (mesin TTS server Indonesia v5.3.5 kini berjalan otomatis tanpa konfigurasi tambahan).\n3. **Gagal Login / Izin Kamera / Printer:** Pastikan aplikasi menggunakan versi terbaru **WACRM APK v5.3.5**, izinkan akses Kamera/Mikrofon/Bluetooth di Pengaturan Android, lalu coba lagi.\n4. **Sinkronisasi WhatsApp / Webhook:** Cek menu **Kanal Omnichannel** dan pastikan nomor/token sudah berstatus *Terhubung*.",
+        "Apakah kendala Anda terkait **Suara AI**, **Printer Thermal**, **Login/Sinkronisasi**, atau **WhatsApp Cloud API**? Sebutkan detailnya agar saya pandu langkah demi langkah langsung sekarang!",
       ]
         .filter(Boolean)
         .join("\n\n"),
-      suggestedEdition: null,
-      needsHumanEscalation: true,
-      quickReplies: ["Cek status lisensi saya", "Panduan instalasi APK v5.3.5", "Panduan isi form"],
-      knowledgeTopics: ["escalation", "sla_support"],
+      suggestedEdition: context?.editionId ?? null,
+      needsHumanEscalation: false,
+      escalationCategory: null,
+      escalationReason: null,
+      quickReplies: [
+        "Panduan instalasi APK v5.3.5",
+        "Panduan Printer Thermal & WhatsApp",
+        "Cek status lisensi saya",
+      ],
+      knowledgeTopics: ["autonomous_troubleshooting", "voice_tts", "sync", "printer"],
     };
   }
 

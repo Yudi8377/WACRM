@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { db, isDatabaseConfigured } from "@/lib/db";
 import { safeEqual } from "@/lib/connectors/meta-signature";
+import { processPendingWebhooksAutonomously } from "@/lib/server-autonomous-inbox";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,8 @@ export async function POST(request: Request) {
        ON CONFLICT (provider, event_key) DO NOTHING`,
       [eventKey, instanceName, JSON.stringify(payload)],
     );
-    return Response.json({ received: true }, { status: 200 });
+    const autonomous = await processPendingWebhooksAutonomously(5).catch(() => null);
+    return Response.json({ received: true, autonomous }, { status: 200 });
   } catch {
     return Response.json({ error: "Webhook persistence failed" }, { status: 503 });
   }

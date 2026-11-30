@@ -376,6 +376,7 @@ export async function processInboundClientChat(input: {
   const clientMsg = {
     id: `cmsg-${Date.now()}-u`,
     sender: "client" as const,
+    direction: "inbound" as const,
     text: input.message.trim(),
     timestamp: now,
   };
@@ -391,9 +392,12 @@ export async function processInboundClientChat(input: {
   if (autoReplyAllowed) {
     aiReply = generateWacrmClientMultiAgentReply(input.message, mergedCtx);
     let deliveredViaWhatsapp = false;
-    if (input.sendReplyToWhatsapp && mergedCtx.whatsapp) {
+    // Autonomous Zero-Click Outbound Reply: automatically dispatches back to WhatsApp whenever a phone exists
+    // unless caller explicitly opted out with sendReplyToWhatsapp === false.
+    const shouldDispatchWa = input.sendReplyToWhatsapp !== false && Boolean(mergedCtx.whatsapp);
+    if (shouldDispatchWa) {
       whatsappDelivery = await dispatchWhatsappTextServer({
-        to: mergedCtx.whatsapp,
+        to: mergedCtx.whatsapp || "",
         text: aiReply.reply,
         gatewayOverride: input.gatewayOverride,
         fetcher: input.fetcher,
@@ -403,6 +407,7 @@ export async function processInboundClientChat(input: {
     nextMessages.push({
       id: `cmsg-${Date.now()}-ai`,
       sender: "ai_agent",
+      direction: "outbound_autonomous",
       agentId: aiReply.agentId,
       agentName: aiReply.agentName,
       intent: aiReply.intent,
@@ -430,7 +435,15 @@ export async function processInboundClientChat(input: {
       : autoReplyAllowed
         ? "ai_handled"
         : "needs_human",
-    unreadCount: (existing?.unreadCount ?? 0) + 1,
+    escalationCategory: aiReply?.needsHumanEscalation
+      ? (aiReply.escalationCategory ?? "explicit_owner_escalation")
+      : null,
+    escalationReason: aiReply?.needsHumanEscalation
+      ? (aiReply.escalationReason ?? "Memerlukan keputusan langsung Admin Publisher HQ.")
+      : null,
+    autonomousInboundCount: (existing?.autonomousInboundCount ?? 0) + (autoReplyAllowed ? 1 : 0),
+    autonomousOutboundCount: existing?.autonomousOutboundCount ?? 0,
+    unreadCount: aiReply?.needsHumanEscalation ? (existing?.unreadCount ?? 0) + 1 : 0,
     lastAgentName: aiReply?.agentName ?? existing?.lastAgentName ?? "Menunggu Admin HQ",
     messages: nextMessages.slice(-80),
     createdAt: existing?.createdAt ?? now,
@@ -439,6 +452,76 @@ export async function processInboundClientChat(input: {
 
   store.set(threadKey, thread);
   return { thread, aiReply, whatsappDelivery };
+}
+
+/**
+ * Mirrors EVERY autonomous outbound message (welcome, expiry alerts, license/status changes,
+ * profile updates, industry provisioning, billing reminders) straight into the unified
+ * `ClientChatThread` stream so Publisher HQ `Auto-Reply Chat Klien 24/7` displays BOTH
+ * autonomous inbound replies AND autonomous outbound client chats in one zero-click timeline.
+ */
+export function recordAutonomousOutboundToClientThread(input: {
+  tenantId?: string;
+  clientName: string;
+  companyName: string;
+  email: string;
+  whatsapp: string;
+  editionId?: EditionId;
+  licenseStatus?: string;
+  type: ClientNotificationType;
+  message: string;
+  agentId: PublisherAiAgentId;
+  agentName: string;
+  deliveredViaWhatsapp: boolean;
+}): ClientChatThread {
+  const now = new Date().toISOString();
+  const cleanEmail = (input.email || "").trim().toLowerCase();
+  const cleanPhone = normalizeWhatsappNumber(input.whatsapp || "");
+  const threadKey = cleanEmail || cleanPhone || input.tenantId || `out-${Date.now()}`;
+  const store = getClientChatStore();
+  const existing = store.get(threadKey);
+
+  const outboundMsg = {
+    id: `cmsg-${Date.now()}-autoout`,
+    sender: "ai_agent" as const,
+    direction: "outbound_autonomous" as const,
+    agentId: input.agentId,
+    agentName: input.agentName,
+    intent: input.type,
+    text: input.message,
+    timestamp: now,
+    deliveredViaWhatsapp: input.deliveredViaWhatsapp,
+  };
+
+  const thread: ClientChatThread = {
+    id:
+      existing?.id ??
+      `cthread-${threadKey.replace(/[^a-z0-9]/gi, "").slice(0, 24) || Date.now()}`,
+    tenantId: input.tenantId ?? existing?.tenantId,
+    clientName: input.clientName || existing?.clientName || "Klien WACRM",
+    companyName: input.companyName || existing?.companyName || "Workspace Klien",
+    email: cleanEmail || existing?.email || "",
+    whatsapp: input.whatsapp || existing?.whatsapp || "",
+    editionId: input.editionId ?? existing?.editionId ?? "starter",
+    licenseStatus: input.licenseStatus ?? existing?.licenseStatus ?? "active",
+    licenseKey: existing?.licenseKey ?? null,
+    expiresAt: existing?.expiresAt ?? null,
+    channel: existing?.channel ?? "whatsapp",
+    autoReplyEnabled: existing?.autoReplyEnabled ?? true,
+    status: existing?.status === "needs_human" ? "needs_human" : "ai_handled",
+    escalationCategory: existing?.escalationCategory ?? null,
+    escalationReason: existing?.escalationReason ?? null,
+    autonomousInboundCount: existing?.autonomousInboundCount ?? 0,
+    autonomousOutboundCount: (existing?.autonomousOutboundCount ?? 0) + 1,
+    unreadCount: existing?.unreadCount ?? 0,
+    lastAgentName: input.agentName,
+    messages: [...(existing?.messages ?? []), outboundMsg].slice(-80),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  };
+
+  store.set(threadKey, thread);
+  return thread;
 }
 
 export function recordServerNotificationLog(input: {
@@ -475,5 +558,20 @@ export function recordServerNotificationLog(input: {
   const logs = getNotificationLogStore();
   logs.unshift(entry);
   if (logs.length > 200) logs.length = 200;
+
+  // Mirror autonomous outbound message into the client's unified Auto-Reply Chat Klien 24/7 thread!
+  recordAutonomousOutboundToClientThread({
+    tenantId: input.tenantId,
+    clientName: input.clientName,
+    companyName: input.companyName,
+    email: input.email,
+    whatsapp: input.whatsapp,
+    type: input.type,
+    message: input.message,
+    agentId: input.agentId,
+    agentName: input.agentName,
+    deliveredViaWhatsapp: input.result.deliveryStatus === "sent_api",
+  });
+
   return entry;
 }
