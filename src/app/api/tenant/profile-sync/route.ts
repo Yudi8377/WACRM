@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { updateRegisteredTenantProfile } from "@/lib/publisher-sync";
+import { findRegisteredTenantByEmail, updateRegisteredTenantProfile } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest, sanitizePhoneDigits } from "@/lib/security";
 import {
   computeTenantFieldDiffs,
@@ -11,6 +11,50 @@ import { autoSyncTenantDomicileToVillage } from "@/lib/village-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const email = searchParams.get("email")?.trim().toLowerCase();
+  if (!email) {
+    return NextResponse.json({ ok: false, error: "Parameter email wajib diisi." }, { status: 400 });
+  }
+  try {
+    const tenant = await findRegisteredTenantByEmail(email);
+    if (!tenant) {
+      return NextResponse.json({ ok: true, profile: null });
+    }
+    return NextResponse.json(
+      {
+        ok: true,
+        profile: {
+          email: tenant.email,
+          businessName: tenant.businessName,
+          fullName: tenant.fullName,
+          phone: tenant.phone,
+          city: tenant.city,
+          villageName: tenant.villageName,
+          dusun: tenant.dusun,
+          kecamatan: tenant.kecamatan,
+          kabupaten: tenant.kabupaten,
+          provinsi: tenant.provinsi,
+          businessSector: tenant.businessSector,
+          npwp: tenant.npwp,
+          address: tenant.address,
+          tagline: tenant.tagline,
+          editionId: tenant.editionId,
+          licenseKey: tenant.licenseKey,
+          updatedAt: tenant.updatedAt,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Gagal memuat profil cloud." },
+      { status: 500 },
+    );
+  }
+}
 
 const profileSyncSchema = z.object({
   email: z.string().trim().email("Email akun tidak valid.").max(160),

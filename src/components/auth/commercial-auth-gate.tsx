@@ -52,10 +52,15 @@ import {
 import { authClient } from "@/lib/auth-client";
 import { formatIdr, type BusinessModelId, type VillageSectorId } from "@/lib/crm-types";
 import {
-  BUSINESS_MODEL_OPTIONS,
   inferBusinessModelFromText,
   resolveBusinessContext,
 } from "@/lib/business-context-engine";
+import {
+  INDUSTRY_PARENT_GROUPS,
+  getSubSectorByCode,
+  getSubSectorsByModelId,
+  inferSubSectorFromText,
+} from "@/lib/industry-subsectors";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { createDemoWorkspaceAdapter } from "@/lib/demo-store";
 import { APP_EDITIONS, saveTenantEdition } from "@/lib/editions";
@@ -109,6 +114,7 @@ export function CommercialAuthGate({
   const [regProvinsi, setRegProvinsi] = useState("");
   const [regSector, setRegSector] = useState<VillageSectorId>("perdagangan_warung");
   const [regBusinessModel, setRegBusinessModel] = useState<BusinessModelId>("retail_trade");
+  const [regSubSectorCode, setRegSubSectorCode] = useState<string>("TPL-RTL-12A");
   const [regModelManuallyPicked, setRegModelManuallyPicked] = useState(false);
   const [regEdition, setRegEdition] = useState<"starter" | "pro" | "enterprise">("starter");
   const [regEmail, setRegEmail] = useState("");
@@ -247,6 +253,7 @@ export function CommercialAuthGate({
         businessSector: store.businessSector || normalizedSession.businessSector,
         businessModel: explicitBusinessModel ?? store.businessModel,
       }).modelId;
+      const pickedSub = getSubSectorByCode(regSubSectorCode);
       saveStoreProfile(adapter.tenantId, {
         ...store,
         businessName: store.businessName?.trim() || normalizedSession.businessName,
@@ -261,6 +268,8 @@ export function CommercialAuthGate({
         provinsi: store.provinsi?.trim() || normalizedSession.provinsi || "",
         businessSector: store.businessSector || normalizedSession.businessSector,
         businessModel: explicitBusinessModel ?? store.businessModel ?? inferredModel,
+        businessSubSectorCode: store.businessSubSectorCode ?? pickedSub?.code,
+        businessSubSectorName: store.businessSubSectorName ?? pickedSub?.name,
       });
     }
     setSession(normalizedSession);
@@ -1033,37 +1042,70 @@ export function CommercialAuthGate({
                           const val = e.target.value;
                           setRegBusiness(val);
                           if (!regModelManuallyPicked) {
-                            const detected = inferBusinessModelFromText({ businessName: val });
-                            setRegBusinessModel(detected.modelId);
+                            const sub = inferSubSectorFromText(val);
+                            if (sub) {
+                              setRegBusinessModel(sub.parentModelId);
+                              setRegSubSectorCode(sub.code);
+                            } else {
+                              const detected = inferBusinessModelFromText({ businessName: val });
+                              setRegBusinessModel(detected.modelId);
+                              const firstSub = getSubSectorsByModelId(detected.modelId)[0];
+                              if (firstSub) setRegSubSectorCode(firstSub.code);
+                            }
                           }
                         }}
-                        placeholder="Contoh: PT. Media Info / MMURIA ARCH / Toko Berkah"
+                        placeholder="Contoh: Berkah Laundry / Apotek Sehat / PT. Media Info"
                         className="made-input mt-1"
                       />
                     </label>
 
-                    <label className="block text-xs font-semibold text-[#333333]">
-                      Model Bisnis (Aktif Otomatis pada Paket Berlangganan Pro / Enterprise / Sovereign FULL) *
-                      <select
-                        value={regBusinessModel}
-                        onChange={(e) => {
-                          setRegBusinessModel(e.target.value as BusinessModelId);
-                          setRegModelManuallyPicked(true);
-                        }}
-                        className="made-input mt-1"
-                      >
-                        {BUSINESS_MODEL_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
-                        {regEdition === "starter"
-                          ? "Starter UMKM menggunakan mode standar UMKM. Penyesuaian bidang usaha & piranti otomatis aktif begitu Anda berlangganan."
-                          : "Menu, kategori & piranti bidang usaha Anda langsung disesuaikan otomatis."}
-                      </span>
-                    </label>
+                    <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A61]">
+                        Spesifikasi Bidang Usaha (Aktivasi Otomatis dari Publisher HQ)
+                      </div>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        1. Kelompok Sektor Usaha (12 Grup) *
+                        <select
+                          value={regBusinessModel}
+                          onChange={(e) => {
+                            const nextModel = e.target.value as BusinessModelId;
+                            setRegBusinessModel(nextModel);
+                            setRegModelManuallyPicked(true);
+                            const firstSub = getSubSectorsByModelId(nextModel)[0];
+                            setRegSubSectorCode(firstSub?.code ?? "");
+                          }}
+                          className="made-input mt-1"
+                        >
+                          {INDUSTRY_PARENT_GROUPS.map((grp) => (
+                            <option key={grp.templateCode} value={grp.modelId}>
+                              {grp.groupLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        2. Jenis Usaha Spesifik (Sub-Bidang Usaha) *
+                        <select
+                          value={regSubSectorCode}
+                          onChange={(e) => {
+                            setRegSubSectorCode(e.target.value);
+                            setRegModelManuallyPicked(true);
+                          }}
+                          className="made-input mt-1"
+                        >
+                          {getSubSectorsByModelId(regBusinessModel).map((sub) => (
+                            <option key={sub.code} value={sub.code}>
+                              [{sub.code}] {sub.name}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
+                          {getSubSectorByCode(regSubSectorCode)?.description ??
+                            "Starter UMKM memakai mode standar. Begitu upgrade & pembayaran diverifikasi di Publisher HQ, fitur Android & Desktop langsung otomatis menyesuaikan jenis usaha spesifik ini."}
+                        </span>
+                      </label>
+                    </div>
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">

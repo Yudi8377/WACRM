@@ -10,10 +10,17 @@ import {
   KeyRound,
   Layers,
   Lock,
+  Printer,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import {
+  getOfficialReportDocumentNumber,
+  openOfficialActivationReportPrintWindow,
+} from "@/lib/official-activation-report";
+import { getParentGroupByModelId, getSubSectorByCode } from "@/lib/industry-subsectors";
 import { formatIdr, type AppEditionId } from "@/lib/crm-types";
 import {
   APP_EDITIONS,
@@ -45,6 +52,8 @@ interface EditionsViewProps {
   workspaceName: string;
   currentEditionId: AppEditionId;
   activeLicense?: StoredClientLicense | null;
+  provisionedPack?: ProvisionedIndustryPack | null;
+  onSyncCloudNow?: () => Promise<void> | void;
   isTrialActive?: boolean;
   trialEndsAt?: string | null;
   usedTrialEditions?: Array<"pro" | "enterprise">;
@@ -76,6 +85,8 @@ export function EditionsView({
   workspaceName,
   currentEditionId,
   activeLicense,
+  provisionedPack = null,
+  onSyncCloudNow,
   isTrialActive = false,
   trialEndsAt = null,
   usedTrialEditions = [],
@@ -251,6 +262,80 @@ export function EditionsView({
             {activeEdition.monthlyPriceIdr === 0
               ? "Gratis Selamanya"
               : `${formatIdr(activeEdition.monthlyPriceIdr)} / bulan`}
+          </div>
+          {onSyncCloudNow && (
+            <button
+              type="button"
+              onClick={() => void onSyncCloudNow()}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/25"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Sinkronisasi Cloud Android ↔ Desktop
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* OFFICIAL PUBLISHER HQ INDUSTRY ACTIVATION & REPORT CARD */}
+      <div className="rounded-2xl border border-indigo-500/35 bg-slate-900/95 p-5">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-300">
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              Status Bidang Usaha Resmi &amp; Laporan Aktivasi Publisher HQ
+            </div>
+            {provisionedPack && currentEditionId !== "starter" ? (
+              <>
+                <div className="text-sm font-black text-white">
+                  {provisionedPack.subSectorName
+                    ? `[${provisionedPack.subSectorCode}] ${provisionedPack.subSectorName}`
+                    : `[${provisionedPack.templateCode}] ${provisionedPack.templateName}`}{" "}
+                  <span className="ml-1 rounded-full bg-indigo-500/25 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-200">
+                    v{provisionedPack.blueprintVersion ?? 1}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Kelompok: <strong>{getParentGroupByModelId(provisionedPack.modelId).groupLabel}</strong> · No. Dokumen:{" "}
+                  <strong className="font-mono text-emerald-300">
+                    {getOfficialReportDocumentNumber(provisionedPack)}
+                  </strong>{" "}
+                  · {provisionedPack.includedTools.length} piranti aktif tersinkronisasi seragam di Android &amp; Desktop.
+                </p>
+                {provisionedPack.subSectorCode && getSubSectorByCode(provisionedPack.subSectorCode) && (
+                  <p className="text-[11px] text-slate-400">
+                    {getSubSectorByCode(provisionedPack.subSectorCode)?.description}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="max-w-2xl text-xs text-slate-300">
+                Aktivasi bidang usaha spesifik (12 Kelompok / 54 Sub-Bidang + Custom AI) diterapkan{" "}
+                <strong>otomatis dari WACRM Publisher HQ</strong> begitu upgrade &amp; pembayaran Anda
+                diverifikasi, agar fitur di <strong>Android &amp; Desktop</strong> selalu 100% seragam.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {provisionedPack && currentEditionId !== "starter" && (
+              <button
+                type="button"
+                onClick={() => openOfficialActivationReportPrintWindow(provisionedPack)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow hover:bg-emerald-400"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Unduh / Cetak Laporan Resmi (PDF)
+              </button>
+            )}
+            {onSyncCloudNow && (
+              <button
+                type="button"
+                onClick={() => void onSyncCloudNow()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Cek Pembaruan HQ
+              </button>
+            )}
           </div>
         </div>
       </div>

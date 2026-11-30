@@ -11,10 +11,13 @@ import {
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
 import type { BusinessModelId, VillageSectorId } from "@/lib/crm-types";
+import { inferBusinessModelFromText } from "@/lib/business-context-engine";
 import {
-  BUSINESS_MODEL_OPTIONS,
-  inferBusinessModelFromText,
-} from "@/lib/business-context-engine";
+  INDUSTRY_PARENT_GROUPS,
+  getSubSectorByCode,
+  getSubSectorsByModelId,
+  inferSubSectorFromText,
+} from "@/lib/industry-subsectors";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import { saveTenantEdition } from "@/lib/editions";
 import { clearLegacyUnscopedLicenseStorage } from "@/lib/license-crypto";
@@ -34,6 +37,7 @@ export default function SignUpPage() {
   const [dusun, setDusun] = useState("");
   const [sector, setSector] = useState<VillageSectorId>("perdagangan_warung");
   const [businessModel, setBusinessModel] = useState<BusinessModelId>("retail_trade");
+  const [businessSubSectorCode, setBusinessSubSectorCode] = useState<string>("TPL-RTL-12A");
   const [modelManuallyPicked, setModelManuallyPicked] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -200,6 +204,7 @@ export default function SignUpPage() {
         businessSector: sector,
       });
       const existingStore = loadStoreProfile("demo-workspace", acc.businessName);
+      const pickedSub = getSubSectorByCode(businessSubSectorCode);
       saveStoreProfile("demo-workspace", {
         ...existingStore,
         businessName: existingStore.businessName?.trim() || acc.businessName,
@@ -214,6 +219,8 @@ export default function SignUpPage() {
         provinsi: existingStore.provinsi?.trim() || cleanProv,
         businessSector: existingStore.businessSector || sector,
         businessModel,
+        businessSubSectorCode: pickedSub?.code,
+        businessSubSectorName: pickedSub?.name,
       });
       router.replace("/");
     } catch {
@@ -280,35 +287,70 @@ export default function SignUpPage() {
                     const val = e.target.value;
                     setBusinessName(val);
                     if (!modelManuallyPicked) {
-                      const detected = inferBusinessModelFromText({ businessName: val });
-                      setBusinessModel(detected.modelId);
+                      const sub = inferSubSectorFromText(val);
+                      if (sub) {
+                        setBusinessModel(sub.parentModelId);
+                        setBusinessSubSectorCode(sub.code);
+                      } else {
+                        const detected = inferBusinessModelFromText({ businessName: val });
+                        setBusinessModel(detected.modelId);
+                        const firstSub = getSubSectorsByModelId(detected.modelId)[0];
+                        if (firstSub) setBusinessSubSectorCode(firstSub.code);
+                      }
                     }
                   }}
-                  placeholder="Contoh: PT. Media Info / MMURIA ARCH / Toko Maju"
+                  placeholder="Contoh: Berkah Laundry / Apotek Sehat / PT. Media Info"
                   className="made-input mt-1"
                 />
               </label>
 
-              <label className="block text-xs font-semibold text-[#333333]">
-                Model Bisnis (Untuk Aktivasi Template &amp; Piranti Pasca-Langganan) *
-                <select
-                  value={businessModel}
-                  onChange={(e) => {
-                    setBusinessModel(e.target.value as BusinessModelId);
-                    setModelManuallyPicked(true);
-                  }}
-                  className="made-input mt-1"
-                >
-                  {BUSINESS_MODEL_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
-                  Versi Starter UMKM menggunakan mode standar UMKM. Template &amp; piranti bidang usaha aktif otomatis setelah berlangganan Growth Pro, Enterprise AI, atau Sovereign Corporate (FULL).
-                </span>
-              </label>
+              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A61]">
+                  Spesifikasi Bidang Usaha (Untuk Aktivasi Otomatis Publisher HQ Pasca-Langganan)
+                </div>
+                <label className="block text-xs font-semibold text-[#333333]">
+                  1. Kelompok Sektor Usaha (12 Grup) *
+                  <select
+                    value={businessModel}
+                    onChange={(e) => {
+                      const nextModel = e.target.value as BusinessModelId;
+                      setBusinessModel(nextModel);
+                      setModelManuallyPicked(true);
+                      const firstSub = getSubSectorsByModelId(nextModel)[0];
+                      setBusinessSubSectorCode(firstSub?.code ?? "");
+                    }}
+                    className="made-input mt-1"
+                  >
+                    {INDUSTRY_PARENT_GROUPS.map((grp) => (
+                      <option key={grp.templateCode} value={grp.modelId}>
+                        {grp.groupLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold text-[#333333]">
+                  2. Jenis Usaha Spesifik (Sub-Bidang Usaha) *
+                  <select
+                    value={businessSubSectorCode}
+                    onChange={(e) => {
+                      setBusinessSubSectorCode(e.target.value);
+                      setModelManuallyPicked(true);
+                    }}
+                    className="made-input mt-1"
+                  >
+                    {getSubSectorsByModelId(businessModel).map((sub) => (
+                      <option key={sub.code} value={sub.code}>
+                        [{sub.code}] {sub.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-[11px] font-medium text-[#008C6F]">
+                    {getSubSectorByCode(businessSubSectorCode)?.description ??
+                      "Preferensi ini dicatat otomatis di Publisher HQ agar seluruh fitur Android & Desktop langsung menyesuaikan bidang usaha Anda saat upgrade & pembayaran diverifikasi."}
+                  </span>
+                </label>
+              </div>
 
               <label className="block text-xs font-semibold text-[#333333]">
                 No. WhatsApp (Opsional)

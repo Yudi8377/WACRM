@@ -177,41 +177,160 @@ export function WorkspaceApp({
     snapshot?.workspaceName,
     storeProfile.businessName,
   ]);
-  const editionId: AppEditionId = resolvedEntitlement.editionId;
+  const baseEditionId: AppEditionId = resolvedEntitlement.editionId;
+  const EDITION_ORDER: Record<AppEditionId, number> = {
+    starter: 0,
+    pro: 1,
+    enterprise: 2,
+    sovereign: 3,
+  };
+  // Single Source of Truth: If Publisher HQ has verified payment & provisioned a paid industry pack
+  // in Neon PostgreSQL, BOTH Android & Desktop automatically adopt that verified edition & blueprint!
+  const verifiedPackEdition: AppEditionId | null =
+    provisionedPack && provisionedPack.paymentStatus === "verified_paid"
+      ? provisionedPack.editionId
+      : null;
+  const editionId: AppEditionId =
+    verifiedPackEdition && EDITION_ORDER[verifiedPackEdition] > EDITION_ORDER[baseEditionId]
+      ? verifiedPackEdition
+      : baseEditionId;
   const licenseMaxSeats: number | null = resolvedEntitlement.licenseMaxSeats;
 
-  // Auto-pull Publisher HQ post-payment provisioned industry template & auto-update WACRM subsystems
-  useEffect(() => {
-    if (editionId === "starter") return;
-    let cancelled = false;
-    const pullAndApply = () => {
+  const pullCloudStateFromServer = useCallback(
+    async (notifyIfUpdated = false) => {
       const params = new URLSearchParams();
       params.set("tenantId", adapter.tenantId);
       if (activeAccountEmail) params.set("email", activeAccountEmail);
       if (resolvedEntitlement.activeLicense?.licenseKey) {
         params.set("licenseKey", resolvedEntitlement.activeLicense.licenseKey);
       }
-      fetch(`/api/publisher/industry-provisioning?${params.toString()}`, { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { ok?: boolean; provisionedPack?: ProvisionedIndustryPack | null } | null) => {
-          if (cancelled || !data?.provisionedPack) return;
-          saveProvisionedIndustryPack(adapter.tenantId, data.provisionedPack);
-          setProvisionedPack(data.provisionedPack);
-        })
-        .catch(() => undefined);
-    };
-    pullAndApply();
-    const onFocus = () => pullAndApply();
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", onFocus);
-    }
-    return () => {
-      cancelled = true;
-      if (typeof window !== "undefined") {
-        window.removeEventListener("focus", onFocus);
+      try {
+        const res = await fetch(`/api/publisher/industry-provisioning?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            ok?: boolean;
+            provisionedPack?: ProvisionedIndustryPack | null;
+          };
+          if (data?.provisionedPack) {
+            const incoming = data.provisionedPack;
+            saveProvisionedIndustryPack(adapter.tenantId, incoming);
+            setProvisionedPack((prev) => {
+              const prevSig = prev ? `${prev.id}|${prev.subSectorCode ?? ""}|v${prev.blueprintVersion ?? 1}|${prev.provisionedAt}` : "";
+              const nextSig = `${incoming.id}|${incoming.subSectorCode ?? ""}|v${incoming.blueprintVersion ?? 1}|${incoming.provisionedAt}`;
+              return prevSig === nextSig ? prev : incoming;
+            });
+            if (incoming.paymentStatus === "verified_paid") {
+              saveTenantEdition(adapter.tenantId, incoming.editionId);
+              if (
+                commercialUser &&
+                (commercialUser.editionId !== incoming.editionId ||
+                  (incoming.licenseKey && commercialUser.licenseKey !== incoming.licenseKey))
+              ) {
+                onCommercialSessionUpdate?.({
+                  ...commercialUser,
+                  editionId: incoming.editionId,
+                  hasPaidLicense: true,
+                  licenseKey: incoming.licenseKey || commercialUser.licenseKey,
+                });
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore transient network error
+      }
+
+      // Two-way Cloud Profile Sync (Android <-> Desktop via Neon PostgreSQL)
+      if (activeAccountEmail) {
+        try {
+          const profRes = await fetch(
+            `/api/tenant/profile-sync?email=${encodeURIComponent(activeAccountEmail)}`,
+            { cache: "no-store" },
+          );
+          if (profRes.ok) {
+            const profData = (await profRes.json()) as {
+              ok?: boolean;
+              profile?: {
+                businessName?: string;
+                phone?: string;
+                address?: string;
+                city?: string;
+                villageName?: string;
+                dusun?: string;
+                kecamatan?: string;
+                kabupaten?: string;
+                provinsi?: string;
+                npwp?: string;
+                tagline?: string;
+              } | null;
+            };
+            const p = profData?.profile;
+            if (p && p.businessName) {
+              setStoreProfile((prev) => {
+                const next: StoreBusinessProfile = {
+                  ...prev,
+                  businessName: p.businessName || prev.businessName,
+                  phone: p.phone || prev.phone,
+                  address: p.address || prev.address,
+                  city: p.city || prev.city,
+                  villageName: p.villageName || prev.villageName,
+                  dusun: p.dusun || prev.dusun,
+                  kecamatan: p.kecamatan || prev.kecamatan,
+                  kabupaten: p.kabupaten || prev.kabupaten,
+                  provinsi: p.provinsi || prev.provinsi,
+                  taxId: p.npwp || prev.taxId,
+                  businessTagline: p.tagline || prev.businessTagline,
+                };
+                if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
+                saveStoreProfile(adapter.tenantId, next);
+                return next;
+              });
+            }
+          }
+        } catch {
+          // ignore transient network error
+        }
+      }
+
+      if (notifyIfUpdated) {
+        setLicenseRevision((r) => r + 1);
+      }
+    },
+    [
+      adapter.tenantId,
+      activeAccountEmail,
+      resolvedEntitlement.activeLicense?.licenseKey,
+      commercialUser,
+      onCommercialSessionUpdate,
+    ],
+  );
+
+  // ALWAYS auto-pull Publisher HQ post-payment provisioning & cloud profile on BOTH Android & Desktop
+  // (never blocked by local `starter` state!), on mount, focus, visibility return, and every 30s.
+  useEffect(() => {
+    void pullCloudStateFromServer(false);
+    if (typeof window === "undefined") return;
+    const onFocus = () => void pullCloudStateFromServer(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void pullCloudStateFromServer(false);
       }
     };
-  }, [adapter.tenantId, activeAccountEmail, editionId, resolvedEntitlement.activeLicense?.licenseKey]);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void pullCloudStateFromServer(false);
+      }
+    }, 30_000);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [pullCloudStateFromServer]);
 
   const businessContext = useMemo(
     () =>
@@ -1255,6 +1374,11 @@ export function WorkspaceApp({
                     workspaceName={storeProfile.businessName || snapshot.workspaceName}
                     currentEditionId={editionId}
                     activeLicense={resolvedEntitlement.activeLicense}
+                    provisionedPack={provisionedPack}
+                    onSyncCloudNow={async () => {
+                      await pullCloudStateFromServer(true);
+                      showToast("Sinkronisasi Cloud Android ↔ Desktop ↔ Publisher HQ selesai!");
+                    }}
                     isTrialActive={resolvedEntitlement.isTrialActive}
                     trialEndsAt={resolvedEntitlement.trialEndsAt}
                     usedTrialEditions={commercialUser?.usedTrialEditions}
@@ -1518,6 +1642,11 @@ export function WorkspaceApp({
                   workspaceName={snapshot.workspaceName}
                   workspaceSlug={snapshot.workspaceSlug}
                   storeProfile={storeProfile}
+                  provisionedPack={provisionedPack}
+                  onSyncCloudNow={async () => {
+                    await pullCloudStateFromServer(true);
+                    showToast("Sinkronisasi Cloud Android ↔ Desktop ↔ Publisher HQ selesai!");
+                  }}
                   onSaveStoreProfile={handleSaveStoreProfile}
                   onUpgradeRequest={() => setTab("editions")}
                   currentRole={effectiveRole}

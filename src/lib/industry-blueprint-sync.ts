@@ -38,7 +38,7 @@ const SYNC_LOG_KEY = "wacrm_blueprint_sync_log_v1_";
 
 export function computeProvisionedPackSignature(pack: ProvisionedIndustryPack): string {
   const version = pack.blueprintVersion ?? pack.systemBlueprint?.blueprintVersion ?? 1;
-  return `${pack.id}|${pack.templateId}|v${version}|${pack.provisionedAt}`;
+  return `${pack.id}|${pack.templateId}|${pack.subSectorCode ?? ""}|v${version}|${pack.provisionedAt}`;
 }
 
 export function loadAppliedBlueprintSignature(tenantId: string): string | null {
@@ -94,6 +94,7 @@ function isTemplateOrSystemCategory(cat: MasterCategoryRecord): boolean {
     cat.id.startsWith("cat-") ||
     cat.id.startsWith("tpl-") ||
     cat.id.startsWith("ai-cat-") ||
+    cat.id.startsWith("sub-cat-") ||
     cat.id.startsWith("custom-cat-") ||
     /^(med|mfg|con|pro|cln|rnt|edu|trv|fnb|agr|b2b)-/.test(cat.id)
   );
@@ -104,6 +105,7 @@ function isTemplateOrSystemUnit(unit: MasterUnitRecord): boolean {
     unit.id.startsWith("u-") ||
     unit.id.startsWith("tpl-") ||
     unit.id.startsWith("ai-u-") ||
+    unit.id.startsWith("sub-u-") ||
     /^(mu|mfu|cu|pu|clu|ru|eu|tu|fu|au|bu)-/.test(unit.id)
   );
 }
@@ -141,10 +143,12 @@ export function syncWorkspaceWithProvisionedBlueprint(params: {
     return { changed: false, updatedStoreProfile: storeProfile, syncRecord: null };
   }
 
-  // 1. Update StoreBusinessProfile.businessModel while preserving all user identity fields
+  // 1. Update StoreBusinessProfile.businessModel + specific Sub-Sector while preserving all user identity fields
   const updatedStoreProfile: StoreBusinessProfile = {
     ...storeProfile,
     businessModel: pack.modelId,
+    businessSubSectorCode: pack.subSectorCode ?? storeProfile.businessSubSectorCode,
+    businessSubSectorName: pack.subSectorName ?? storeProfile.businessSubSectorName,
   };
   saveStoreProfile(tenantId, updatedStoreProfile);
 

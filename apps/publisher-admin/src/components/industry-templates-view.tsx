@@ -11,7 +11,9 @@ import {
   FileText,
   Layers,
   Lock,
+  MessageSquare,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Send,
@@ -23,6 +25,7 @@ import {
 import {
   PUBLISHER_INDUSTRY_TEMPLATES,
   TIER_PROVISIONING_MATRIX,
+  applySubSectorToTemplate,
   buildProvisionRecordForTenant,
   buildTierToolsForTemplate,
   loadPublisherIndustryTemplates,
@@ -36,6 +39,17 @@ import {
   type PublisherIndustryTemplate,
   type TenantIndustryProvisionRecord,
 } from "@/lib/industry-templates";
+import {
+  INDUSTRY_SUB_SECTORS,
+  getSubSectorsByModelId,
+  getSubSectorsByParentCode,
+  inferSubSectorFromText,
+} from "@/lib/industry-subsectors";
+import {
+  buildWhatsAppShareUrl,
+  getOfficialReportDocumentNumber,
+  openOfficialActivationReportPrintWindow,
+} from "@/lib/official-activation-report";
 import type { AiTemplateGenerateResult } from "@/lib/ai-template-generator";
 import type { EditionId, LicenseRecord, TenantCustomerRecord } from "@/lib/publisher-types";
 
@@ -98,6 +112,9 @@ export function IndustryTemplatesView({
   const [provisionTemplateId, setProvisionTemplateId] = useState<string>(
     PUBLISHER_INDUSTRY_TEMPLATES[0].id,
   );
+  const [selectedSubSectorCode, setSelectedSubSectorCode] = useState<string>("");
+  const [lastActivatedRecord, setLastActivatedRecord] =
+    useState<TenantIndustryProvisionRecord | null>(null);
   const [paymentRef, setPaymentRef] = useState(() => `INV-SUB-${new Date().toISOString().slice(0, 10)}`);
   const [provisioning, setProvisioning] = useState(false);
   const [refreshingRemote, setRefreshingRemote] = useState(false);
@@ -182,24 +199,42 @@ export function IndustryTemplatesView({
   useEffect(() => {
     if (!activeTenant) return;
     setSelectedEdition(activeTenantLicense?.editionId ?? "starter");
-    const suggested = suggestIndustryTemplateForTenant(
-      activeTenant.companyName,
-      activeTenant.industry,
+    const inferredSub = inferSubSectorFromText(
+      `${activeTenant.companyName} ${activeTenant.industry ?? ""}`,
     );
-    setProvisionTemplateId(suggested.id);
+    if (inferredSub) {
+      const parentTpl = templates.find(
+        (t) => t.code === inferredSub.parentTemplateCode || t.modelId === inferredSub.parentModelId,
+      );
+      if (parentTpl) {
+        setProvisionTemplateId(parentTpl.id);
+        setSelectedSubSectorCode(inferredSub.code);
+      }
+    } else {
+      const suggested = suggestIndustryTemplateForTenant(
+        activeTenant.companyName,
+        activeTenant.industry,
+      );
+      setProvisionTemplateId(suggested.id);
+      const subs = getSubSectorsByParentCode(suggested.code);
+      setSelectedSubSectorCode(subs[0]?.code ?? "");
+    }
     setManualLicenseKey(activeTenantLicense?.licenseKey ?? "");
-  }, [activeTenant, activeTenantLicense]);
+  }, [activeTenant, activeTenantLicense, templates]);
 
   const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return templates;
-    return templates.filter(
-      (t) =>
+    return templates.filter((t) => {
+      const subs = getSubSectorsByParentCode(t.code);
+      return (
         t.name.toLowerCase().includes(q) ||
         t.code.toLowerCase().includes(q) ||
         t.targetBusinesses.toLowerCase().includes(q) ||
-        t.tagline.toLowerCase().includes(q),
-    );
+        t.tagline.toLowerCase().includes(q) ||
+        subs.some((s) => s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q))
+      );
+    });
   }, [templates, search]);
 
   const inspectedTemplate = useMemo(
@@ -212,15 +247,34 @@ export function IndustryTemplatesView({
     [templates, provisionTemplateId],
   );
 
+  const availableSubSectors = useMemo(() => {
+    if (selectedProvisionTemplate.isCustom) return [];
+    const byCode = getSubSectorsByParentCode(selectedProvisionTemplate.code);
+    return byCode.length > 0 ? byCode : getSubSectorsByModelId(selectedProvisionTemplate.modelId);
+  }, [selectedProvisionTemplate]);
+
+  const effectiveSubSectorCode = useMemo(() => {
+    if (availableSubSectors.length === 0) return "";
+    if (availableSubSectors.some((s) => s.code === selectedSubSectorCode)) {
+      return selectedSubSectorCode;
+    }
+    return availableSubSectors[0]?.code ?? "";
+  }, [availableSubSectors, selectedSubSectorCode]);
+
+  const effectiveProvisionPreview = useMemo(
+    () => applySubSectorToTemplate(selectedProvisionTemplate, effectiveSubSectorCode).template,
+    [selectedProvisionTemplate, effectiveSubSectorCode],
+  );
+
   const previewTierTools = useMemo(() => {
     if (selectedEdition === "starter") {
       return { includedTools: [], documentTemplates: [] };
     }
     return buildTierToolsForTemplate(
-      selectedProvisionTemplate,
+      effectiveProvisionPreview,
       selectedEdition as PaidSubscriptionEdition,
     );
-  }, [selectedProvisionTemplate, selectedEdition]);
+  }, [effectiveProvisionPreview, selectedEdition]);
 
   async function handleGenerateTemplateWithAi() {
     if (aiPrompt.trim().length < 4) {
@@ -321,6 +375,7 @@ export function IndustryTemplatesView({
     const built = buildProvisionRecordForTenant({
       tenant: tenantPayload,
       template: selectedProvisionTemplate,
+      subSectorCode: effectiveSubSectorCode || undefined,
       editionId: selectedEdition,
       paymentRef,
       licenseKey: manualLicenseKey.trim() || activeTenantLicense?.licenseKey || "",
@@ -347,6 +402,7 @@ export function IndustryTemplatesView({
       };
 
       const savedRecord = data.provision ?? built.record;
+      setLastActivatedRecord(savedRecord);
       setProvisions((prev) => {
         const next = [savedRecord, ...prev.filter((p) => p.id !== savedRecord.id)];
         savePublisherProvisions(next);
@@ -383,7 +439,10 @@ export function IndustryTemplatesView({
   async function handleResyncRecord(record: TenantIndustryProvisionRecord, bumpVersion = false) {
     setProvisioning(true);
     try {
-      const latestTpl = templates.find((t) => t.id === record.templateId);
+      const rawTpl = templates.find((t) => t.id === record.templateId);
+      const latestTpl = rawTpl
+        ? applySubSectorToTemplate(rawTpl, record.subSectorCode).template
+        : undefined;
       const nextVersion = bumpVersion
         ? (record.blueprintVersion ?? 1) + 1
         : (latestTpl?.blueprintVersion ?? record.blueprintVersion ?? 1);
@@ -697,11 +756,24 @@ export function IndustryTemplatesView({
                       onChange={(e) => {
                         setManualCompany(e.target.value);
                         if (e.target.value.trim().length > 3) {
+                          const inferredSub = inferSubSectorFromText(e.target.value);
+                          if (inferredSub) {
+                            const parentTpl = templates.find(
+                              (t) =>
+                                t.code === inferredSub.parentTemplateCode ||
+                                t.modelId === inferredSub.parentModelId,
+                            );
+                            if (parentTpl) {
+                              setProvisionTemplateId(parentTpl.id);
+                              setSelectedSubSectorCode(inferredSub.code);
+                              return;
+                            }
+                          }
                           const s = suggestIndustryTemplateForTenant(e.target.value);
                           setProvisionTemplateId(s.id);
                         }
                       }}
-                      placeholder="Contoh: PT. MBC BOJONEGORO INFO CYBERMEDIA"
+                      placeholder="Contoh: Berkah Laundry Kiloan / PT. MBC Cybermedia"
                       className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-normal text-white"
                     />
                   </label>
@@ -733,10 +805,20 @@ export function IndustryTemplatesView({
               </label>
 
               <label className="block text-xs font-bold text-slate-300">
-                Template Bidang Usaha &amp; Piranti *
+                1. Kelompok Sektor Utama (12 Grup + Custom AI) *
                 <select
                   value={provisionTemplateId}
-                  onChange={(e) => setProvisionTemplateId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setProvisionTemplateId(nextId);
+                    const nextTpl = templates.find((t) => t.id === nextId);
+                    if (nextTpl && !nextTpl.isCustom) {
+                      const subs = getSubSectorsByParentCode(nextTpl.code);
+                      setSelectedSubSectorCode(subs[0]?.code ?? "");
+                    } else {
+                      setSelectedSubSectorCode("");
+                    }
+                  }}
                   className="mt-1.5 w-full rounded-xl border border-indigo-500/40 bg-slate-950 px-3 py-2.5 text-sm font-normal text-white"
                 >
                   {templates.map((t) => (
@@ -747,6 +829,27 @@ export function IndustryTemplatesView({
                   ))}
                 </select>
               </label>
+
+              {availableSubSectors.length > 0 && (
+                <label className="block text-xs font-bold text-emerald-300 sm:col-span-2">
+                  2. Jenis Usaha Spesifik (Sub-Bidang Usaha dalam {selectedProvisionTemplate.code}) *
+                  <select
+                    value={effectiveSubSectorCode}
+                    onChange={(e) => setSelectedSubSectorCode(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-emerald-500/50 bg-emerald-950/30 px-3 py-2.5 text-sm font-semibold text-white"
+                  >
+                    {availableSubSectors.map((sub) => (
+                      <option key={sub.code} value={sub.code} className="bg-slate-950 text-white">
+                        [{sub.code}] {sub.name} — {sub.shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-[11px] font-normal text-slate-400">
+                    Menu, kategori Master Data, satuan (UoM), alur kerja, dokumen, COA pajak &amp;
+                    Asisten AI otomatis difokuskan ke sub-bidang spesifik ini di Android &amp; Desktop.
+                  </span>
+                </label>
+              )}
 
               <label className="block text-xs font-bold text-slate-300">
                 Nomor Referensi Pembayaran / Invoice *
@@ -790,6 +893,45 @@ export function IndustryTemplatesView({
                   : `Verifikasi Pembayaran & Aktifkan Template (${selectedEdition.toUpperCase()}) ke WACRM`}
               </button>
             )}
+
+            {lastActivatedRecord && (
+              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-extrabold text-emerald-300">
+                      ✓ Berita Acara &amp; Laporan Resmi Siap Diberikan ke Klien
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-300">
+                      No. Dokumen:{" "}
+                      <strong className="font-mono text-white">
+                        {getOfficialReportDocumentNumber(lastActivatedRecord)}
+                      </strong>{" "}
+                      · {lastActivatedRecord.companyName} (
+                      {lastActivatedRecord.subSectorName || lastActivatedRecord.templateName})
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openOfficialActivationReportPrintWindow(lastActivatedRecord)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Cetak / PDF Laporan Resmi
+                    </button>
+                    <a
+                      href={buildWhatsAppShareUrl(lastActivatedRecord)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-slate-700"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Kirim Ringkasan via WA
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
           </form>
 
           {/* Live Preview of What Gets Updated in WACRM */}
@@ -800,24 +942,25 @@ export function IndustryTemplatesView({
                 Pratinjau Pembaruan Sistem WACRM
               </h3>
               <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-bold text-indigo-200">
-                {selectedProvisionTemplate.code} · v{selectedProvisionTemplate.blueprintVersion ?? 1}
+                {effectiveSubSectorCode || effectiveProvisionPreview.code} · v
+                {effectiveProvisionPreview.blueprintVersion ?? 1}
               </span>
             </div>
 
             <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5 font-bold text-white">
-                <span>{selectedProvisionTemplate.name}</span>
-                {selectedProvisionTemplate.generatedByAi && (
+                <span>{effectiveProvisionPreview.name}</span>
+                {effectiveProvisionPreview.generatedByAi && (
                   <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-200">
                     AI BLUEPRINT
                   </span>
                 )}
               </div>
               <p className="mt-1 text-[11px] text-slate-400">
-                {selectedProvisionTemplate.tagline}
+                {effectiveProvisionPreview.tagline}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {selectedProvisionTemplate.defaultCategories.map((c) => (
+                {effectiveProvisionPreview.defaultCategories.map((c) => (
                   <span
                     key={c.id}
                     className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
@@ -826,9 +969,37 @@ export function IndustryTemplatesView({
                   </span>
                 ))}
               </div>
+              {effectiveProvisionPreview.defaultUnits.length > 0 && (
+                <div className="mt-2 text-[10.5px] text-sky-300">
+                  Satuan (UoM):{" "}
+                  {effectiveProvisionPreview.defaultUnits
+                    .map((u) => `${u.name} (${u.code})`)
+                    .join(" · ")}
+                </div>
+              )}
             </div>
 
-            {selectedProvisionTemplate.systemBlueprint?.accounting && (
+            {effectiveProvisionPreview.systemBlueprint?.operations?.workflowStages && (
+              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/15 p-3 text-xs">
+                <div className="font-extrabold text-emerald-200">
+                  Alur Operasional ({effectiveProvisionPreview.shortLabel})
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px] text-slate-200">
+                  {effectiveProvisionPreview.systemBlueprint.operations.workflowStages.map(
+                    (st, i) => (
+                      <span key={st} className="inline-flex items-center gap-1">
+                        {i > 0 && <span className="text-slate-500">→</span>}
+                        <span className="rounded bg-slate-900 px-2 py-0.5 font-semibold text-emerald-200">
+                          {st}
+                        </span>
+                      </span>
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
+
+            {effectiveProvisionPreview.systemBlueprint?.accounting && (
               <div className="rounded-2xl border border-violet-500/30 bg-violet-950/20 p-3 text-xs">
                 <div className="flex items-center gap-1.5 font-extrabold text-violet-200">
                   <BookOpenCheck className="h-3.5 w-3.5" />
@@ -837,22 +1008,22 @@ export function IndustryTemplatesView({
                 <div className="mt-1 text-[11px] text-slate-300">
                   •{" "}
                   <strong>
-                    {selectedProvisionTemplate.systemBlueprint.accounting.coaAccounts.length} Akun COA PSAK
+                    {effectiveProvisionPreview.systemBlueprint.accounting.coaAccounts.length} Akun COA PSAK
                   </strong>{" "}
                   +{" "}
-                  {selectedProvisionTemplate.systemBlueprint.accounting.incomeCategories.length}{" "}
+                  {effectiveProvisionPreview.systemBlueprint.accounting.incomeCategories.length}{" "}
                   Pendapatan &amp;{" "}
-                  {selectedProvisionTemplate.systemBlueprint.accounting.expenseCategories.length}{" "}
+                  {effectiveProvisionPreview.systemBlueprint.accounting.expenseCategories.length}{" "}
                   Beban
                 </div>
                 <div className="mt-0.5 text-[11px] text-emerald-300">
                   • PPN{" "}
                   {(
-                    selectedProvisionTemplate.systemBlueprint.accounting.taxProfile.defaultPpnRate *
+                    effectiveProvisionPreview.systemBlueprint.accounting.taxProfile.defaultPpnRate *
                     100
                   ).toFixed(0)}
                   % ·{" "}
-                  {selectedProvisionTemplate.systemBlueprint.accounting.taxProfile.defaultPphLabel}
+                  {effectiveProvisionPreview.systemBlueprint.accounting.taxProfile.defaultPphLabel}
                 </div>
               </div>
             )}
@@ -971,6 +1142,8 @@ export function IndustryTemplatesView({
                   type="button"
                   onClick={() => {
                     setProvisionTemplateId(inspectedTemplate.id);
+                    const subs = getSubSectorsByParentCode(inspectedTemplate.code);
+                    setSelectedSubSectorCode(subs[0]?.code ?? "");
                     setSubView("provision");
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-500"
@@ -979,6 +1152,43 @@ export function IndustryTemplatesView({
                   Provision ke Pelanggan
                 </button>
               </div>
+
+              {getSubSectorsByParentCode(inspectedTemplate.code).length > 0 && (
+                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+                      Breakdown Sub-Bidang Usaha Spesifik ({getSubSectorsByParentCode(inspectedTemplate.code).length} Jenis dalam {inspectedTemplate.code} · Total {INDUSTRY_SUB_SECTORS.length} Sub-Sektor)
+                    </div>
+                  </div>
+                  <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                    {getSubSectorsByParentCode(inspectedTemplate.code).map((sub) => (
+                      <button
+                        key={sub.code}
+                        type="button"
+                        onClick={() => {
+                          setProvisionTemplateId(inspectedTemplate.id);
+                          setSelectedSubSectorCode(sub.code);
+                          setSubView("provision");
+                        }}
+                        className="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 text-left transition hover:border-emerald-500/60 hover:bg-slate-900"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-extrabold text-emerald-400">
+                            {sub.code}
+                          </span>
+                          <span className="text-[10px] font-bold text-indigo-300">
+                            Pilih &amp; Provision →
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-xs font-bold text-white">{sub.name}</div>
+                        <div className="mt-0.5 line-clamp-2 text-[10.5px] text-slate-400">
+                          {sub.description}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="rounded-2xl border border-sky-500/30 bg-sky-950/25 p-3">
@@ -1404,12 +1614,16 @@ export function IndustryTemplatesView({
                       </span>
                     </div>
                     <div className="text-slate-300">
-                      Template: <strong>{rec.templateName}</strong> ({rec.templateCode}) ·{" "}
-                      {rec.includedTools.length} piranti ·{" "}
+                      Template: <strong>{rec.subSectorName || rec.templateName}</strong> (
+                      {rec.subSectorCode || rec.templateCode}) · {rec.includedTools.length} piranti
+                      ·{" "}
                       {rec.systemBlueprint?.accounting
                         ? `${rec.systemBlueprint.accounting.coaAccounts.length} akun COA`
                         : "COA standar sektor"}{" "}
-                      · Ref: {rec.paymentRef}
+                      · Ref: {rec.paymentRef} · Dok:{" "}
+                      <span className="font-mono text-emerald-300">
+                        {getOfficialReportDocumentNumber(rec)}
+                      </span>
                     </div>
                     {rec.syncMessage && (
                       <div className="text-[11px] text-slate-400">{rec.syncMessage}</div>
@@ -1418,12 +1632,29 @@ export function IndustryTemplatesView({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      onClick={() => openOfficialActivationReportPrintWindow(rec)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-500"
+                    >
+                      <Printer className="h-3 w-3" />
+                      Laporan Resmi (PDF)
+                    </button>
+                    <a
+                      href={buildWhatsAppShareUrl(rec)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/50"
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                      Kirim WA
+                    </a>
+                    <button
+                      type="button"
                       onClick={() => void handleResyncRecord(rec, true)}
                       disabled={provisioning}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-indigo-500"
                     >
                       <RefreshCw className="h-3 w-3" />
-                      Dorong Update Sistem WACRM (v{(rec.blueprintVersion ?? 1) + 1})
+                      Dorong Update WACRM (v{(rec.blueprintVersion ?? 1) + 1})
                     </button>
                   </div>
                 </div>

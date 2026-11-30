@@ -1,4 +1,5 @@
 import type { EditionId, TenantCustomerRecord } from "./publisher-types";
+import { getSubSectorByCode, type IndustrySubSector } from "./industry-subsectors";
 
 export type PublisherBusinessModelId =
   | "media_agency"
@@ -140,6 +141,9 @@ export interface TenantIndustryProvisionRecord {
   templateId: string;
   templateCode: string;
   templateName: string;
+  subSectorCode?: string;
+  subSectorName?: string;
+  reportDocumentNumber?: string;
   blueprintVersion: number;
   modelId: PublisherBusinessModelId;
   editionId: PaidSubscriptionEdition;
@@ -859,9 +863,129 @@ export function buildTierToolsForTemplate(
   };
 }
 
+export function generateOfficialReportDocNumber(
+  tenantId: string,
+  code: string,
+  isoDate = new Date().toISOString(),
+): string {
+  const ym = isoDate.slice(0, 7).replace("-", "");
+  const cleanCode = (code || "IND").replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase();
+  const tail = tenantId.replace(/[^A-Z0-9]/gi, "").slice(-4).toUpperCase() || "0001";
+  const seq = String(Math.floor(1000 + (Date.now() % 9000)));
+  return `BA-WACRM-${ym}-${cleanCode}-${tail}${seq.slice(-2)}`;
+}
+
+/**
+ * Overlays a specific Sub-Bidang Usaha (e.g. TPL-KLN-05F Laundry Kiloan) onto its
+ * parent 12-sector template so Master Data, Units, Workflow, Accounting, Nav & Voice AI
+ * match the client's exact business type without leaking unrelated sibling categories.
+ */
+export function applySubSectorToTemplate(
+  template: PublisherIndustryTemplate,
+  subSectorCode?: string | null,
+): { template: PublisherIndustryTemplate; subSector: IndustrySubSector | null } {
+  const sub = getSubSectorByCode(subSectorCode);
+  if (!sub || sub.parentModelId !== template.modelId) {
+    return { template, subSector: null };
+  }
+
+  const bpVersion = template.blueprintVersion ?? template.systemBlueprint?.blueprintVersion ?? 1;
+  const subCategories: TemplateCategoryPreset[] = sub.specificCategories.map((c, idx) => ({
+    id: `sub-cat-${sub.code.toLowerCase()}-${idx + 1}`,
+    name: c.name,
+    description: c.description,
+    groupCode: c.groupCode,
+    defaultUnit: c.defaultUnit,
+  }));
+  const subUnits: TemplateUnitPreset[] = sub.specificUnits.map((u, idx) => ({
+    id: `sub-u-${sub.code.toLowerCase()}-${idx + 1}`,
+    code: u.code,
+    name: u.name,
+  }));
+
+  const prevBp = template.systemBlueprint;
+  const mergedBlueprint: DynamicSystemBlueprint = {
+    ...(prevBp ?? { blueprintVersion: bpVersion }),
+    blueprintVersion: bpVersion,
+    shortLabel: sub.shortLabel,
+    fullLabel: `${sub.name} (${template.code})`,
+    tagline: sub.description,
+    nav: {
+      ...(prevBp?.nav ?? {}),
+      labelOverrides: {
+        ...(prevBp?.nav?.labelOverrides ?? {}),
+        operations_vertical: {
+          label: sub.navOperationsLabel,
+          shortLabel: sub.navOperationsShort,
+        },
+        master: {
+          label: sub.navMasterLabel,
+          shortLabel: "Master Data",
+        },
+      },
+    },
+    masterData: {
+      ...(prevBp?.masterData ?? {}),
+      heading: sub.masterHeading,
+    },
+    accounting: prevBp?.accounting
+      ? {
+          ...prevBp.accounting,
+          incomeCategories: sub.specificIncomeCategories,
+          expenseCategories: sub.specificExpenseCategories,
+          taxProfile: {
+            ...prevBp.accounting.taxProfile,
+            notes: sub.specificTaxNote,
+          },
+        }
+      : {
+          incomeCategories: sub.specificIncomeCategories,
+          expenseCategories: sub.specificExpenseCategories,
+          capitalCategories: ["Setoran Modal Pemilik", "Laba Ditahan", "Investasi Aset Usaha"],
+          coaAccounts: [
+            { code: "1101", name: "Kas & Bank Operasional", type: "asset" },
+            { code: "1102", name: "Piutang Pelanggan", type: "asset" },
+            { code: "2101", name: "Utang Supplier / DP Pelanggan", type: "liability" },
+            { code: "3101", name: "Modal Usaha", type: "equity" },
+            { code: "4101", name: sub.specificIncomeCategories[0] ?? "Pendapatan Utama", type: "revenue" },
+            { code: "5101", name: sub.specificExpenseCategories[0] ?? "Beban Pokok / Operasional", type: "cogs" },
+            { code: "6101", name: sub.specificExpenseCategories[1] ?? "Beban Gaji & Umum", type: "expense" },
+          ],
+          taxProfile: {
+            defaultPpnRate: 0.11,
+            defaultPphLabel: "PPh Final UMKM 0,5% / PPh 23 Jasa 2%",
+            defaultPphRate: 0.005,
+            notes: sub.specificTaxNote,
+          },
+        },
+    operations: {
+      kpiLabels: prevBp?.operations?.kpiLabels ?? ["Order Aktif", "Proses", "Selesai", "Lunas"],
+      workflowStages: sub.specificWorkflowStages,
+      defaultOrderLabel: sub.navOperationsShort,
+    },
+    voiceQuickPrompts: sub.specificVoicePrompts,
+  };
+
+  return {
+    subSector: sub,
+    template: {
+      ...template,
+      name: `${sub.name} — [${template.code}]`,
+      shortLabel: sub.shortLabel,
+      tagline: sub.description,
+      documentTemplates: sub.specificDocuments,
+      defaultCategories: subCategories,
+      defaultUnits: subUnits,
+      aiPromptContext: `${template.aiPromptContext} Fokus sub-bidang spesifik: ${sub.name} (${sub.code}) — ${sub.description}`,
+      systemBlueprint: mergedBlueprint,
+    },
+  };
+}
+
 export function buildProvisionRecordForTenant(input: {
   tenant: Pick<TenantCustomerRecord, "id" | "companyName" | "picEmail">;
   template: PublisherIndustryTemplate;
+  subSectorCode?: string;
   editionId: EditionId;
   paymentRef: string;
   licenseKey: string;
@@ -875,39 +999,53 @@ export function buildProvisionRecordForTenant(input: {
     };
   }
 
-  const { includedTools, documentTemplates } = buildTierToolsForTemplate(
+  const { template: effectiveTemplate, subSector } = applySubSectorToTemplate(
     input.template,
+    input.subSectorCode,
+  );
+
+  const { includedTools, documentTemplates } = buildTierToolsForTemplate(
+    effectiveTemplate,
     input.editionId,
   );
 
   const blueprintVersion =
-    input.template.blueprintVersion ?? input.template.systemBlueprint?.blueprintVersion ?? 1;
+    effectiveTemplate.blueprintVersion ?? effectiveTemplate.systemBlueprint?.blueprintVersion ?? 1;
+  const nowIso = new Date().toISOString();
+  const reportDocumentNumber = generateOfficialReportDocNumber(
+    input.tenant.id,
+    subSector?.code ?? effectiveTemplate.code,
+    nowIso,
+  );
 
   const record: TenantIndustryProvisionRecord = {
-    id: `prov-${input.tenant.id}-${input.template.modelId}-${Date.now()}`,
+    id: `prov-${input.tenant.id}-${effectiveTemplate.modelId}-${Date.now()}`,
     tenantId: input.tenant.id,
     tenantEmail: input.tenant.picEmail.trim().toLowerCase(),
     companyName: input.tenant.companyName,
-    templateId: input.template.id,
-    templateCode: input.template.code,
-    templateName: input.template.name,
+    templateId: effectiveTemplate.id,
+    templateCode: effectiveTemplate.code,
+    templateName: effectiveTemplate.name,
+    subSectorCode: subSector?.code,
+    subSectorName: subSector?.name,
+    reportDocumentNumber,
     blueprintVersion,
-    modelId: input.template.modelId,
+    modelId: effectiveTemplate.modelId,
     editionId: input.editionId,
     paymentStatus: "verified_paid",
     paymentRef: input.paymentRef.trim() || "VERIFIED-PAID",
     licenseKey: input.licenseKey.trim(),
     includedTools,
     documentTemplates,
-    customCategories: input.template.defaultCategories,
-    customUnits: input.template.defaultUnits,
-    customCouriers: input.template.defaultCouriers,
-    aiPromptContext: input.template.aiPromptContext,
-    systemBlueprint: input.template.systemBlueprint
-      ? { ...input.template.systemBlueprint, blueprintVersion }
+    customCategories: effectiveTemplate.defaultCategories,
+    customUnits: effectiveTemplate.defaultUnits,
+    customCouriers: effectiveTemplate.defaultCouriers,
+    aiPromptContext: effectiveTemplate.aiPromptContext,
+    systemBlueprint: effectiveTemplate.systemBlueprint
+      ? { ...effectiveTemplate.systemBlueprint, blueprintVersion }
       : undefined,
     provisionedBy: input.provisionedBy.trim() || "Publisher HQ",
-    provisionedAt: new Date().toISOString(),
+    provisionedAt: nowIso,
     syncStatus: "saved_locally",
   };
 

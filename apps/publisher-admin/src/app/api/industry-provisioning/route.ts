@@ -38,6 +38,9 @@ const ProvisionSchema = z.object({
   templateId: z.string().min(2).max(120),
   templateCode: z.string().min(2).max(60),
   templateName: z.string().min(2).max(180),
+  subSectorCode: z.string().max(40).optional(),
+  subSectorName: z.string().max(180).optional(),
+  reportDocumentNumber: z.string().max(80).optional(),
   blueprintVersion: z.number().int().min(1).default(1),
   modelId: z.enum([
     "retail_trade",

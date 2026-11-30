@@ -83,6 +83,9 @@ export interface ProvisionedIndustryPack {
   templateId: string;
   templateCode: string;
   templateName: string;
+  subSectorCode?: string;
+  subSectorName?: string;
+  reportDocumentNumber?: string;
   blueprintVersion?: number;
   modelId: BusinessModelId;
   editionId: Exclude<AppEditionId, "starter">;

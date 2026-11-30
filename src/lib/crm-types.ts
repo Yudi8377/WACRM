@@ -444,6 +444,8 @@ export interface StoreBusinessProfile {
   provinsi?: string;
   businessSector?: VillageSectorId;
   businessModel?: BusinessModelId;
+  businessSubSectorCode?: string;
+  businessSubSectorName?: string;
   taxId: string;
   invoiceFooter: string;
   defaultCourier: string;

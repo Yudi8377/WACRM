@@ -10,8 +10,11 @@ import {
   Globe,
   KeyRound,
   Lock,
+  Printer,
+  RefreshCw,
   RotateCcw,
   Save,
+  Send,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -46,8 +49,18 @@ import {
 import {
   BUSINESS_CONTEXT_PROFILES,
   resolveBusinessContext,
+  type ProvisionedIndustryPack,
 } from "@/lib/business-context-engine";
-import { BUSINESS_VERTICAL_BLUEPRINTS } from "@/lib/vertical-operations";
+import {
+  INDUSTRY_PARENT_GROUPS,
+  getParentGroupByModelId,
+  getSubSectorByCode,
+  getSubSectorsByModelId,
+} from "@/lib/industry-subsectors";
+import {
+  getOfficialReportDocumentNumber,
+  openOfficialActivationReportPrintWindow,
+} from "@/lib/official-activation-report";
 import type { BusinessModelId } from "@/lib/crm-types";
 import { scrubAllClientStorageDemoData } from "@/lib/demo-data-cleaner";
 import type {
@@ -67,6 +80,8 @@ interface SettingsViewProps {
   workspaceName: string;
   workspaceSlug: string;
   storeProfile: StoreBusinessProfile;
+  provisionedPack?: ProvisionedIndustryPack | null;
+  onSyncCloudNow?: () => Promise<void> | void;
   onSaveStoreProfile: (next: StoreBusinessProfile) => void;
   onUpgradeRequest?: () => void;
   currentRole: MemberRole;
@@ -82,6 +97,8 @@ export function SettingsView({
   commercialUser,
   workspaceName,
   storeProfile,
+  provisionedPack = null,
+  onSyncCloudNow,
   onSaveStoreProfile,
   onUpgradeRequest,
   currentRole,
@@ -115,8 +132,21 @@ export function SettingsView({
     storeProfile.businessSector ?? commercialUser?.businessSector ?? "perdagangan_warung",
   );
   const [businessModel, setBusinessModel] = useState<BusinessModelId>(
-    () => resolveBusinessContext(storeProfile).modelId,
+    () => provisionedPack?.modelId ?? resolveBusinessContext(storeProfile).modelId,
   );
+  const [requestedGroupModel, setRequestedGroupModel] = useState<BusinessModelId>(
+    () => provisionedPack?.modelId ?? storeProfile.businessModel ?? "retail_trade",
+  );
+  const [requestedSubSectorCode, setRequestedSubSectorCode] = useState<string>(() => {
+    const initialModel = provisionedPack?.modelId ?? storeProfile.businessModel ?? "retail_trade";
+    return (
+      provisionedPack?.subSectorCode ??
+      storeProfile.businessSubSectorCode ??
+      getSubSectorsByModelId(initialModel)[0]?.code ??
+      ""
+    );
+  });
+  const [submittingIndustryReq, setSubmittingIndustryReq] = useState(false);
   const [taxId, setTaxId] = useState(storeProfile.taxId);
   const [defaultCourier, setDefaultCourier] = useState(storeProfile.defaultCourier);
   const [invoiceFooter, setInvoiceFooter] = useState(storeProfile.invoiceFooter);
@@ -883,62 +913,204 @@ export function SettingsView({
                   </select>
                 </label>
                 <div className="sm:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block font-semibold text-slate-700">
-                      Model Operasi Usaha (12 Sektor — Penyesuaian Menu, Master Data &amp; Piranti)
-                    </label>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                        editionId === "starter"
-                          ? "bg-amber-100 text-amber-800"
-                          : editionId === "sovereign"
-                            ? "bg-violet-100 text-violet-800"
-                            : "bg-emerald-100 text-emerald-800"
-                      }`}
-                    >
-                      {editionId === "starter" ? (
-                        <>
-                          <Lock className="h-3 w-3" /> Terkunci di UMKM Gratis
-                        </>
-                      ) : editionId === "sovereign" ? (
-                        "Sovereign Corporate · FULL Unlimited"
-                      ) : editionId === "enterprise" ? (
-                        "Enterprise AI · 12 Sektor"
-                      ) : (
-                        "Growth Pro · 1 Sektor Aktif"
-                      )}
-                    </span>
-                  </div>
-                  <select
-                    value={businessModel}
-                    disabled={editionId === "starter"}
-                    onChange={(e) => setBusinessModel(e.target.value as BusinessModelId)}
-                    className={`mt-1 w-full rounded-xl border px-3 py-2 text-sm font-normal ${
-                      editionId === "starter"
-                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500"
-                        : "border-indigo-200 bg-white text-slate-900"
-                    }`}
-                  >
-                    {BUSINESS_VERTICAL_BLUEPRINTS.map((bp) => (
-                      <option key={bp.id} value={bp.id}>
-                        {bp.label}
-                      </option>
-                    ))}
-                  </select>
-                  {editionId === "starter" && (
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-950">
+                        <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                        Status Bidang Usaha Resmi (Aktif Otomatis dari Publisher HQ)
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          editionId === "starter"
+                            ? "bg-amber-100 text-amber-800"
+                            : editionId === "sovereign"
+                              ? "bg-violet-100 text-violet-800"
+                              : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {editionId === "starter" ? (
+                          <>
+                            <Lock className="h-3 w-3" /> Standar UMKM Gratis
+                          </>
+                        ) : editionId === "sovereign" ? (
+                          "Sovereign Corporate · FULL"
+                        ) : editionId === "enterprise" ? (
+                          "Enterprise AI · 12 Sektor"
+                        ) : (
+                          "Growth Pro · 1 Sektor Aktif"
+                        )}
+                      </span>
+                    </div>
+
+                    {provisionedPack && editionId !== "starter" ? (
+                      <div className="mt-2 space-y-2 rounded-xl border border-emerald-200 bg-white p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[11px] text-slate-500">
+                              {getParentGroupByModelId(provisionedPack.modelId).groupLabel}
+                            </div>
+                            <div className="text-sm font-black text-slate-900">
+                              {provisionedPack.subSectorName
+                                ? `[${provisionedPack.subSectorCode}] ${provisionedPack.subSectorName}`
+                                : `[${provisionedPack.templateCode}] ${provisionedPack.templateName}`}{" "}
+                              <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700">
+                                v{provisionedPack.blueprintVersion ?? 1}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-slate-600">
+                              No. Laporan Resmi:{" "}
+                              <strong className="font-mono text-emerald-700">
+                                {getOfficialReportDocumentNumber(provisionedPack)}
+                              </strong>{" "}
+                              · Sinkron otomatis di Android &amp; Desktop.
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openOfficialActivationReportPrintWindow(provisionedPack)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              Laporan Resmi (PDF)
+                            </button>
+                            {onSyncCloudNow && (
+                              <button
+                                type="button"
+                                onClick={() => void onSyncCloudNow()}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                Sinkron Cloud
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                        <span>
+                          Penetapan bidang usaha spesifik (12 Kelompok / 54 Sub-Bidang) diaktifkan{" "}
+                          <strong>langsung dari Publisher HQ pasca-pembayaran</strong> agar fitur di
+                          Android &amp; Desktop selalu seragam.
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {onSyncCloudNow && (
+                            <button
+                              type="button"
+                              onClick={() => void onSyncCloudNow()}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              Cek Aktivasi HQ
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onUpgradeRequest?.()}
+                            className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-amber-600"
+                          >
+                            Lihat Paket Langganan
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Controlled 2-Level Cascading Request Dropdown -> Publisher HQ */}
+                    <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        1. Pilih Kelompok Sektor Utama (12 Grup)
+                        <select
+                          value={requestedGroupModel}
+                          onChange={(e) => {
+                            const nextModel = e.target.value as BusinessModelId;
+                            setRequestedGroupModel(nextModel);
+                            const nextSubs = getSubSectorsByModelId(nextModel);
+                            setRequestedSubSectorCode(nextSubs[0]?.code ?? "");
+                          }}
+                          className="mt-1 w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-normal text-slate-900"
+                        >
+                          {INDUSTRY_PARENT_GROUPS.map((grp) => (
+                            <option key={grp.templateCode} value={grp.modelId}>
+                              {grp.groupLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        2. Pilih Jenis Usaha Spesifik (Sub-Bidang)
+                        <select
+                          value={requestedSubSectorCode}
+                          onChange={(e) => setRequestedSubSectorCode(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        >
+                          {getSubSectorsByModelId(requestedGroupModel).map((sub) => (
+                            <option key={sub.code} value={sub.code}>
+                              [{sub.code}] {sub.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                       <span>
-                        Penyesuaian bidang usaha &amp; piranti otomatis diberikan setelah berlangganan &amp; verifikasi pembayaran (Growth Pro / Enterprise AI / Sovereign FULL).
+                        {getSubSectorByCode(requestedSubSectorCode)?.description ||
+                          "Pilih kelompok & jenis usaha spesifik Anda untuk diajukan ke Publisher HQ."}
                       </span>
                       <button
                         type="button"
-                        onClick={() => onUpgradeRequest?.()}
-                        className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-amber-600"
+                        disabled={submittingIndustryReq}
+                        onClick={async () => {
+                          const sub = getSubSectorByCode(requestedSubSectorCode);
+                          const grp = getParentGroupByModelId(requestedGroupModel);
+                          const reqTagline = sub
+                            ? `Pengajuan Bidang Usaha: [${sub.code}] ${sub.name} (${grp.templateCode})`
+                            : `Pengajuan Bidang Usaha: ${grp.groupLabel}`;
+                          setSubmittingIndustryReq(true);
+                          try {
+                            const targetEmail =
+                              (commercialUser?.email || email || storeProfile.email || "").trim();
+                            if (targetEmail) {
+                              await fetch("/api/tenant/profile-sync", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  email: targetEmail,
+                                  businessName:
+                                    businessName.trim() || storeProfile.businessName || workspaceName,
+                                  tagline: reqTagline,
+                                  previousSnapshot: {
+                                    tagline: storeProfile.businessTagline,
+                                  },
+                                }),
+                              });
+                            }
+                            setBusinessModel(requestedGroupModel);
+                            onSaveStoreProfile({
+                              ...storeProfile,
+                              businessSubSectorCode: sub?.code,
+                              businessSubSectorName: sub?.name,
+                            });
+                            onToast(
+                              `Pengajuan bidang usaha "${sub ? `[${sub.code}] ${sub.name}` : grp.shortGroupLabel}" berhasil dikirim ke Publisher HQ! Fitur Android & Desktop akan otomatis menyesuaikan setelah verifikasi.`,
+                            );
+                          } catch {
+                            onToast("Gagal mengirim pengajuan ke Publisher HQ.", "error");
+                          } finally {
+                            setSubmittingIndustryReq(false);
+                          }
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-indigo-700 disabled:opacity-50"
                       >
-                        Lihat Paket Langganan
+                        <Send className="h-3 w-3" />
+                        {submittingIndustryReq
+                          ? "Mengirim..."
+                          : "Ajukan Perubahan ke Publisher HQ"}
                       </button>
                     </div>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>
