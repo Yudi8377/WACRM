@@ -154,10 +154,10 @@ describe("Suite 1 — Cryptography & Data-at-Rest Security (AES-256-GCM AEAD + O
     expect(decryptSensitiveData(freshEnvelope, "tenant-1:api_key")).toBe("RAHASIA_BARU_V2");
   });
 
-  it("hashes passwords with OWASP 210,000-iteration PBKDF2-SHA256 and flags legacy 60k hashes for transparent upgrade", () => {
+  it("hashes passwords with 100,000-iteration PBKDF2-SHA256 (Cloudflare workerd + Node.js compatible) and flags legacy 60k hashes for transparent upgrade", () => {
     const strongPass = "MbcCybermedia#2026!";
     const hash = hashTenantPassword(strongPass);
-    expect(hash.startsWith("pbkdf2:210000:")).toBe(true);
+    expect(hash.startsWith("pbkdf2:100000:")).toBe(true);
     expect(verifyTenantPassword(strongPass, hash)).toBe(true);
     expect(verifyTenantPassword("WrongPass#2026!", hash)).toBe(false);
     expect(needsPasswordHashUpgrade(hash)).toBe(false);

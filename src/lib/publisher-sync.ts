@@ -111,7 +111,9 @@ export function resetMemoryTenantRegistryForTest(): void {
   globalRegStore.__wacrmRegisteredPasswordHashes?.clear();
 }
 
-const PBKDF2_ITERATIONS = 210_000;
+// 100,000 iterations: highest PBKDF2-HMAC-SHA256 strength natively supported across BOTH
+// Node.js (Vercel/Neon) AND Cloudflare Workers workerd runtime (which caps PBKDF2 at 100,000).
+const PBKDF2_ITERATIONS = 100_000;
 const DUMMY_TIMING_SALT = "00112233445566778899aabbccddeeff";
 
 export function hashTenantPassword(password: string): string {
@@ -690,6 +692,13 @@ export async function authenticateRegisteredTenant(
         getMemoryRegistry().set(email, tenant);
         return { ok: true, tenant };
       }
+      // Perform constant-time dummy KDF work on the authoritative DB backend to neutralize
+      // timing-based email enumeration without consuming Cloudflare Edge Worker CPU budget.
+      try {
+        pbkdf2Sync(password, DUMMY_TIMING_SALT, PBKDF2_ITERATIONS, 32, "sha256");
+      } catch {
+        // Non-fatal on constrained edge runtimes
+      }
     } catch {
       // Fall through to memory registry
     }
@@ -697,8 +706,6 @@ export async function authenticateRegisteredTenant(
 
   const memTenant = getMemoryRegistry().get(email);
   if (!memTenant) {
-    // Perform constant-time dummy KDF work to neutralize timing-based email enumeration
-    pbkdf2Sync(password, DUMMY_TIMING_SALT, PBKDF2_ITERATIONS, 32, "sha256");
     return { ok: false, error: "Email belum terdaftar di server." };
   }
   const memHash = getMemoryPasswordRegistry().get(email);
