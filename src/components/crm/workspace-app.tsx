@@ -1522,7 +1522,7 @@ export function WorkspaceApp({
                 </div>
               )}
               {tab === "operations_vertical" && (
-                <div className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6">
+                <div className="flex-1 overflow-y-auto bg-[#F1F5F9] p-3 text-[#0F172A] sm:p-6">
                   <VerticalOperationsView
                     tenantId={adapter.tenantId}
                     editionId={editionId}
@@ -1805,10 +1805,10 @@ export function WorkspaceApp({
               onClick={() => setTab(item.id)}
               className={`relative flex min-w-[68px] shrink-0 snap-start flex-col items-center justify-center gap-0.5 px-2 py-2.5 text-[10px] font-semibold transition ${
                 active
-                  ? "border-t-2 border-[#00A885] bg-[#E6F7F3] text-[#008C6F]"
+                  ? "border-t-2 border-[#00A885] bg-[#E6F7F3] font-bold text-[#00695C]"
                   : access.allowed
-                    ? "text-[#666666]"
-                    : "text-[#999999]"
+                    ? "text-[#334155]"
+                    : "text-[#64748B]"
               }`}
             >
               <Icon className="h-4.5 w-4.5" />

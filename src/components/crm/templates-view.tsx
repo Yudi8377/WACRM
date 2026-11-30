@@ -493,7 +493,13 @@ export function TemplatesView({
 
         {/* AI TEMPLATE & SLASH SHORTCUT GENERATOR STUDIO */}
         {showAiStudio && (
-          <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-5 text-white shadow-lg">
+          <section
+            className="overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] p-5 text-white shadow-lg"
+            style={{
+              backgroundColor: "#0F172A",
+              backgroundImage: "linear-gradient(135deg, #020617 0%, #0F172A 55%, #1E1B4B 100%)",
+            }}
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/20 px-3 py-1 text-[11px] font-semibold text-indigo-200">

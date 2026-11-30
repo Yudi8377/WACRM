@@ -83,6 +83,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#00A885",
+  colorScheme: "light",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -121,8 +122,9 @@ const softwareApplicationJsonLd = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="id" className="overflow-x-clip">
+    <html lang="id" className="overflow-x-clip" style={{ colorScheme: "light" }}>
       <head>
+        <meta name="color-scheme" content="light only" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
