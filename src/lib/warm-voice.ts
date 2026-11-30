@@ -41,18 +41,21 @@ export const WARM_VOICE_PERSONAS: WarmVoicePersona[] = [
   },
 ];
 
-// Minimal valid 44-byte silent PCM WAV to unlock HTMLAudioElement inside user tap gestures
-const SILENT_WAV_DATA_URI =
-  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let activeWatchdogTimer: ReturnType<typeof setInterval> | null = null;
 let activeStallTimer: ReturnType<typeof setTimeout> | null = null;
 let activeStartDelayTimer: ReturnType<typeof setTimeout> | null = null;
 let activeAndroidEndTimer: ReturnType<typeof setTimeout> | null = null;
 let activeUtteranceRef: SpeechSynthesisUtterance | null = null;
-let sharedAudioElement: HTMLAudioElement | null = null;
-let audioElementActive = false;
+
+// Persistent singleton Web AudioContext (NEVER closed, NEVER collides with HTMLAudioElement!)
+let sharedAudioContext: AudioContext | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
+let activeHtmlAudio: HTMLAudioElement | null = null;
+let activeObjectUrl: string | null = null;
+let activeFetchAbort: AbortController | null = null;
+let audioPlaybackActive = false;
+let globalUnlockInstalled = false;
 let speechGenerationId = 0;
 
 export const COMPANION_FAB_PREF_KEY = "wacrm_companion_fab_visibility_v5";
@@ -90,7 +93,7 @@ export function saveCompanionFabVisible(visible: boolean): void {
 }
 
 export function isWarmSpeechActive(): boolean {
-  return Boolean(activeUtteranceRef || activeAndroidEndTimer || audioElementActive);
+  return Boolean(activeUtteranceRef || activeAndroidEndTimer || audioPlaybackActive);
 }
 
 function isMobileSpeechRuntime(): boolean {
@@ -98,74 +101,71 @@ function isMobileSpeechRuntime(): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
 }
 
-function canUseServerAudioPlayer(): boolean {
+function getAudioContextCtor(): (typeof AudioContext) | null {
+  if (typeof window === "undefined") return null;
   return (
-    typeof window !== "undefined" &&
-    typeof Audio !== "undefined" &&
-    typeof window.location?.origin === "string" &&
-    /^https?:/i.test(window.location.origin)
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
+    null
   );
 }
 
-function getOrCreateSharedAudioElement(): HTMLAudioElement | null {
-  if (!canUseServerAudioPlayer()) return null;
-  if (!sharedAudioElement) {
+function getSharedAudioContext(): AudioContext | null {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return null;
+  if (!sharedAudioContext || sharedAudioContext.state === "closed") {
     try {
-      const el = new Audio();
-      el.preload = "auto";
-      sharedAudioElement = el;
+      sharedAudioContext = new Ctor();
     } catch {
       return null;
     }
   }
-  return sharedAudioElement;
+  return sharedAudioContext;
+}
+
+function canUseServerAudioPlayer(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof fetch === "function" &&
+    typeof window.location?.origin === "string" &&
+    /^https?:/i.test(window.location.origin) &&
+    (typeof Audio !== "undefined" || getAudioContextCtor() !== null)
+  );
 }
 
 /**
- * Unlocks HTMLAudioElement + Web Speech Synthesis inside ANY user tap/click/submit gesture
- * so spoken Indonesian replies ALWAYS play automatically without any user settings!
+ * Unlocks the persistent singleton Web AudioContext inside ANY user tap/click/keydown gesture
+ * using a 1-sample zero-amplitude Web Audio buffer (ZERO data: URI, ZERO CSP risk, ZERO
+ * HTMLAudioElement pause/mute race!). Once unlocked, async /api/voice/tts playback works 100%
+ * reliably across Chrome, Edge, Safari, iOS, Android Chrome & Android WebView.
  */
 export function primeMobileSpeechEngine(): void {
   if (typeof window === "undefined") return;
   try {
-    // 1. Unlock singleton HTML5 Audio element so async /api/voice/tts playback is never blocked
-    const audio = getOrCreateSharedAudioElement();
-    if (audio && !audioElementActive) {
-      try {
-        audio.muted = true;
-        audio.src = SILENT_WAV_DATA_URI;
-        const p = audio.play();
-        if (p && typeof p.then === "function") {
-          p.then(() => {
-            try {
-              audio.pause();
-              audio.currentTime = 0;
-              audio.muted = false;
-            } catch {
-              // ignore
-            }
-          }).catch(() => {
-            audio.muted = false;
-          });
-        } else {
-          audio.muted = false;
+    // 1. Unlock persistent Web AudioContext (never pauses or mutes active speech!)
+    const ctx = getSharedAudioContext();
+    if (ctx) {
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => undefined);
+      }
+      if (!audioPlaybackActive) {
+        try {
+          const silentBuf = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = silentBuf;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch {
+          // ignore
         }
-      } catch {
-        audio.muted = false;
       }
     }
 
-    // 2. Prime browser SpeechSynthesis engine & cache voices
+    // 2. Warm browser voice registry (never inject empty utterance if speech is active)
     if ("speechSynthesis" in window) {
       loadAvailableVoices();
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
-      }
-      if (isMobileSpeechRuntime() && !window.speechSynthesis.speaking) {
-        const silent = new SpeechSynthesisUtterance("");
-        silent.lang = "id-ID";
-        silent.volume = 0;
-        window.speechSynthesis.speak(silent);
       }
     }
   } catch {
@@ -174,19 +174,46 @@ export function primeMobileSpeechEngine(): void {
 }
 
 /**
- * Plays a very soft, warm 2-note chime via Web Audio API so browser audio context
- * unlocks immediately inside the user click gesture.
+ * Installs a lightweight passive global unlock listener on the first user interaction anywhere
+ * in WACRM so Web Audio is ALREADY unlocked before the user even opens Asisten Suara AI.
+ */
+export function installGlobalAudioUnlock(): () => void {
+  if (typeof window === "undefined" || globalUnlockInstalled) return () => {};
+  globalUnlockInstalled = true;
+  const handler = () => {
+    const ctx = getSharedAudioContext();
+    if (ctx && ctx.state === "suspended") {
+      void ctx.resume().catch(() => undefined);
+    } else if (!ctx) {
+      primeMobileSpeechEngine();
+    }
+    if ("speechSynthesis" in window && cachedVoices.length === 0) {
+      loadAvailableVoices();
+    }
+  };
+  const events: Array<keyof WindowEventMap> = ["pointerdown", "touchstart", "click", "keydown"];
+  for (const ev of events) {
+    window.addEventListener(ev, handler, { capture: true, passive: true });
+  }
+  return () => {
+    globalUnlockInstalled = false;
+    for (const ev of events) {
+      window.removeEventListener(ev, handler, { capture: true });
+    }
+  };
+}
+
+/**
+ * Plays a very soft, warm 2-note chime using the persistent singleton Web AudioContext
+ * (never leaks AudioContexts and reinforces user-gesture audio unlock).
  */
 export function playWarmActivationChime(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return false;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return false;
     if (ctx.state === "suspended") {
-      void ctx.resume();
+      void ctx.resume().catch(() => undefined);
     }
     const now = ctx.currentTime;
     const notes = [523.25, 659.25]; // Soft C5 -> E5 warm interval
@@ -194,18 +221,15 @@ export function playWarmActivationChime(): boolean {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
-      gain.gain.exponentialRampToValueAtTime(0.06, now + idx * 0.11 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.11 + 0.24);
+      osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.1 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.1 + 0.22);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + idx * 0.11);
-      osc.stop(now + idx * 0.11 + 0.26);
+      osc.start(now + idx * 0.1);
+      osc.stop(now + idx * 0.1 + 0.24);
     });
-    setTimeout(() => {
-      void ctx.close().catch(() => undefined);
-    }, 600);
     return true;
   } catch {
     return false;
@@ -301,8 +325,8 @@ export function prepareNaturalSpeechText(raw: string): string {
 }
 
 /**
- * Splits long text into natural sentence chunks (<= 165 chars) to prevent Chrome's
- * infamous silent cut-off on long SpeechSynthesis utterances.
+ * Splits long text into natural sentence chunks (<= maxLen chars) to keep playback fast
+ * and prevent Chrome's silent cut-off on long SpeechSynthesis utterances.
  */
 export function splitIntoNaturalSpeechChunks(text: string, maxLen = 165): string[] {
   const clean = prepareNaturalSpeechText(text);
@@ -359,22 +383,64 @@ function clearVoiceTimers(): void {
   }
 }
 
+function stopActiveServerAudio(): void {
+  audioPlaybackActive = false;
+  if (activeFetchAbort) {
+    try {
+      activeFetchAbort.abort();
+    } catch {
+      // ignore
+    }
+    activeFetchAbort = null;
+  }
+  if (activeBufferSource) {
+    try {
+      activeBufferSource.onended = null;
+      activeBufferSource.stop();
+      activeBufferSource.disconnect();
+    } catch {
+      // ignore
+    }
+    activeBufferSource = null;
+  }
+  if (activeHtmlAudio) {
+    try {
+      activeHtmlAudio.onplay = null;
+      activeHtmlAudio.onended = null;
+      activeHtmlAudio.onerror = null;
+      activeHtmlAudio.pause();
+      activeHtmlAudio.removeAttribute("src");
+    } catch {
+      // ignore
+    }
+    activeHtmlAudio = null;
+  }
+  if (activeObjectUrl) {
+    try {
+      URL.revokeObjectURL(activeObjectUrl);
+    } catch {
+      // ignore
+    }
+    activeObjectUrl = null;
+  }
+}
+
 export function stopWarmSpeech(): void {
   speechGenerationId += 1;
   activeUtteranceRef = null;
-  audioElementActive = false;
   clearVoiceTimers();
+  stopActiveServerAudio();
   if (typeof window === "undefined") return;
   try {
-    (window as unknown as { __wacrmOnSpeechEnd?: () => void }).__wacrmOnSpeechEnd = undefined;
+    const win = window as unknown as {
+      __wacrmOnSpeechStart?: () => void;
+      __wacrmOnSpeechEnd?: () => void;
+      __wacrmOnSpeechError?: (reason?: string) => void;
+    };
+    win.__wacrmOnSpeechStart = undefined;
+    win.__wacrmOnSpeechEnd = undefined;
+    win.__wacrmOnSpeechError = undefined;
     getAndroidBridge()?.stopSpeaking?.();
-    if (sharedAudioElement) {
-      sharedAudioElement.onplay = null;
-      sharedAudioElement.onended = null;
-      sharedAudioElement.onerror = null;
-      sharedAudioElement.pause();
-      sharedAudioElement.removeAttribute("src");
-    }
     if ("speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
       window.speechSynthesis.cancel();
     }
@@ -383,9 +449,140 @@ export function stopWarmSpeech(): void {
   }
 }
 
+async function fetchTtsChunkAudio(
+  text: string,
+  personaId: WarmVoicePersonaId,
+  signal: AbortSignal,
+): Promise<ArrayBuffer | null> {
+  const url = `/api/voice/tts?text=${encodeURIComponent(text)}&persona=${encodeURIComponent(personaId)}`;
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      signal,
+      cache: "force-cache",
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (!ct.includes("audio")) return null;
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength < 128) return null;
+    return buf;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Plays crisp server-rendered Indonesian MP3 speech via /api/voice/tts using the pre-unlocked
- * singleton HTMLAudioElement. Requires ZERO browser voice packs and ZERO user configuration!
+ * Plays an MP3 ArrayBuffer through the persistent unlocked Web AudioContext first
+ * (immune to async HTMLAudioElement autoplay lockouts!), falling back to a fresh Blob HTMLAudioElement.
+ */
+async function playAudioBufferReliable(params: {
+  arrayBuffer: ArrayBuffer;
+  genId: number;
+  volume: number;
+  onStart: () => void;
+}): Promise<boolean> {
+  if (params.genId !== speechGenerationId) return false;
+
+  // Player A: Persistent unlocked Web AudioContext (best cross-browser async reliability!)
+  const ctx = getSharedAudioContext();
+  if (ctx) {
+    try {
+      if (ctx.state === "suspended") {
+        await ctx.resume().catch(() => undefined);
+      }
+      if (ctx.state === "running" && params.genId === speechGenerationId) {
+        const decoded = await ctx.decodeAudioData(params.arrayBuffer.slice(0));
+        if (params.genId !== speechGenerationId) return false;
+        return await new Promise<boolean>((resolve) => {
+          const source = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          gain.gain.value = params.volume;
+          source.buffer = decoded;
+          source.connect(gain);
+          gain.connect(ctx.destination);
+          activeBufferSource = source;
+
+          let done = false;
+          const finish = (ok: boolean) => {
+            if (done) return;
+            done = true;
+            if (activeBufferSource === source) activeBufferSource = null;
+            try {
+              source.disconnect();
+              gain.disconnect();
+            } catch {
+              // ignore
+            }
+            resolve(ok);
+          };
+
+          source.onended = () => finish(true);
+          try {
+            params.onStart();
+            source.start(0);
+          } catch {
+            finish(false);
+          }
+        });
+      }
+    } catch {
+      // Fall through cleanly to Player B (fresh Blob HTMLAudioElement)
+    }
+  }
+
+  // Player B: Fresh isolated Blob HTMLAudioElement (never touched by any priming call!)
+  if (typeof Audio === "undefined" || typeof URL === "undefined" || typeof Blob === "undefined") {
+    return false;
+  }
+  if (params.genId !== speechGenerationId) return false;
+
+  return await new Promise<boolean>((resolve) => {
+    const blob = new Blob([params.arrayBuffer], { type: "audio/mpeg" });
+    const objectUrl = URL.createObjectURL(blob);
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.volume = params.volume;
+    audio.muted = false;
+    activeHtmlAudio = audio;
+    activeObjectUrl = objectUrl;
+
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      audio.onplay = null;
+      audio.onended = null;
+      audio.onerror = null;
+      if (activeHtmlAudio === audio) activeHtmlAudio = null;
+      if (activeObjectUrl === objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        activeObjectUrl = null;
+      }
+      resolve(ok);
+    };
+
+    audio.onplay = () => {
+      if (params.genId === speechGenerationId) params.onStart();
+    };
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+
+    try {
+      audio.src = objectUrl;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => finish(false));
+      }
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+/**
+ * Streams server-rendered Indonesian MP3 speech via /api/voice/tts chunk-by-chunk with
+ * pre-fetching and persistent Web AudioContext playback. Requires ZERO OS voice packs!
  */
 function playServerTtsAudio(params: {
   text: string;
@@ -394,65 +591,95 @@ function playServerTtsAudio(params: {
   volume?: number;
   onStart?: () => void;
   onEnd?: () => void;
-  onFallbackNeeded: () => void;
+  onFallbackNeeded: (reason: string) => void;
 }): boolean {
-  const audio = getOrCreateSharedAudioElement();
-  if (!audio) return false;
+  if (!canUseServerAudioPlayer()) return false;
 
-  // Keep server clip concise & instant (< 460 chars)
-  const clip = params.text.slice(0, 460);
-  const url = `/api/voice/tts?text=${encodeURIComponent(clip)}&persona=${encodeURIComponent(params.personaId)}`;
-
-  audioElementActive = true;
-  audio.muted = false;
-  audio.volume = Math.min(1, Math.max(0.2, params.volume ?? 1));
-
-  let settled = false;
-  const cleanupHandlers = () => {
-    audio.onplay = null;
-    audio.onended = null;
-    audio.onerror = null;
-  };
-
-  audio.onplay = () => {
-    if (params.genId !== speechGenerationId) return;
-    params.onStart?.();
-  };
-
-  audio.onended = () => {
-    if (settled || params.genId !== speechGenerationId) return;
-    settled = true;
-    audioElementActive = false;
-    cleanupHandlers();
+  const chunks = splitIntoNaturalSpeechChunks(params.text, 340).slice(0, 3);
+  if (chunks.length === 0) {
     params.onEnd?.();
-  };
-
-  audio.onerror = () => {
-    if (settled || params.genId !== speechGenerationId) return;
-    settled = true;
-    audioElementActive = false;
-    cleanupHandlers();
-    params.onFallbackNeeded();
-  };
-
-  try {
-    audio.src = url;
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        if (settled || params.genId !== speechGenerationId) return;
-        settled = true;
-        audioElementActive = false;
-        cleanupHandlers();
-        params.onFallbackNeeded();
-      });
-    }
     return true;
-  } catch {
-    audioElementActive = false;
-    cleanupHandlers();
-    return false;
   }
+
+  const abortCtrl = new AbortController();
+  activeFetchAbort = abortCtrl;
+  audioPlaybackActive = true;
+  const volume = Math.min(1, Math.max(0.2, params.volume ?? 1));
+  let startedNotified = false;
+
+  const notifyStartOnce = () => {
+    if (!startedNotified && params.genId === speechGenerationId) {
+      startedNotified = true;
+      params.onStart?.();
+    }
+  };
+
+  void (async () => {
+    try {
+      // Pre-fetch chunk 0 immediately
+      let nextPromise: Promise<ArrayBuffer | null> | null = fetchTtsChunkAudio(
+        chunks[0],
+        params.personaId,
+        abortCtrl.signal,
+      );
+
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (params.genId !== speechGenerationId) return;
+        const buf = await nextPromise;
+        if (params.genId !== speechGenerationId) return;
+
+        // Pre-fetch chunk i+1 while chunk i plays so transitions are seamless
+        if (i + 1 < chunks.length) {
+          nextPromise = fetchTtsChunkAudio(chunks[i + 1], params.personaId, abortCtrl.signal);
+        } else {
+          nextPromise = null;
+        }
+
+        if (!buf) {
+          audioPlaybackActive = false;
+          if (!startedNotified) {
+            params.onFallbackNeeded("Layanan suara server belum merespons, beralih ke suara perangkat.");
+          } else {
+            params.onEnd?.();
+          }
+          return;
+        }
+
+        const played = await playAudioBufferReliable({
+          arrayBuffer: buf,
+          genId: params.genId,
+          volume,
+          onStart: notifyStartOnce,
+        });
+
+        if (params.genId !== speechGenerationId) return;
+        if (!played) {
+          audioPlaybackActive = false;
+          if (!startedNotified) {
+            params.onFallbackNeeded("Browser menunda audio otomatis. Ketuk Putar Ulang Suara.");
+          } else {
+            params.onEnd?.();
+          }
+          return;
+        }
+      }
+
+      if (params.genId === speechGenerationId) {
+        audioPlaybackActive = false;
+        params.onEnd?.();
+      }
+    } catch {
+      if (params.genId !== speechGenerationId) return;
+      audioPlaybackActive = false;
+      if (!startedNotified) {
+        params.onFallbackNeeded("Audio server gagal diputar, mencoba suara perangkat.");
+      } else {
+        params.onEnd?.();
+      }
+    }
+  })();
+
+  return true;
 }
 
 export function speakWarmIndonesian(params: {
@@ -475,46 +702,14 @@ export function speakWarmIndonesian(params: {
   }
 
   const personaId = params.personaId ?? "warm_friendly";
-
-  // 1. WACRM Android Native APK Bridge (highest reliability on native Android app)
-  const android = getAndroidBridge();
-  if (android?.speakText) {
-    stopWarmSpeech();
-    const genId = ++speechGenerationId;
-    try {
-      // CRITICAL: WacrmJsBridge.kt expects 2 args: speakText(text, lang).
-      android.speakText(naturalText, "id-ID");
-      params.onStart?.();
-
-      let finished = false;
-      const finishOnce = () => {
-        if (finished || genId !== speechGenerationId) return;
-        finished = true;
-        if (activeAndroidEndTimer) {
-          clearTimeout(activeAndroidEndTimer);
-          activeAndroidEndTimer = null;
-        }
-        (window as unknown as { __wacrmOnSpeechEnd?: () => void }).__wacrmOnSpeechEnd = undefined;
-        params.onEnd?.();
-      };
-
-      (window as unknown as { __wacrmOnSpeechEnd?: () => void }).__wacrmOnSpeechEnd = finishOnce;
-      const approxMs = Math.min(24000, Math.max(2400, naturalText.length * 72));
-      activeAndroidEndTimer = setTimeout(finishOnce, approxMs);
-      return { engine: "android", voiceName: "Suara Asisten WACRM (Indonesia)" };
-    } catch {
-      // Fall through cleanly to Dual Web/Server Audio Engine
-    }
-  }
-
   const hasWebSpeech = "speechSynthesis" in window;
   const voices = hasWebSpeech ? loadAvailableVoices() : [];
-  const hasRealIdVoice = hasIndonesianBrowserVoice(voices);
   const canServerAudio = canUseServerAudioPlayer();
 
-  // Helper: speak via browser Web Speech Synthesis (with Chromium cancel race fix + stall failover)
+  // Helper: speak via browser Web Speech Synthesis (with default-voice retry & safe error handling)
   const runWebSpeech = (genId: number, allowServerFailover: boolean) => {
     if (!hasWebSpeech) {
+      params.onError?.("Audio browser belum aktif. Ketuk tombol Putar Ulang Suara.");
       params.onEnd?.();
       return;
     }
@@ -581,7 +776,8 @@ export function speakWarmIndonesian(params: {
           }
         },
         onEnd: params.onEnd,
-        onFallbackNeeded: () => {
+        onFallbackNeeded: (reason) => {
+          params.onError?.(reason);
           params.onEnd?.();
         },
       });
@@ -606,14 +802,14 @@ export function speakWarmIndonesian(params: {
       utter.pitch = persona.pitch;
       utter.volume = Math.min(1, Math.max(0.2, params.volume ?? 1));
 
-      // Detect silent Chromium/Safari hang: if onstart never fires in 950ms, failover to /api/voice/tts MP3!
+      // Safe 3.5s stall watchdog ONLY when server failover is permitted (never kill cloud voices early!)
       if (idx === 0 && allowServerFailover && canServerAudio) {
         if (activeStallTimer) clearTimeout(activeStallTimer);
         activeStallTimer = setTimeout(() => {
           if (!startedNotified && genId === speechGenerationId) {
             triggerServerFailover();
           }
-        }, 950);
+        }, 3500);
       }
 
       utter.onstart = () => {
@@ -644,6 +840,7 @@ export function speakWarmIndonesian(params: {
         if (triggerServerFailover()) return;
         activeUtteranceRef = null;
         clearVoiceTimers();
+        params.onError?.("Suara perangkat tidak tersedia. Ketuk tombol Putar Ulang Suara.");
         params.onEnd?.();
       };
 
@@ -653,6 +850,7 @@ export function speakWarmIndonesian(params: {
         if (!triggerServerFailover()) {
           activeUtteranceRef = null;
           clearVoiceTimers();
+          params.onError?.("Gagal memutar suara di perangkat ini.");
           params.onEnd?.();
         }
       }
@@ -661,15 +859,86 @@ export function speakWarmIndonesian(params: {
     speakNext(false);
   };
 
-  // Stop any previously active speech cleanly (check if Web Speech was busy to avoid Chromium cancel-race)
+  // 1. WACRM Android Native APK Bridge (with automatic WebView MP3 failover if device TTS fails!)
+  const android = getAndroidBridge();
+  if (android?.speakText) {
+    stopWarmSpeech();
+    const genId = ++speechGenerationId;
+    try {
+      // CRITICAL: WacrmJsBridge.kt expects 2 args: speakText(text, lang).
+      android.speakText(naturalText, "id-ID");
+      params.onStart?.();
+
+      let finished = false;
+      const win = window as unknown as {
+        __wacrmOnSpeechStart?: () => void;
+        __wacrmOnSpeechEnd?: () => void;
+        __wacrmOnSpeechError?: (reason?: string) => void;
+      };
+
+      const finishOnce = () => {
+        if (finished || genId !== speechGenerationId) return;
+        finished = true;
+        if (activeAndroidEndTimer) {
+          clearTimeout(activeAndroidEndTimer);
+          activeAndroidEndTimer = null;
+        }
+        win.__wacrmOnSpeechStart = undefined;
+        win.__wacrmOnSpeechEnd = undefined;
+        win.__wacrmOnSpeechError = undefined;
+        params.onEnd?.();
+      };
+
+      win.__wacrmOnSpeechStart = () => {
+        // Android native TTS confirmed audible start
+      };
+      win.__wacrmOnSpeechEnd = finishOnce;
+      win.__wacrmOnSpeechError = () => {
+        if (finished || genId !== speechGenerationId) return;
+        finished = true;
+        if (activeAndroidEndTimer) {
+          clearTimeout(activeAndroidEndTimer);
+          activeAndroidEndTimer = null;
+        }
+        win.__wacrmOnSpeechStart = undefined;
+        win.__wacrmOnSpeechEnd = undefined;
+        win.__wacrmOnSpeechError = undefined;
+        if (canServerAudio) {
+          playServerTtsAudio({
+            text: naturalText,
+            personaId,
+            genId,
+            volume: params.volume,
+            onEnd: params.onEnd,
+            onFallbackNeeded: (reason) => {
+              params.onError?.(reason);
+              params.onEnd?.();
+            },
+          });
+        } else {
+          params.onEnd?.();
+        }
+      };
+
+      const approxMs = Math.min(26000, Math.max(2800, naturalText.length * 75));
+      activeAndroidEndTimer = setTimeout(finishOnce, approxMs);
+      return { engine: "android", voiceName: "Suara Asisten WACRM (Indonesia)" };
+    } catch {
+      // Fall through cleanly to Server MP3 / Web Speech Engine
+    }
+  }
+
+  // Stop any previously active speech cleanly
   const wasWebSpeechBusy =
     hasWebSpeech && Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
   stopWarmSpeech();
   const genId = ++speechGenerationId;
 
-  // 2. Zero-Config Guaranteed Server Audio FIRST when browser lacks an Indonesian voice pack
-  //    (fixes silent/robotic English speech on Linux, Windows, Android & Safari without user setup!)
-  if (canServerAudio && (!hasWebSpeech || !hasRealIdVoice)) {
+  // 2. Guaranteed Zero-Config Server MP3 TTS FIRST on all HTTP(S) browsers!
+  //    Produces crisp, natural Indonesian speech on Windows, macOS, Linux, Android & iOS
+  //    without depending on broken Chrome speechSynthesis or OS Indonesian voice packs.
+  //    Automatically fails over to Browser Web Speech if server TTS is offline/unreachable.
+  if (canServerAudio) {
     const started = playServerTtsAudio({
       text: naturalText,
       personaId,
@@ -677,11 +946,12 @@ export function speakWarmIndonesian(params: {
       volume: params.volume,
       onStart: params.onStart,
       onEnd: params.onEnd,
-      onFallbackNeeded: () => {
+      onFallbackNeeded: (reason) => {
         if (genId !== speechGenerationId) return;
         if (hasWebSpeech) {
           runWebSpeech(genId, false);
         } else {
+          params.onError?.(reason);
           params.onEnd?.();
         }
       },
@@ -694,21 +964,20 @@ export function speakWarmIndonesian(params: {
     }
   }
 
-  // 3. Native Indonesian Browser Speech Synthesis (instant local voice + automatic server failover)
+  // 3. Browser Speech Synthesis (offline / local / non-HTTP fallback)
   if (!hasWebSpeech) {
     params.onError?.("Perangkat belum mendukung pemutaran suara.");
     return { engine: "unavailable", voiceName: null };
   }
 
-  // Avoid Chromium cancel-then-immediate-speak silent swallow race condition ONLY when cancelling active speech
   if (wasWebSpeechBusy) {
     activeStartDelayTimer = setTimeout(() => {
       if (genId === speechGenerationId) {
-        runWebSpeech(genId, true);
+        runWebSpeech(genId, false);
       }
     }, 65);
   } else {
-    runWebSpeech(genId, true);
+    runWebSpeech(genId, false);
   }
 
   const chosenVoice = selectWarmIndonesianVoice(voices, params.preferredVoiceName);

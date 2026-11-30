@@ -37,7 +37,7 @@ const nextConfig: NextConfig = {
             "img-src 'self' data: blob: https:",
             "font-src 'self' data: https://fonts.gstatic.com https:",
             "connect-src 'self' https:",
-            "media-src 'self' blob:",
+            "media-src 'self' data: blob: https:",
             "worker-src 'self' blob:",
             "base-uri 'self'",
             "object-src 'none'",

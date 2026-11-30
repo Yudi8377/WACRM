@@ -26,7 +26,7 @@ import {
 } from "@/lib/community-faq";
 import type { AppEditionId } from "@/lib/crm-types";
 import { getEditionById } from "@/lib/editions";
-import { speakWarmIndonesian } from "@/lib/warm-voice";
+import { primeMobileSpeechEngine, speakWarmIndonesian } from "@/lib/warm-voice";
 
 interface PublicCommunityEntry {
   id: string;
@@ -450,6 +450,7 @@ export function CommunityHubView({
                     <button
                       type="button"
                       onClick={() => {
+                        primeMobileSpeechEngine();
                         speakWarmIndonesian({ text: ans.speechAnswer, personaId: "warm_friendly" });
                         onToast("Membacakan jawaban dengan suara hangat...");
                       }}
@@ -567,6 +568,7 @@ export function CommunityHubView({
                           <button
                             type="button"
                             onClick={() => {
+                              primeMobileSpeechEngine();
                               speakWarmIndonesian({
                                 text: ans.speechAnswer,
                                 personaId: "warm_friendly",

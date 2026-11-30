@@ -26,6 +26,7 @@ import { editionHasFeature } from "@/lib/editions";
 import { getAndroidBridge } from "@/lib/printer";
 import {
   COMPANION_FAB_EVENT,
+  installGlobalAudioUnlock,
   loadCompanionFabVisible,
   playWarmActivationChime,
   primeMobileSpeechEngine,
@@ -127,6 +128,7 @@ export function AiCompanion({
   );
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [speaking, setSpeaking] = useState(false);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [continuousMode, setContinuousMode] = useState(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -160,6 +162,7 @@ export function AiCompanion({
   const continuousRef = useRef(false);
   const voiceEnabledRef = useRef(true);
   const hasGreetedRef = useRef(false);
+  const lastSpokenTextRef = useRef<string>("");
   const endRef = useRef<HTMLDivElement>(null);
   const lastExternalIdRef = useRef<number>(0);
   const lastOpenSignalRef = useRef<number>(externalOpenSignal);
@@ -175,11 +178,16 @@ export function AiCompanion({
     voiceEnabledRef.current = voiceEnabled;
   }, [voiceEnabled]);
 
-  // Silently warm up browser voice registry in the background — zero user settings needed
+  // Silently warm up browser voice registry & global Web Audio unlock on first interaction
   useEffect(() => {
-    return subscribeVoicesChanged(() => {
+    const offUnlock = installGlobalAudioUnlock();
+    const offVoices = subscribeVoicesChanged(() => {
       // voices cached automatically inside warm-voice engine
     });
+    return () => {
+      offUnlock();
+      offVoices();
+    };
   }, []);
 
   useEffect(() => {
@@ -283,10 +291,14 @@ export function AiCompanion({
         return;
       }
 
+      lastSpokenTextRef.current = text;
+      setAudioNotice(null);
+
       speakWarmIndonesian({
         text,
         personaId: "warm_friendly",
         onStart: () => {
+          setAudioNotice(null);
           setSpeaking(true);
         },
         onEnd: () => {
@@ -297,8 +309,9 @@ export function AiCompanion({
             }, 400);
           }
         },
-        onError: () => {
+        onError: (reason) => {
           setSpeaking(false);
+          setAudioNotice(reason || "Audio browser tertahan. Ketuk tombol di bawah untuk memutar suara.");
         },
       });
     },
@@ -665,7 +678,7 @@ export function AiCompanion({
               </div>
             </div>
             <div className="flex items-center gap-1">
-              {speaking && (
+              {speaking ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -676,6 +689,23 @@ export function AiCompanion({
                   title="Hentikan suara sekarang"
                 >
                   <Square className="h-3 w-3" /> Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    primeMobileSpeechEngine();
+                    setVoiceEnabled(true);
+                    setAudioNotice(null);
+                    const sample =
+                      lastSpokenTextRef.current ||
+                      getShortSpokenGreeting(storeProfile.businessName, userName);
+                    speakResponse(sample, false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/30"
+                  title="Tes pemutaran suara Asisten AI sekarang"
+                >
+                  <Play className="h-2.5 w-2.5" /> Tes Suara
                 </button>
               )}
               <button
@@ -800,6 +830,27 @@ export function AiCompanion({
             )}
             <div ref={endRef} />
           </div>
+
+          {audioNotice && (
+            <div className="flex items-center justify-between gap-2 border-t border-amber-500/30 bg-amber-500/15 px-3 py-2 text-[11px] text-amber-200">
+              <span className="truncate">{audioNotice}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  primeMobileSpeechEngine();
+                  setVoiceEnabled(true);
+                  setAudioNotice(null);
+                  const replay =
+                    lastSpokenTextRef.current ||
+                    getShortSpokenGreeting(storeProfile.businessName, userName);
+                  speakResponse(replay, false);
+                }}
+                className="shrink-0 rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-emerald-400"
+              >
+                Putar Suara
+              </button>
+            </div>
+          )}
 
           {/* Direct Voice + Text Input Bar — Ready to Use Immediately */}
           <form

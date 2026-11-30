@@ -1004,7 +1004,15 @@ class MainActivity : AppCompatActivity() {
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
                 textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) {
+                        runOnUiThread {
+                            webView.evaluateJavascript(
+                                "window.__wacrmOnSpeechStart && window.__wacrmOnSpeechStart();",
+                                null
+                            )
+                        }
+                    }
+
                     override fun onDone(utteranceId: String?) {
                         runOnUiThread {
                             webView.evaluateJavascript(
@@ -1018,7 +1026,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onError(utteranceId: String?) {
                         runOnUiThread {
                             webView.evaluateJavascript(
-                                "window.__wacrmOnSpeechEnd && window.__wacrmOnSpeechEnd();",
+                                "window.__wacrmOnSpeechError && window.__wacrmOnSpeechError('tts_error');",
                                 null
                             )
                         }
@@ -1028,6 +1036,14 @@ class MainActivity : AppCompatActivity() {
                 pendingSpeech = null
                 if (queued != null) {
                     runOnUiThread { speakCompanionText(queued.first, queued.second) }
+                }
+            } else {
+                pendingSpeech = null
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__wacrmOnSpeechError && window.__wacrmOnSpeechError('tts_init_failed');",
+                        null
+                    )
                 }
             }
         }
@@ -1064,10 +1080,16 @@ class MainActivity : AppCompatActivity() {
             resolveBestTtsLocale(tts, lang)
             tts.setSpeechRate(0.96f)
             tts.setPitch(1.03f)
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wacrm-companion-${System.currentTimeMillis()}")
+            val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wacrm-companion-${System.currentTimeMillis()}")
+            if (result == TextToSpeech.ERROR) {
+                webView.evaluateJavascript(
+                    "window.__wacrmOnSpeechError && window.__wacrmOnSpeechError('tts_speak_error');",
+                    null
+                )
+            }
         } catch (_: Exception) {
             webView.evaluateJavascript(
-                "window.__wacrmOnSpeechEnd && window.__wacrmOnSpeechEnd();",
+                "window.__wacrmOnSpeechError && window.__wacrmOnSpeechError('tts_exception');",
                 null
             )
         }
