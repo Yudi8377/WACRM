@@ -8,6 +8,7 @@ import {
   processInboundClientChat,
   setGlobalClientAutoReplyEnabled,
 } from "@/lib/publisher-whatsapp-server";
+import { hydrateAutonomousStateFromNeon } from "@/lib/publisher-autonomous-engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,6 +70,7 @@ export async function OPTIONS() {
  * Returns all active client chat threads + global Multi-Agent Auto-Reply & WhatsApp Gateway status.
  */
 export async function GET(request: Request) {
+  await hydrateAutonomousStateFromNeon().catch(() => undefined);
   const url = new URL(request.url);
   const filterEmail = url.searchParams.get("email")?.trim().toLowerCase() || "";
   const store = getClientChatStore();

@@ -461,6 +461,7 @@ export async function processInboundClientChat(input: {
  * autonomous inbound replies AND autonomous outbound client chats in one zero-click timeline.
  */
 export function recordAutonomousOutboundToClientThread(input: {
+  messageId?: string;
   tenantId?: string;
   clientName: string;
   companyName: string;
@@ -473,16 +474,22 @@ export function recordAutonomousOutboundToClientThread(input: {
   agentId: PublisherAiAgentId;
   agentName: string;
   deliveredViaWhatsapp: boolean;
+  timestamp?: string;
 }): ClientChatThread {
-  const now = new Date().toISOString();
+  const now = input.timestamp || new Date().toISOString();
   const cleanEmail = (input.email || "").trim().toLowerCase();
   const cleanPhone = normalizeWhatsappNumber(input.whatsapp || "");
   const threadKey = cleanEmail || cleanPhone || input.tenantId || `out-${Date.now()}`;
   const store = getClientChatStore();
   const existing = store.get(threadKey);
 
+  const msgId = input.messageId || `cmsg-${Date.now()}-autoout`;
+  if (existing && existing.messages.some((m) => m.id === msgId)) {
+    return existing;
+  }
+
   const outboundMsg = {
-    id: `cmsg-${Date.now()}-autoout`,
+    id: msgId,
     sender: "ai_agent" as const,
     direction: "outbound_autonomous" as const,
     agentId: input.agentId,
@@ -561,6 +568,7 @@ export function recordServerNotificationLog(input: {
 
   // Mirror autonomous outbound message into the client's unified Auto-Reply Chat Klien 24/7 thread!
   recordAutonomousOutboundToClientThread({
+    messageId: `neon-log-${entry.id}`,
     tenantId: input.tenantId,
     clientName: input.clientName,
     companyName: input.companyName,

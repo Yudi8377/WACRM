@@ -410,6 +410,13 @@ export function naturalizeIndonesianSpeechText(raw: string, maxChars?: number): 
   // Naturalize slashes between Indonesian words ("aktif/nonaktif" -> "aktif atau nonaktif")
   text = text.replace(/([A-Za-z]{2,})\/([A-Za-z]{2,})/g, "$1 atau $2");
 
+  // Normalize Indonesian business entity prefixes with trailing dots ("PT." -> "P T", "CV." -> "C V", "UD." -> "U D")
+  // so TTS never inserts an awkward full-stop pause right after PT./CV.
+  text = text
+    .replace(/\bPT\.\s*/gi, "P T ")
+    .replace(/\bCV\.\s*/gi, "C V ")
+    .replace(/\bUD\.\s*/gi, "U D ");
+
   // Apply explicit phrase, brand, compound, and loanword replacements
   for (const [pattern, replacement] of PHRASE_AND_BRAND_REPLACEMENTS) {
     text =
@@ -420,13 +427,18 @@ export function naturalizeIndonesianSpeechText(raw: string, maxChars?: number): 
 
   // Handle remaining uppercase tokens:
   // 1) Genuine letter acronyms in LETTER_ACRONYMS -> spaced letters ("UMKM" -> "U M K M", "API" -> "A P I")
-  // 2) ALL-CAPS readable words (>= 4 chars with a vowel, like CYBERMEDIA / NUSANTARA / BERKAH) -> Title Case word!
+  // 2) ALL-CAPS readable words (>= 4 chars with a vowel, like CYBERMEDIA / BOJONEGORO / INFO / NUSANTARA) -> Title Case word!
+  // 3) 2-5 letter consonant-only ALL-CAPS initialisms (e.g., MBC, BCA, BNI, BRI, PLN, JNE, JNT) -> spaced letters ("M B C")
   text = text.replace(/\b([A-Z]{2,})\b/g, (token) => {
     if (LETTER_ACRONYMS[token]) {
       return LETTER_ACRONYMS[token];
     }
     if (token.length >= 4 && /[AEIOU]/.test(token)) {
       return splitKnownCompoundAllCaps(token);
+    }
+    // 2-5 letter pure-consonant initialisms (no vowels, e.g. MBC, BCA, BNI, PLN, JNE) -> spaced letters
+    if (token.length >= 2 && token.length <= 5 && !/[AEIOU]/.test(token)) {
+      return token.split("").join(" ");
     }
     // 2-3 letter unknown uppercase with vowels that are normal words ("DAN", "ATAU", "INI", "ITU", "ADA")
     if (

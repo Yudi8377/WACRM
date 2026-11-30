@@ -13,6 +13,7 @@ import {
   isGlobalClientAutoReplyEnabled,
   lookupLiveClientContext,
   processInboundClientChat,
+  recordAutonomousOutboundToClientThread,
   recordServerNotificationLog,
   setGlobalClientAutoReplyEnabled,
 } from "./publisher-whatsapp-server";
@@ -184,6 +185,21 @@ export async function hydrateAutonomousStateFromNeon(options?: {
           store.push(remoteLog);
           existingIds.add(remoteLog.id);
         }
+        // Hydrate autonomous outbound logs into unified ClientChatThread stream across cold starts
+        recordAutonomousOutboundToClientThread({
+          messageId: `neon-log-${remoteLog.id}`,
+          tenantId: remoteLog.tenantId,
+          clientName: remoteLog.clientName,
+          companyName: remoteLog.companyName,
+          email: remoteLog.email,
+          whatsapp: remoteLog.whatsapp,
+          type: remoteLog.type,
+          message: remoteLog.message,
+          agentId: remoteLog.agentId,
+          agentName: remoteLog.agentName,
+          deliveredViaWhatsapp: remoteLog.deliveryStatus === "sent_api",
+          timestamp: remoteLog.createdAt,
+        });
       }
       store.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       if (store.length > 250) store.length = 250;

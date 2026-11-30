@@ -13,6 +13,9 @@ describe("Indonesian Speech Naturalizer & Pronunciation Engine", () => {
     expect(out1).not.toContain("NUSANTARA");
 
     expect(naturalizeIndonesianSpeechText("PT CYBERMEDIA ABADI")).toContain("P T Saiber Media Abadi");
+    expect(naturalizeIndonesianSpeechText("PT. MBC BOJONEGORO INFO CYBERMEDIA")).toBe(
+      "P T M B C Bojonegoro Info Saiber Media",
+    );
     expect(naturalizeIndonesianSpeechText("CyberMedia Studio")).toContain("Saiber Media Studio");
     expect(naturalizeIndonesianSpeechText("CYBERTECH INDONESIA")).toContain("Saiber Tek Indonesia");
   });
