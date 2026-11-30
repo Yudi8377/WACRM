@@ -33,18 +33,47 @@ function getClientApiBaseUrl(): string {
   return (process.env.WACRM_CLIENT_API_URL?.trim() || "https://wacrm-seven-dusky.vercel.app").replace(/\/$/, "");
 }
 
+const LEAD_SOURCES = [
+  "enterprise_website",
+  "website_ai_chat",
+  "whatsapp_inbound",
+  "manual_ems",
+] as const;
+
+type NormalizedLeadSource = (typeof LEAD_SOURCES)[number];
+
+function normalizeLeadSource(raw?: string | null): NormalizedLeadSource {
+  const s = (raw || "").trim().toLowerCase();
+  if (s === "website_ai_chat") return "website_ai_chat";
+  if (s === "whatsapp_inbound") return "whatsapp_inbound";
+  if (s === "manual_ems") return "manual_ems";
+  return "enterprise_website";
+}
+
+function getAiTierLabel(score: number): string {
+  if (score >= 85) return "HOT ENTERPRISE";
+  if (score >= 70) return "QUALIFIED PRO";
+  return "WARM PROSPECT";
+}
+
 const createLeadSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
   companyName: z.string().trim().min(2).max(160),
   email: z.string().trim().email().max(160),
   whatsapp: z.string().trim().min(6).max(40),
   city: z.string().trim().max(80).default("Indonesia"),
-  industry: z.string().trim().max(100).default("UMKM & Retail"),
+  industry: z.string().trim().max(160).default("UMKM & Retail"),
+  businessModel: z.string().trim().max(60).optional(),
+  businessSubSectorCode: z.string().trim().max(40).optional(),
+  businessSubSectorName: z.string().trim().max(160).optional(),
   teamSize: z.string().trim().max(40).default("1-10 orang"),
   interestedEdition: z.enum(["starter", "pro", "enterprise", "sovereign"]).default("pro"),
   source: z
-    .enum(["enterprise_website", "website_ai_chat", "whatsapp_inbound", "manual_ems"])
-    .default("enterprise_website"),
+    .string()
+    .trim()
+    .max(80)
+    .default("enterprise_website")
+    .transform((v) => normalizeLeadSource(v)),
   notes: z.string().trim().max(2000).default(""),
 });
 
@@ -197,9 +226,13 @@ export async function POST(request: Request) {
 
   getLeadCache().set(lead.id, lead);
 
-  // Persist durably in Neon PostgreSQL via main backend sync channel
+  const clientAppBase = getClientApiBaseUrl();
+  let persistedToNeon = false;
+  let registeredTenantSynced = false;
+
+  // 1. Persist lead durably in Neon PostgreSQL via main backend sync channel
   try {
-    await fetch(`${getClientApiBaseUrl()}/api/publisher/leads`, {
+    const leadRes = await fetch(`${clientAppBase}/api/publisher/leads`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -211,23 +244,77 @@ export async function POST(request: Request) {
       }),
       signal: AbortSignal.timeout(7000),
     });
+    persistedToNeon = leadRes.ok;
   } catch {
     // Non-fatal — cached locally
   }
 
-  const clientAppBase = getClientApiBaseUrl();
-  const privateAccessUrl = `${clientAppBase}/sign-up?email=${encodeURIComponent(d.email)}&name=${encodeURIComponent(d.fullName)}&business=${encodeURIComponent(d.companyName)}&edition=${encodeURIComponent(qualified.aiRecommendedEdition)}&ref=${encodeURIComponent(registrationCode)}`;
+  // 2. Also pre-register the company directly into Neon `publisher_tenant_registrations`
+  // (passwordless so client can bind their password cleanly on first workspace activation,
+  // and immediately visible in Publisher HQ Pelanggan & Lisensi + Industry Provisioning!)
+  try {
+    const tenantSyncRes = await fetch(`${clientAppBase}/api/auth/register-tenant`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-publisher-sync-secret": getSyncSecret(),
+      },
+      body: JSON.stringify({
+        fullName: d.fullName,
+        businessName: d.companyName,
+        email: d.email,
+        phone: d.whatsapp,
+        city: d.city || "Indonesia",
+        kabupaten: d.city || "Indonesia",
+        businessModel: d.businessModel || undefined,
+        businessSubSectorCode: d.businessSubSectorCode || undefined,
+        businessSubSectorName: d.businessSubSectorName || d.industry || undefined,
+        registrationSource: "enterprise_website",
+        editionId: d.interestedEdition === "sovereign" ? "enterprise" : d.interestedEdition,
+        platform: "web",
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+    registeredTenantSynced = tenantSyncRes.ok;
+  } catch {
+    // Non-fatal
+  }
+
+  const signUpParams = new URLSearchParams({
+    mode: "signup",
+    email: d.email,
+    name: d.fullName,
+    business: d.companyName,
+    phone: d.whatsapp,
+    city: d.city || "Indonesia",
+    edition:
+      qualified.aiRecommendedEdition === "sovereign"
+        ? "enterprise"
+        : qualified.aiRecommendedEdition,
+    ref: registrationCode,
+  });
+  if (d.businessModel) signUpParams.set("model", d.businessModel);
+  if (d.businessSubSectorCode) signUpParams.set("sub", d.businessSubSectorCode);
+
+  const privateAccessUrl = `${clientAppBase}/sign-up?${signUpParams.toString()}`;
+  const androidDownloadUrl = `${clientAppBase}/android`;
+  const aiTier = getAiTierLabel(qualified.aiScore);
 
   return NextResponse.json(
     {
       ok: true,
-      lead,
+      lead: { ...lead, aiTier },
       registrationCode,
       aiScore: qualified.aiScore,
+      aiTier,
       aiRecommendedEdition: qualified.aiRecommendedEdition,
       aiWelcomeReply: qualified.aiWelcomeReply,
+      aiWelcomeMessage: qualified.aiWelcomeReply,
+      persistedToNeon,
+      registeredTenantSynced,
       publisherPortalUrl: "https://wacrm-publisher-hq.vercel.app",
       privateAccessUrl,
+      androidDownloadUrl,
     },
     { status: 201, headers: CORS_HEADERS },
   );

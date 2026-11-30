@@ -21,9 +21,11 @@ import {
   upsertLocalCommercialAccountFromCloud,
 } from "@/lib/access-control";
 import { authClient } from "@/lib/auth-client";
+import type { BusinessModelId, VillageSectorId } from "@/lib/crm-types";
 import { saveTenantEdition } from "@/lib/editions";
 import { clearLegacyUnscopedLicenseStorage } from "@/lib/license-crypto";
 import { evaluatePasswordStrength } from "@/lib/security";
+import { loadStoreProfile, saveStoreProfile } from "@/lib/store-profile";
 import { CorporateFooter, CorporateNavbar } from "@/components/brand-chrome";
 
 export default function SignInPage() {
@@ -53,6 +55,14 @@ export default function SignInPage() {
         if (data) setDbReady(Boolean(data.readyForLiveAuth));
       })
       .catch(() => setDbReady(null));
+
+    if (typeof window !== "undefined") {
+      const qEmail = new URLSearchParams(window.location.search).get("email")?.trim();
+      if (qEmail) {
+        setEmail(qEmail);
+        setForgotEmail(qEmail);
+      }
+    }
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -63,12 +73,143 @@ export default function SignInPage() {
     const normalizedEmail = email.trim().toLowerCase();
 
     try {
-      // Allow signing into commercial trial/local accounts too
+      // 1. Prioritize Neon Commercial Tenant Registry FIRST so paid licenses, upgrades,
+      // domicile & 12x54 industry synced from Publisher HQ always override stale localStorage!
+      let serverAuthError: string | null = null;
+      try {
+        const commRes = await fetch("/api/auth/commercial-signin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: normalizedEmail, password }),
+        });
+        const commData = (await commRes.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          tenant?: {
+            id: string;
+            fullName: string;
+            businessName: string;
+            email: string;
+            phone?: string;
+            city?: string;
+            address?: string;
+            villageName?: string;
+            dusun?: string;
+            kecamatan?: string;
+            kabupaten?: string;
+            provinsi?: string;
+            businessSector?: VillageSectorId;
+            businessModel?: BusinessModelId;
+            businessSubSectorCode?: string;
+            businessSubSectorName?: string;
+            editionId: "starter" | "pro" | "enterprise" | "sovereign";
+            licenseStatus: string;
+            licenseKey?: string | null;
+            trialStartedAt?: string;
+            trialEndsAt?: string;
+          };
+        } | null;
+        if (commRes.ok && commData?.ok && commData.tenant) {
+          const t = commData.tenant;
+          const hasPaid = Boolean(t.licenseKey && t.licenseStatus === "active");
+          const hasActiveTrial =
+            !hasPaid &&
+            (t.editionId === "pro" || t.editionId === "enterprise") &&
+            Boolean(t.trialEndsAt && Date.parse(t.trialEndsAt) > Date.now());
+          const strictEdition = hasPaid
+            ? t.editionId
+            : hasActiveTrial
+              ? t.editionId
+              : "starter";
+          if (!hasPaid) {
+            clearLegacyUnscopedLicenseStorage("demo-workspace");
+          }
+          upsertLocalCommercialAccountFromCloud({
+            id: t.id,
+            email: t.email,
+            password,
+            displayName: t.fullName,
+            businessName: t.businessName,
+            phone: t.phone,
+            city: t.city,
+            address: t.address,
+            villageName: t.villageName,
+            dusun: t.dusun,
+            kecamatan: t.kecamatan,
+            kabupaten: t.kabupaten,
+            provinsi: t.provinsi,
+            businessSector: t.businessSector,
+            editionId: strictEdition,
+            hasPaidLicense: hasPaid,
+            licenseKey: t.licenseKey ?? null,
+            trialStartedAt: t.trialStartedAt,
+            trialEndsAt: t.trialEndsAt,
+          });
+          saveTenantEdition("demo-workspace", strictEdition);
+          saveCommercialSession({
+            userId: t.id,
+            email: t.email,
+            displayName: t.fullName,
+            businessName: t.businessName,
+            phone: t.phone,
+            city: t.city,
+            address: t.address,
+            villageName: t.villageName,
+            dusun: t.dusun,
+            kecamatan: t.kecamatan,
+            kabupaten: t.kabupaten,
+            provinsi: t.provinsi,
+            businessSector: t.businessSector,
+            role: "owner",
+            editionId: strictEdition,
+            authProvider: "cloud_neon",
+            hasPaidLicense: hasPaid,
+            licenseKey: t.licenseKey ?? null,
+            trialStartedAt: t.trialStartedAt,
+            trialEndsAt: t.trialEndsAt,
+            signedInAt: new Date().toISOString(),
+          });
+          const store = loadStoreProfile("demo-workspace", t.businessName);
+          saveStoreProfile("demo-workspace", {
+            ...store,
+            businessName: t.businessName || store.businessName,
+            email: t.email,
+            phone: t.phone || store.phone,
+            city: t.kabupaten || t.city || store.city,
+            address: t.address || store.address,
+            villageName: t.villageName || store.villageName,
+            dusun: t.dusun || store.dusun,
+            kecamatan: t.kecamatan || store.kecamatan,
+            kabupaten: t.kabupaten || store.kabupaten,
+            provinsi: t.provinsi || store.provinsi,
+            businessSector: t.businessSector || store.businessSector,
+            businessModel: t.businessModel || store.businessModel,
+            businessSubSectorCode: t.businessSubSectorCode || store.businessSubSectorCode,
+            businessSubSectorName: t.businessSubSectorName || store.businessSubSectorName,
+          });
+          router.replace("/");
+          return;
+        } else if (commData?.error) {
+          serverAuthError = commData.error;
+        }
+      } catch {
+        // Offline fallback below
+      }
+
+      // 2. Fallback to offline local commercial account
       const localRes = authenticateLocalCommercialAccount(normalizedEmail, password);
       if (localRes.ok && localRes.account) {
         const acc = localRes.account;
         const hasVerifiedKey = Boolean(acc.hasPaidLicense && acc.licenseKey);
-        const strictEdition = hasVerifiedKey ? acc.editionId : "starter";
+        const hasActiveTrial =
+          !hasVerifiedKey &&
+          (acc.editionId === "pro" || acc.editionId === "enterprise") &&
+          Boolean(acc.trialEndsAt && Date.parse(acc.trialEndsAt) > Date.now());
+        const strictEdition = hasVerifiedKey
+          ? acc.editionId
+          : hasActiveTrial
+            ? acc.editionId
+            : "starter";
         if (!hasVerifiedKey) {
           clearLegacyUnscopedLicenseStorage("demo-workspace");
         }
@@ -78,6 +219,15 @@ export default function SignInPage() {
           email: acc.email,
           displayName: acc.displayName,
           businessName: acc.businessName,
+          phone: acc.phone,
+          city: acc.city,
+          address: acc.address,
+          villageName: acc.villageName,
+          dusun: acc.dusun,
+          kecamatan: acc.kecamatan,
+          kabupaten: acc.kabupaten,
+          provinsi: acc.provinsi,
+          businessSector: acc.businessSector,
           role: acc.role,
           editionId: strictEdition,
           authProvider: "workspace_local",
@@ -92,82 +242,21 @@ export default function SignInPage() {
         return;
       }
 
-      // Check Neon Commercial Tenant Registry too (works across devices / cleared cache)
-      try {
-        const commRes = await fetch("/api/auth/commercial-signin", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: normalizedEmail, password }),
-        });
-        if (commRes.ok) {
-          const commData = (await commRes.json()) as {
-            ok?: boolean;
-            tenant?: {
-              id: string;
-              fullName: string;
-              businessName: string;
-              email: string;
-              city?: string;
-              editionId: "starter" | "pro" | "enterprise" | "sovereign";
-              licenseStatus: string;
-              licenseKey?: string | null;
-              trialStartedAt?: string;
-              trialEndsAt?: string;
-            };
-          };
-          if (commData.ok && commData.tenant) {
-            const t = commData.tenant;
-            const hasPaid = Boolean(t.licenseKey && t.licenseStatus === "active");
-            const strictEdition = hasPaid ? t.editionId : t.editionId === "sovereign" ? "starter" : t.editionId;
-            upsertLocalCommercialAccountFromCloud({
-              id: t.id,
-              email: t.email,
-              password,
-              displayName: t.fullName,
-              businessName: t.businessName,
-              city: t.city,
-              editionId: strictEdition,
-              hasPaidLicense: hasPaid,
-              licenseKey: t.licenseKey ?? null,
-              trialStartedAt: t.trialStartedAt,
-              trialEndsAt: t.trialEndsAt,
-            });
-            saveTenantEdition("demo-workspace", strictEdition);
-            saveCommercialSession({
-              userId: t.id,
-              email: t.email,
-              displayName: t.fullName,
-              businessName: t.businessName,
-              city: t.city,
-              role: "owner",
-              editionId: strictEdition,
-              authProvider: "cloud_neon",
-              hasPaidLicense: hasPaid,
-              licenseKey: t.licenseKey ?? null,
-              trialStartedAt: t.trialStartedAt,
-              trialEndsAt: t.trialEndsAt,
-              signedInAt: new Date().toISOString(),
-            });
-            router.replace("/");
-            return;
-          }
+      // 3. Fallback to Better Auth (when DATABASE_URL is active)
+      if (dbReady) {
+        const result = await authClient.signIn.email({ email: normalizedEmail, password });
+        if (!result.error) {
+          const callback = new URLSearchParams(window.location.search).get("callbackURL");
+          router.replace(callback?.startsWith("/") && !callback.startsWith("//") ? callback : "/dashboard");
+          router.refresh();
+          return;
         }
-      } catch {
-        // continue to Better Auth below
       }
 
-      const result = await authClient.signIn.email({ email: normalizedEmail, password });
-      if (result.error) {
-        setError(
-          result.error.status === 503
-            ? "Database Neon belum aktif di server ini. Lengkapi DATABASE_URL di Vercel atau masuk melalui Portal Komersial di Beranda."
-            : "Email atau kata sandi tidak cocok. Periksa kembali lalu coba lagi.",
-        );
-        return;
-      }
-      const callback = new URLSearchParams(window.location.search).get("callbackURL");
-      router.replace(callback?.startsWith("/") && !callback.startsWith("//") ? callback : "/dashboard");
-      router.refresh();
+      setError(
+        serverAuthError ||
+          "Email atau kata sandi tidak cocok. Periksa kembali lalu coba lagi.",
+      );
     } catch {
       setError("Koneksi server gagal. Periksa koneksi jaringan atau status database Neon.");
     } finally {

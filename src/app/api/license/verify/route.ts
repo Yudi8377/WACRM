@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateApiRequest } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import { findIndustryProvisionForTenant } from "@/lib/industry-provisioning-store";
 import { verifySignedLicenseKey } from "@/lib/license-crypto";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
@@ -40,6 +42,29 @@ export async function POST(request: Request) {
       );
     }
 
+    const fetchProvisionedPack = async () => {
+      const localPack = await findIndustryProvisionForTenant({
+        licenseKey: parsed.data.licenseKey,
+        tenantId: parsed.data.tenantId,
+        email: parsed.data.email,
+      });
+      if (localPack || isDatabaseConfigured()) return localPack;
+      const qs = new URLSearchParams();
+      if (parsed.data.licenseKey) qs.set("licenseKey", parsed.data.licenseKey);
+      if (parsed.data.email) qs.set("email", parsed.data.email);
+      if (parsed.data.tenantId) qs.set("tenantId", parsed.data.tenantId);
+      const federated = await federateApiRequest(
+        request,
+        `/api/publisher/industry-provisioning?${qs.toString()}`,
+        { method: "GET" },
+      );
+      if (!federated?.ok) return null;
+      const json = (await federated.json().catch(() => null)) as {
+        provisionedPack?: unknown;
+      } | null;
+      return json?.provisionedPack ?? null;
+    };
+
     const publisherApiUrl = process.env.PUBLISHER_LICENSE_API_URL?.trim();
 
     if (publisherApiUrl) {
@@ -58,12 +83,7 @@ export async function POST(request: Request) {
           const remote = (await res.json()) as Record<string, unknown>;
           const provisionedPack =
             remote.valid === true
-              ? ((remote.provisionedPack as unknown) ??
-                  (await findIndustryProvisionForTenant({
-                    licenseKey: parsed.data.licenseKey,
-                    tenantId: parsed.data.tenantId,
-                    email: parsed.data.email,
-                  })))
+              ? ((remote.provisionedPack as unknown) ?? (await fetchProvisionedPack()))
               : null;
           return NextResponse.json({
             ...remote,
@@ -77,13 +97,7 @@ export async function POST(request: Request) {
     }
 
     const verified = verifySignedLicenseKey(parsed.data.licenseKey);
-    const provisionedPack = verified.valid
-      ? await findIndustryProvisionForTenant({
-          licenseKey: parsed.data.licenseKey,
-          tenantId: parsed.data.tenantId,
-          email: parsed.data.email,
-        })
-      : null;
+    const provisionedPack = verified.valid ? await fetchProvisionedPack() : null;
     return NextResponse.json(
       { ...verified, provisionedPack },
       { status: verified.valid ? 200 : 422 },

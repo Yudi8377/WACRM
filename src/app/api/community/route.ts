@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateApiRequest } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import { listCommunityEntries, recordCommunityFeedback } from "@/lib/publisher-intelligence";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 
@@ -21,7 +23,11 @@ const communityPostSchema = z.object({
   photoDataUrl: z.string().max(350_000).nullable().optional(),
 });
 
-export async function GET() {
+export async function GET(request?: Request) {
+  if (request && !isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, "/api/community", { method: "GET" });
+    if (federated) return federated;
+  }
   const entries = await listCommunityEntries();
   const testimonials = entries.filter((e) => e.kind === "testimonial");
   const comments = entries.filter((e) => e.kind === "feedback");
@@ -88,6 +94,14 @@ export async function POST(request: Request) {
       { ok: false, error: parsed.error.issues[0]?.message || "Data masukan tidak valid." },
       { status: 400 },
     );
+  }
+
+  if (!isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, "/api/community", {
+      method: "POST",
+      body: parsed.data,
+    });
+    if (federated) return federated;
   }
 
   const saved = await recordCommunityFeedback(parsed.data);

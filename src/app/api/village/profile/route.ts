@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateApiRequest } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 import {
   computeTenantFieldDiffs,
@@ -71,6 +73,14 @@ export async function POST(request: Request) {
       { ok: false, error: parsed.error.issues[0]?.message || "Data profil desa UMKM tidak valid." },
       { status: 400 },
     );
+  }
+
+  if (!isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, "/api/village/profile", {
+      method: "POST",
+      body: parsed.data,
+    });
+    if (federated) return federated;
   }
 
   const normalizedCode = normalizeVillageCode(parsed.data.villageCode);

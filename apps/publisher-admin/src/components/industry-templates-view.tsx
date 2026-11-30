@@ -199,6 +199,37 @@ export function IndustryTemplatesView({
   useEffect(() => {
     if (!activeTenant) return;
     setSelectedEdition(activeTenantLicense?.editionId ?? "starter");
+
+    // 1. Prioritize the exact 12x54 sub-sector & model registered by the client in Android/Web/Website!
+    const exactSub = activeTenant.businessSubSectorCode
+      ? INDUSTRY_SUB_SECTORS.find(
+          (s) => s.code.toLowerCase() === activeTenant.businessSubSectorCode?.toLowerCase(),
+        )
+      : undefined;
+    if (exactSub) {
+      const parentTpl = templates.find(
+        (t) => t.code === exactSub.parentTemplateCode || t.modelId === exactSub.parentModelId,
+      );
+      if (parentTpl) {
+        setProvisionTemplateId(parentTpl.id);
+        setSelectedSubSectorCode(exactSub.code);
+        setManualLicenseKey(activeTenantLicense?.licenseKey ?? "");
+        return;
+      }
+    }
+
+    if (activeTenant.businessModel) {
+      const modelTpl = templates.find((t) => t.modelId === activeTenant.businessModel);
+      if (modelTpl) {
+        setProvisionTemplateId(modelTpl.id);
+        const subs = getSubSectorsByParentCode(modelTpl.code);
+        setSelectedSubSectorCode(subs[0]?.code ?? "");
+        setManualLicenseKey(activeTenantLicense?.licenseKey ?? "");
+        return;
+      }
+    }
+
+    // 2. Fallback to smart text inference from company name & industry label
     const inferredSub = inferSubSectorFromText(
       `${activeTenant.companyName} ${activeTenant.industry ?? ""}`,
     );

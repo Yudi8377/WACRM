@@ -3,10 +3,12 @@ import { z } from "zod";
 import { federateTenantRegistration } from "@/lib/auth-federation";
 import { isDatabaseConfigured } from "@/lib/db";
 import {
+  checkRegistrationEmailConflict,
   ENTERPRISE_TRIAL_DAYS,
   findRegisteredTenantByEmail,
   getPublisherSyncSecret,
   GROWTH_PRO_TRIAL_DAYS,
+  mapBusinessModelToVillageSector,
   recordTenantRegistration,
 } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest, sanitizePhoneDigits } from "@/lib/security";
@@ -33,9 +35,14 @@ const registerTenantSchema = z.object({
   kabupaten: z.string().trim().max(100).optional().default(""),
   provinsi: z.string().trim().max(100).optional().default(""),
   businessSector: z.string().trim().max(40).optional().default(""),
+  businessModel: z.string().trim().max(60).optional().default(""),
+  businessSubSectorCode: z.string().trim().max(40).optional().default(""),
+  businessSubSectorName: z.string().trim().max(160).optional().default(""),
+  registrationSource: z.string().trim().max(60).optional().default(""),
   platform: z.enum(["web", "android"]).optional(),
   editionId: z.enum(["starter", "pro", "enterprise"]).optional().default("starter"),
   password: z.string().min(8).max(128).optional(),
+  allowExistingSync: z.boolean().optional().default(false),
 });
 
 export async function POST(request: Request) {
@@ -62,13 +69,19 @@ export async function POST(request: Request) {
 
   const ua = request.headers.get("user-agent") || "";
   const detectedPlatform: "web" | "android" =
-    parsed.data.platform ??
-    (/wacrm-android/i.test(ua) ? "android" : "web");
-
-  const existingBeforeRegister = await findRegisteredTenantByEmail(parsed.data.email);
+    parsed.data.platform ?? (/wacrm-android/i.test(ua) ? "android" : "web");
 
   const resolvedCity = parsed.data.kabupaten || parsed.data.city || "Indonesia";
-  let tenant = await recordTenantRegistration({
+  const resolvedSector =
+    parsed.data.businessSector ||
+    (parsed.data.businessModel
+      ? mapBusinessModelToVillageSector(
+          parsed.data.businessModel,
+          parsed.data.businessSubSectorCode,
+        )
+      : "");
+
+  const registrationPayload = {
     fullName: parsed.data.fullName,
     businessName: parsed.data.businessName,
     email: parsed.data.email,
@@ -80,11 +93,81 @@ export async function POST(request: Request) {
     kecamatan: parsed.data.kecamatan,
     kabupaten: parsed.data.kabupaten || resolvedCity,
     provinsi: parsed.data.provinsi,
-    businessSector: parsed.data.businessSector,
+    businessSector: resolvedSector,
+    businessModel: parsed.data.businessModel,
+    businessSubSectorCode: parsed.data.businessSubSectorCode,
+    businessSubSectorName: parsed.data.businessSubSectorName,
+    registrationSource:
+      parsed.data.registrationSource ||
+      (detectedPlatform === "android" ? "android_apk" : "web_portal"),
     platform: detectedPlatform,
     editionId: parsed.data.editionId,
     password: parsed.data.password,
-  });
+  };
+
+  // When running on Cloudflare Workers without direct DATABASE_URL, federate FIRST to Neon backend
+  // so duplicate detection, Neon persistence, village sync, and Publisher HQ webhook happen authoritatively!
+  if (!isDatabaseConfigured()) {
+    const federated = await federateTenantRegistration(request, registrationPayload);
+    if (federated.attempted) {
+      if (federated.status === 409) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: federated.code || "EMAIL_ALREADY_REGISTERED",
+            error:
+              federated.error ||
+              "Email ini sudah terdaftar di WACRM. Silakan klik tab 'Sign In' untuk masuk, atau klik 'Lupa Sandi'.",
+          },
+          { status: 409 },
+        );
+      }
+      if (federated.tenant) {
+        const tenant = federated.tenant;
+        const resolvedTrialDays =
+          tenant.editionId === "enterprise"
+            ? ENTERPRISE_TRIAL_DAYS
+            : tenant.editionId === "pro"
+              ? GROWTH_PRO_TRIAL_DAYS
+              : 0;
+        return NextResponse.json(
+          {
+            ok: true,
+            tenant,
+            trialDays: resolvedTrialDays,
+            isFreeForever: tenant.editionId === "starter",
+            trialEndsAt: tenant.trialEndsAt,
+            syncedToPublisherHq: Boolean(federated.syncedToPublisherHq),
+            federated: true,
+          },
+          { status: 201 },
+        );
+      }
+    }
+  }
+
+  // Prevent overwriting password of an already-registered password-protected account
+  if (!parsed.data.allowExistingSync && parsed.data.password) {
+    const conflictCheck = await checkRegistrationEmailConflict(
+      parsed.data.email,
+      parsed.data.password,
+    );
+    if (conflictCheck.conflict) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "EMAIL_ALREADY_REGISTERED",
+          error:
+            "Email ini sudah terdaftar di WACRM. Silakan klik tab 'Sign In' untuk masuk dengan kata sandi Anda, atau klik 'Lupa Sandi'.",
+        },
+        { status: 409 },
+      );
+    }
+  }
+
+  const existingBeforeRegister = await findRegisteredTenantByEmail(parsed.data.email);
+
+  const tenant = await recordTenantRegistration(registrationPayload);
 
   // Automatically sync business domicile into Publisher HQ village & UMKM census ecosystem
   await autoSyncTenantDomicileToVillage({
@@ -111,6 +194,7 @@ export async function POST(request: Request) {
         { key: "businessName", label: "Nama Usaha / Toko" },
         { key: "fullName", label: "Nama PIC / Pemilik" },
         { key: "phone", label: "No. WhatsApp / Telepon" },
+        { key: "businessSubSectorName", label: "Jenis Usaha Spesifik" },
         { key: "villageName", label: "Desa / Kelurahan" },
         { key: "kecamatan", label: "Kecamatan" },
         { key: "kabupaten", label: "Kabupaten / Kota" },
@@ -131,30 +215,26 @@ export async function POST(request: Request) {
       });
       void pushChangeLogToPublisherHq(chg).catch(() => false);
     }
-  }
-
-  // When running on Cloudflare Workers without local DATABASE_URL, persist durably to Neon Cloud Auth Backend
-  if (!isDatabaseConfigured()) {
-    const federatedTenant = await federateTenantRegistration(request, {
-      fullName: parsed.data.fullName,
-      businessName: parsed.data.businessName,
-      email: parsed.data.email,
-      phone: sanitizePhoneDigits(parsed.data.phone),
-      city: resolvedCity,
-      address: parsed.data.address,
-      villageName: parsed.data.villageName,
-      dusun: parsed.data.dusun,
-      kecamatan: parsed.data.kecamatan,
-      kabupaten: parsed.data.kabupaten || resolvedCity,
-      provinsi: parsed.data.provinsi,
-      businessSector: parsed.data.businessSector,
-      platform: detectedPlatform,
-      editionId: parsed.data.editionId,
-      password: parsed.data.password,
+  } else {
+    // Emit immediate new-registration notification into Publisher HQ Change Log so admin sees it live!
+    const subLabel = tenant.businessSubSectorCode
+      ? `[${tenant.businessSubSectorCode}] ${tenant.businessSubSectorName || tenant.businessModel || ""}`.trim()
+      : tenant.businessModel || tenant.businessSector || "UMKM";
+    const chg = await recordTenantChangeLog({
+      tenantId: tenant.id,
+      tenantEmail: tenant.email,
+      businessName: tenant.businessName,
+      changeType: "registration_updated",
+      source: "client_auth",
+      summary: `Pendaftar baru via ${detectedPlatform === "android" ? "Android APK" : "Website"} (${tenant.businessName} · ${subLabel} · ${tenant.city}).`,
+      changedFields: [
+        { field: "businessName", label: "Nama Usaha", before: "-", after: tenant.businessName },
+        { field: "businessSubSectorName", label: "Bidang Usaha", before: "-", after: subLabel },
+        { field: "platform", label: "Platform", before: "-", after: detectedPlatform },
+        { field: "city", label: "Kota / Kabupaten", before: "-", after: tenant.city },
+      ],
     });
-    if (federatedTenant) {
-      tenant = federatedTenant;
-    }
+    void pushChangeLogToPublisherHq(chg).catch(() => false);
   }
 
   const resolvedTrialDays =
@@ -164,13 +244,15 @@ export async function POST(request: Request) {
         ? GROWTH_PRO_TRIAL_DAYS
         : 0;
 
-  // Best-effort real-time webhook push to Publisher HQ (non-blocking)
-  const publisherUrl = process.env.PUBLISHER_LICENSE_API_URL?.trim().replace(/\/$/, "");
+  // Best-effort real-time webhook push to Publisher HQ (includes full domicile & 12x54 sub-sector data)
+  const publisherUrl = (
+    process.env.PUBLISHER_LICENSE_API_URL?.trim() || "https://wacrm-publisher-hq.vercel.app"
+  ).replace(/\/$/, "");
   let syncedToPublisherHq = false;
-  if (publisherUrl && /^https?:\/\//i.test(publisherUrl)) {
+  if (publisherUrl && /^https?:\/\//i.test(publisherUrl) && !process.env.VITEST) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
+      const timer = setTimeout(() => controller.abort(), 4500);
       const pushRes = await fetch(`${publisherUrl}/api/tenants`, {
         method: "POST",
         headers: {

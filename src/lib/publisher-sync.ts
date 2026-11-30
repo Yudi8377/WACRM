@@ -18,6 +18,10 @@ export interface RegisteredTenantRecord {
   kabupaten?: string;
   provinsi?: string;
   businessSector?: string;
+  businessModel?: string;
+  businessSubSectorCode?: string;
+  businessSubSectorName?: string;
+  registrationSource?: string;
   npwp?: string;
   address?: string;
   tagline?: string;
@@ -30,6 +34,56 @@ export interface RegisteredTenantRecord {
   licenseKey: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Automatically maps the 12-group BusinessModelId + optional sub-sector code to the
+ * 7-sector Village UMKM Census taxonomy so registrants never face conflicting dropdowns.
+ */
+export function mapBusinessModelToVillageSector(
+  businessModel?: string,
+  subSectorCode?: string,
+):
+  | "pertanian"
+  | "peternakan_perikanan"
+  | "olahan_pangan"
+  | "kerajinan_konveksi"
+  | "perdagangan_warung"
+  | "jasa_wisata"
+  | "bumdes_koperasi" {
+  const code = (subSectorCode || "").toUpperCase();
+  if (code === "TPL-AGR-10B") return "peternakan_perikanan";
+  if (code === "TPL-AGR-10C" || code === "TPL-AGR-10D") return "bumdes_koperasi";
+  if (code === "TPL-AGR-10A") return "pertanian";
+  if (code === "TPL-GRC-02D" || code === "TPL-RTL-12B" || code === "TPL-B2B-11C") {
+    return "kerajinan_konveksi";
+  }
+
+  switch (businessModel) {
+    case "fnb_catering":
+      return "olahan_pangan";
+    case "agribusiness_coop":
+      return "pertanian";
+    case "custom_manufacturing":
+    case "manufacturing_production":
+      return "kerajinan_konveksi";
+    case "construction_property":
+    case "professional_services":
+    case "media_agency":
+    case "media_publishing":
+    case "clinic_service_booking":
+    case "healthcare_clinic":
+    case "service_appointment":
+    case "rental_hospitality":
+    case "education_training":
+    case "travel_logistics":
+    case "logistics_fleet":
+      return "jasa_wisata";
+    case "b2b_distributor":
+    case "retail_trade":
+    default:
+      return "perdagangan_warung";
+  }
 }
 
 const globalRegStore = globalThis as unknown as {
@@ -155,6 +209,10 @@ async function ensureRegistrationTable(): Promise<boolean> {
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS kabupaten TEXT NOT NULL DEFAULT '';
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS provinsi TEXT NOT NULL DEFAULT '';
       ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS business_sector TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS business_model TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS business_sub_sector_code TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS business_sub_sector_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE publisher_tenant_registrations ADD COLUMN IF NOT EXISTS registration_source TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_pub_tenant_reg_created
         ON publisher_tenant_registrations (created_at DESC);
     `);
@@ -179,6 +237,10 @@ function mapRow(row: Record<string, unknown>): RegisteredTenantRecord {
     kabupaten: row.kabupaten ? String(row.kabupaten) : "",
     provinsi: row.provinsi ? String(row.provinsi) : "",
     businessSector: row.business_sector ? String(row.business_sector) : "",
+    businessModel: row.business_model ? String(row.business_model) : "",
+    businessSubSectorCode: row.business_sub_sector_code ? String(row.business_sub_sector_code) : "",
+    businessSubSectorName: row.business_sub_sector_name ? String(row.business_sub_sector_name) : "",
+    registrationSource: row.registration_source ? String(row.registration_source) : "",
     npwp: row.npwp ? String(row.npwp) : "",
     address: row.address ? String(row.address) : "",
     tagline: row.tagline ? String(row.tagline) : "",
@@ -200,6 +262,56 @@ function mapRow(row: Record<string, unknown>): RegisteredTenantRecord {
   };
 }
 
+/**
+ * Checks whether an email already has a password-protected account so new sign-up
+ * attempts with a different password return a helpful 409 conflict instead of
+ * silently overwriting an existing customer's password.
+ * Accounts pre-created via Marketing Website leads (without a password yet) are
+ * cleanly allowed to bind their password on first workspace activation.
+ */
+export async function checkRegistrationEmailConflict(
+  emailRaw: string,
+  candidatePassword?: string,
+): Promise<{ conflict: boolean; existingTenant?: RegisteredTenantRecord }> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) return { conflict: false };
+
+  const dbReady = await ensureRegistrationTable();
+  if (dbReady) {
+    try {
+      const pool = getDbPool();
+      const res = await pool.query(
+        `SELECT * FROM publisher_tenant_registrations WHERE lower(email) = $1 LIMIT 1`,
+        [email],
+      );
+      const row = res.rows[0] as Record<string, unknown> | undefined;
+      if (row) {
+        const storedHash = row.password_hash ? String(row.password_hash) : "";
+        if (storedHash) {
+          if (candidatePassword && verifyTenantPassword(candidatePassword, storedHash)) {
+            return { conflict: false, existingTenant: mapRow(row) };
+          }
+          return { conflict: true, existingTenant: mapRow(row) };
+        }
+        return { conflict: false, existingTenant: mapRow(row) };
+      }
+      return { conflict: false };
+    } catch {
+      // fall through to memory check
+    }
+  }
+
+  const memTenant = getMemoryRegistry().get(email);
+  const memHash = getMemoryPasswordRegistry().get(email);
+  if (memTenant && memHash) {
+    if (candidatePassword && verifyTenantPassword(candidatePassword, memHash)) {
+      return { conflict: false, existingTenant: memTenant };
+    }
+    return { conflict: true, existingTenant: memTenant };
+  }
+  return { conflict: false, existingTenant: memTenant };
+}
+
 export async function recordTenantRegistration(input: {
   fullName: string;
   businessName: string;
@@ -213,6 +325,10 @@ export async function recordTenantRegistration(input: {
   kabupaten?: string;
   provinsi?: string;
   businessSector?: string;
+  businessModel?: string;
+  businessSubSectorCode?: string;
+  businessSubSectorName?: string;
+  registrationSource?: string;
   platform: "web" | "android";
   editionId?: "starter" | "pro" | "enterprise";
   password?: string;
@@ -239,6 +355,16 @@ export async function recordTenantRegistration(input: {
 
   const cleanKabupaten = (input.kabupaten ?? "").trim();
   const cleanCity = cleanKabupaten || (input.city ?? "").trim() || "Indonesia";
+  const cleanBusinessModel = (input.businessModel ?? "").trim();
+  const cleanSubSectorCode = (input.businessSubSectorCode ?? "").trim();
+  const cleanSubSectorName = (input.businessSubSectorName ?? "").trim();
+  const cleanRegistrationSource = (input.registrationSource ?? "").trim();
+  const resolvedSector =
+    (input.businessSector ?? "").trim() ||
+    (cleanBusinessModel
+      ? mapBusinessModelToVillageSector(cleanBusinessModel, cleanSubSectorCode)
+      : "");
+
   const fallbackRecord: RegisteredTenantRecord = {
     id: stableId,
     fullName: input.fullName.trim(),
@@ -252,7 +378,11 @@ export async function recordTenantRegistration(input: {
     kecamatan: (input.kecamatan ?? "").trim(),
     kabupaten: cleanKabupaten || cleanCity,
     provinsi: (input.provinsi ?? "").trim(),
-    businessSector: (input.businessSector ?? "").trim(),
+    businessSector: resolvedSector,
+    businessModel: cleanBusinessModel,
+    businessSubSectorCode: cleanSubSectorCode,
+    businessSubSectorName: cleanSubSectorName,
+    registrationSource: cleanRegistrationSource,
     platform: input.platform,
     editionId: requestedEdition,
     licenseStatus,
@@ -285,6 +415,12 @@ export async function recordTenantRegistration(input: {
       kabupaten: fallbackRecord.kabupaten || existingMem.kabupaten,
       provinsi: fallbackRecord.provinsi || existingMem.provinsi,
       businessSector: fallbackRecord.businessSector || existingMem.businessSector,
+      businessModel: fallbackRecord.businessModel || existingMem.businessModel,
+      businessSubSectorCode:
+        fallbackRecord.businessSubSectorCode || existingMem.businessSubSectorCode,
+      businessSubSectorName:
+        fallbackRecord.businessSubSectorName || existingMem.businessSubSectorName,
+      registrationSource: fallbackRecord.registrationSource || existingMem.registrationSource,
       platform: fallbackRecord.platform,
       updatedAt: now.toISOString(),
     });
@@ -297,8 +433,8 @@ export async function recordTenantRegistration(input: {
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO publisher_tenant_registrations
-          (id, full_name, business_name, email, phone, city, address, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, platform, edition_id, license_status, trial_started_at, trial_ends_at, password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::timestamptz, $18::timestamptz, $19)
+          (id, full_name, business_name, email, phone, city, address, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, business_model, business_sub_sector_code, business_sub_sector_name, registration_source, platform, edition_id, license_status, trial_started_at, trial_ends_at, password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::timestamptz, $22::timestamptz, $23)
          ON CONFLICT (email) DO UPDATE SET
            full_name = EXCLUDED.full_name,
            business_name = EXCLUDED.business_name,
@@ -311,8 +447,12 @@ export async function recordTenantRegistration(input: {
            kabupaten = CASE WHEN EXCLUDED.kabupaten <> '' THEN EXCLUDED.kabupaten ELSE publisher_tenant_registrations.kabupaten END,
            provinsi = CASE WHEN EXCLUDED.provinsi <> '' THEN EXCLUDED.provinsi ELSE publisher_tenant_registrations.provinsi END,
            business_sector = CASE WHEN EXCLUDED.business_sector <> '' THEN EXCLUDED.business_sector ELSE publisher_tenant_registrations.business_sector END,
+           business_model = CASE WHEN EXCLUDED.business_model <> '' THEN EXCLUDED.business_model ELSE publisher_tenant_registrations.business_model END,
+           business_sub_sector_code = CASE WHEN EXCLUDED.business_sub_sector_code <> '' THEN EXCLUDED.business_sub_sector_code ELSE publisher_tenant_registrations.business_sub_sector_code END,
+           business_sub_sector_name = CASE WHEN EXCLUDED.business_sub_sector_name <> '' THEN EXCLUDED.business_sub_sector_name ELSE publisher_tenant_registrations.business_sub_sector_name END,
+           registration_source = CASE WHEN EXCLUDED.registration_source <> '' THEN EXCLUDED.registration_source ELSE publisher_tenant_registrations.registration_source END,
            platform = EXCLUDED.platform,
-           password_hash = COALESCE(EXCLUDED.password_hash, publisher_tenant_registrations.password_hash),
+           password_hash = COALESCE(publisher_tenant_registrations.password_hash, EXCLUDED.password_hash),
            updated_at = now()
          RETURNING *`,
         [
@@ -329,6 +469,10 @@ export async function recordTenantRegistration(input: {
           fallbackRecord.kabupaten ?? "",
           fallbackRecord.provinsi ?? "",
           fallbackRecord.businessSector ?? "",
+          fallbackRecord.businessModel ?? "",
+          fallbackRecord.businessSubSectorCode ?? "",
+          fallbackRecord.businessSubSectorName ?? "",
+          fallbackRecord.registrationSource ?? "",
           fallbackRecord.platform,
           fallbackRecord.editionId,
           fallbackRecord.licenseStatus,
@@ -581,6 +725,9 @@ export async function updateRegisteredTenantProfile(input: {
   kabupaten?: string;
   provinsi?: string;
   businessSector?: string;
+  businessModel?: string;
+  businessSubSectorCode?: string;
+  businessSubSectorName?: string;
   npwp?: string;
   address?: string;
   tagline?: string;
@@ -628,6 +775,19 @@ export async function updateRegisteredTenantProfile(input: {
       input.businessSector !== undefined
         ? input.businessSector.trim().slice(0, 40)
         : (previous?.businessSector ?? ""),
+    businessModel:
+      input.businessModel !== undefined
+        ? input.businessModel.trim().slice(0, 60)
+        : (previous?.businessModel ?? ""),
+    businessSubSectorCode:
+      input.businessSubSectorCode !== undefined
+        ? input.businessSubSectorCode.trim().slice(0, 40)
+        : (previous?.businessSubSectorCode ?? ""),
+    businessSubSectorName:
+      input.businessSubSectorName !== undefined
+        ? input.businessSubSectorName.trim().slice(0, 160)
+        : (previous?.businessSubSectorName ?? ""),
+    registrationSource: previous?.registrationSource ?? "",
     npwp: input.npwp !== undefined ? input.npwp.trim().slice(0, 40) : (previous?.npwp ?? ""),
     address: input.address !== undefined ? input.address.trim().slice(0, 260) : (previous?.address ?? ""),
     tagline: input.tagline !== undefined ? input.tagline.trim().slice(0, 160) : (previous?.tagline ?? ""),
@@ -650,8 +810,8 @@ export async function updateRegisteredTenantProfile(input: {
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO publisher_tenant_registrations
-          (id, full_name, business_name, email, phone, city, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, npwp, address, tagline, custom_domain, platform, edition_id, license_status, trial_started_at, trial_ends_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::timestamptz, $21::timestamptz)
+          (id, full_name, business_name, email, phone, city, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, business_model, business_sub_sector_code, business_sub_sector_name, npwp, address, tagline, custom_domain, platform, edition_id, license_status, trial_started_at, trial_ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23::timestamptz, $24::timestamptz)
          ON CONFLICT (email) DO UPDATE SET
            full_name = EXCLUDED.full_name,
            business_name = EXCLUDED.business_name,
@@ -663,6 +823,9 @@ export async function updateRegisteredTenantProfile(input: {
            kabupaten = EXCLUDED.kabupaten,
            provinsi = EXCLUDED.provinsi,
            business_sector = EXCLUDED.business_sector,
+           business_model = CASE WHEN EXCLUDED.business_model <> '' THEN EXCLUDED.business_model ELSE publisher_tenant_registrations.business_model END,
+           business_sub_sector_code = CASE WHEN EXCLUDED.business_sub_sector_code <> '' THEN EXCLUDED.business_sub_sector_code ELSE publisher_tenant_registrations.business_sub_sector_code END,
+           business_sub_sector_name = CASE WHEN EXCLUDED.business_sub_sector_name <> '' THEN EXCLUDED.business_sub_sector_name ELSE publisher_tenant_registrations.business_sub_sector_name END,
            npwp = EXCLUDED.npwp,
            address = EXCLUDED.address,
            tagline = EXCLUDED.tagline,
@@ -682,6 +845,9 @@ export async function updateRegisteredTenantProfile(input: {
           nextRecord.kabupaten ?? "",
           nextRecord.provinsi ?? "",
           nextRecord.businessSector ?? "",
+          nextRecord.businessModel ?? "",
+          nextRecord.businessSubSectorCode ?? "",
+          nextRecord.businessSubSectorName ?? "",
           nextRecord.npwp ?? "",
           nextRecord.address ?? "",
           nextRecord.tagline ?? "",

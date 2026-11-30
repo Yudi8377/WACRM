@@ -158,6 +158,71 @@ export async function federateCommercialSignIn(
 }
 
 /**
+ * Generic loop-safe HTTPS federation helper for Cloudflare Workers Edge runtime
+ * when direct Neon PostgreSQL `DATABASE_URL` is not bound on the worker isolate.
+ * Guarantees Android APK (Cloudflare Workers) and Desktop Web (Vercel) share the
+ * EXACT SAME Neon PostgreSQL source of truth for provisioning, profiles, licenses,
+ * village census, community feedback, and telemetry.
+ */
+export async function federateApiRequest(
+  request: Request,
+  pathAndQuery: string,
+  options?: {
+    method?: "GET" | "POST" | "PATCH";
+    body?: unknown;
+    timeoutMs?: number;
+    forwardHeaders?: string[];
+  },
+): Promise<Response | null> {
+  const origin = getNeonAuthBackendUrl();
+  if (!origin || isFederatedRequest(request) || isSameOrigin(request, origin)) {
+    return null;
+  }
+
+  const method = options?.method ?? (request.method === "GET" ? "GET" : "POST");
+  const normalizedPath = pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`;
+  const headers: Record<string, string> = {
+    [FEDERATION_HEADER]: "1",
+  };
+  if (method !== "GET") {
+    headers["content-type"] = "application/json";
+  }
+  const extraHeaders = options?.forwardHeaders ?? [
+    "user-agent",
+    "x-publisher-sync-secret",
+    "authorization",
+  ];
+  for (const hName of extraHeaders) {
+    const val = request.headers.get(hName);
+    if (val) headers[hName] = val;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 9000);
+    const res = await fetch(`${origin}${normalizedPath}`, {
+      method,
+      headers,
+      body: method === "GET" || options?.body === undefined ? undefined : JSON.stringify(options.body),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const text = await res.text();
+    return new Response(text, {
+      status: res.status,
+      headers: {
+        "content-type": res.headers.get("content-type") || "application/json",
+        "cache-control": "no-store",
+        "x-wacrm-federated-source": origin,
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Federates new tenant registration to the Neon PostgreSQL auth backend when the current
  * edge runtime does not yet hold direct DATABASE_URL credentials.
  */
@@ -176,19 +241,30 @@ export async function federateTenantRegistration(
     kabupaten?: string;
     provinsi?: string;
     businessSector?: string;
+    businessModel?: string;
+    businessSubSectorCode?: string;
+    businessSubSectorName?: string;
+    registrationSource?: string;
     platform: "web" | "android";
     editionId: "starter" | "pro" | "enterprise";
     password?: string;
   },
-): Promise<RegisteredTenantRecord | null> {
+): Promise<{
+  attempted: boolean;
+  status: number;
+  tenant: RegisteredTenantRecord | null;
+  syncedToPublisherHq?: boolean;
+  error?: string;
+  code?: string;
+}> {
   const origin = getNeonAuthBackendUrl();
   if (!origin || isFederatedRequest(request) || isSameOrigin(request, origin)) {
-    return null;
+    return { attempted: false, status: 0, tenant: null };
   }
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 9000);
     const res = await fetch(`${origin}/api/auth/register-tenant`, {
       method: "POST",
       headers: {
@@ -199,14 +275,30 @@ export async function federateTenantRegistration(
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) return null;
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
       tenant?: RegisteredTenantRecord;
+      syncedToPublisherHq?: boolean;
+      error?: string;
+      code?: string;
     } | null;
-    return data?.ok && data.tenant ? data.tenant : null;
+    if (!res.ok) {
+      return {
+        attempted: true,
+        status: res.status,
+        tenant: null,
+        error: data?.error,
+        code: data?.code,
+      };
+    }
+    return {
+      attempted: true,
+      status: res.status,
+      tenant: data?.ok && data.tenant ? data.tenant : null,
+      syncedToPublisherHq: Boolean(data?.syncedToPublisherHq),
+    };
   } catch {
-    return null;
+    return { attempted: true, status: 502, tenant: null };
   }
 }
 

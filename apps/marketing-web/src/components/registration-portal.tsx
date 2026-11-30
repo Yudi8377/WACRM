@@ -8,6 +8,7 @@ import {
   ExternalLink,
   KeyRound,
   Pause,
+  Smartphone,
 } from "lucide-react";
 import {
   COMMERCIAL_EDITIONS,
@@ -24,10 +25,30 @@ interface RegistrationSuccessPayload {
   registrationCode: string;
   aiWelcomeMessage: string;
   privateAccessUrl: string;
+  androidDownloadUrl: string;
   publisherPortalUrl: string;
   aiTier?: string;
   aiScore?: number;
 }
+
+const ENTERPRISE_INDUSTRY_OPTIONS: Array<{
+  modelId: string;
+  subCode: string;
+  label: string;
+}> = [
+  { modelId: "retail_trade", subCode: "TPL-RTL-12A", label: "Retail, Toko, Butik, Apotek & Online Shop" },
+  { modelId: "b2b_distributor", subCode: "TPL-B2B-11A", label: "Distributor, Grosir B2B & Supplier Partai Besar" },
+  { modelId: "fnb_catering", subCode: "TPL-FNB-09A", label: "Restoran, Kafe, Katering, Bakery & Cloud Kitchen" },
+  { modelId: "clinic_service_booking", subCode: "TPL-KLN-05A", label: "Klinik, Salon, Barbershop, Bengkel & Laundry" },
+  { modelId: "rental_hospitality", subCode: "TPL-RNT-06A", label: "Rental Unit, Persewaan Alat, Kost, Villa & Homestay" },
+  { modelId: "education_training", subCode: "TPL-EDU-07A", label: "Lembaga Kursus, Bimbel, Sekolah & Pelatihan" },
+  { modelId: "custom_manufacturing", subCode: "TPL-GRC-02A", label: "Produksi Custom, GRC, Konveksi & Manufaktur MTO" },
+  { modelId: "construction_property", subCode: "TPL-KST-03A", label: "Kontraktor, Konstruksi, Arsitektur, Interior & Properti" },
+  { modelId: "travel_logistics", subCode: "TPL-TRV-08A", label: "Biro Travel, Wisata, Umrah & Ekspedisi Cargo" },
+  { modelId: "agribusiness_coop", subCode: "TPL-AGR-10A", label: "Agribisnis, Pertanian, Peternakan, BUMDes & Koperasi" },
+  { modelId: "media_agency", subCode: "TPL-MED-01A", label: "Media, Cybermedia, Portal Berita & Agensi Digital" },
+  { modelId: "professional_services", subCode: "TPL-PRO-04A", label: "Jasa Profesional, Konsultan, Notaris, Hukum & IT" },
+];
 
 export function RegistrationPortal({
   selectedEdition,
@@ -38,26 +59,32 @@ export function RegistrationPortal({
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [city, setCity] = useState("Jakarta");
-  const [industry, setIndustry] = useState("Distribusi & Retail Multi-Cabang");
+  const [selectedIndustryKey, setSelectedIndustryKey] = useState(
+    ENTERPRISE_INDUSTRY_OPTIONS[1].subCode,
+  );
   const [teamSize, setTeamSize] = useState("10-50 Staf");
   const [notes, setNotes] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [success, setSuccess] = useState<RegistrationSuccessPayload | null>(null);
-  const [countdown, setCountdown] = useState(6);
+  const [countdown, setCountdown] = useState(12);
   const [autoRedirectPaused, setAutoRedirectPaused] = useState(false);
 
-  // Auto-continue to https://wacrm-publisher-hq.vercel.app/ after registration
+  // Auto-open the client's pre-filled WACRM workspace (never the Publisher admin lock screen)
   useEffect(() => {
-    if (!success || autoRedirectPaused) return;
+    if (!success || autoRedirectPaused || !success.privateAccessUrl) return;
     if (countdown <= 0) {
-      window.location.assign(success.publisherPortalUrl);
+      window.location.assign(success.privateAccessUrl);
       return;
     }
     const timer = window.setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [success, countdown, autoRedirectPaused]);
+
+  const selectedIndustry =
+    ENTERPRISE_INDUSTRY_OPTIONS.find((opt) => opt.subCode === selectedIndustryKey) ??
+    ENTERPRISE_INDUSTRY_OPTIONS[0];
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -72,11 +99,14 @@ export function RegistrationPortal({
           companyName: companyName.trim(),
           email: email.trim(),
           whatsapp: whatsapp.trim(),
-          city: city.trim(),
-          industry: industry.trim(),
+          city: city.trim() || "Indonesia",
+          industry: selectedIndustry.label,
+          businessModel: selectedIndustry.modelId,
+          businessSubSectorCode: selectedIndustry.subCode,
+          businessSubSectorName: selectedIndustry.label,
           teamSize,
           interestedEdition: selectedEdition,
-          source: "enterprise_website_made_corporate",
+          source: "enterprise_website",
           notes: notes.trim(),
         }),
       });
@@ -85,7 +115,11 @@ export function RegistrationPortal({
         error?: string;
         registrationCode?: string;
         aiWelcomeMessage?: string;
+        aiWelcomeReply?: string;
+        aiTier?: string;
+        aiScore?: number;
         privateAccessUrl?: string;
+        androidDownloadUrl?: string;
         publisherPortalUrl?: string;
         lead?: { aiTier?: string; aiScore?: number };
       };
@@ -93,21 +127,19 @@ export function RegistrationPortal({
         throw new Error(data.error || "Gagal memproses pendaftaran ke Publisher HQ.");
       }
 
-      const targetPortal = `${data.publisherPortalUrl || PUBLISHER_HQ_BASE_URL}/?lead=${encodeURIComponent(
-        data.registrationCode || "",
-      )}`.replace(/\/\/\?/, "/?");
-
       setSuccess({
-        registrationCode: data.registrationCode || `REG-${Date.now().toString().slice(-6)}`,
+        registrationCode: data.registrationCode || `WCRM-${Date.now().toString().slice(-6)}`,
         aiWelcomeMessage:
           data.aiWelcomeMessage ||
-          "Pendaftaran Anda telah diterima & langsung diproses oleh 5 Agen AI WACRM.",
+          data.aiWelcomeReply ||
+          "Pendaftaran Anda telah diterima, tercatat langsung di Neon Cloud & Publisher HQ, dan langsung diproses oleh 5 Agen AI WACRM.",
         privateAccessUrl: data.privateAccessUrl || "",
-        publisherPortalUrl: targetPortal,
-        aiTier: data.lead?.aiTier,
-        aiScore: data.lead?.aiScore,
+        androidDownloadUrl: data.androidDownloadUrl || "",
+        publisherPortalUrl: data.publisherPortalUrl || PUBLISHER_HQ_BASE_URL,
+        aiTier: data.aiTier || data.lead?.aiTier,
+        aiScore: data.aiScore ?? data.lead?.aiScore,
       });
-      setCountdown(6);
+      setCountdown(12);
       setAutoRedirectPaused(false);
     } catch (err) {
       setErrorMsg(
@@ -125,18 +157,18 @@ export function RegistrationPortal({
       <div className="made-fade-in space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3.5">
           <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#00A885]">
-            <CheckCircle2 className="h-4 w-4" /> Terverifikasi · {success.registrationCode}
+            <CheckCircle2 className="h-4 w-4" /> Terdaftar di Publisher HQ · {success.registrationCode}
           </span>
           {success.aiTier && (
             <span className="rounded bg-[#E6F7F3] px-2.5 py-1 text-[11px] font-semibold text-[#008C6F]">
-              AI BANT: {success.aiTier} ({success.aiScore}/100)
+              AI BANT: {success.aiTier} ({success.aiScore ?? 80}/100)
             </span>
           )}
         </div>
 
         <div className="rounded-lg border-l-4 border-[#00A885] bg-[#F5F5F5] p-4 text-xs leading-relaxed text-[#333333]">
           <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#00A885]">
-            <Bot className="h-4 w-4" /> Respon Otomatis 5 Agen AI WACRM
+            <Bot className="h-4 w-4" /> Respon Otomatis Nadia AI · Publisher HQ 24/7
           </div>
           <p className="whitespace-pre-line">{success.aiWelcomeMessage}</p>
         </div>
@@ -144,52 +176,60 @@ export function RegistrationPortal({
         {success.privateAccessUrl && (
           <div className="rounded-lg border border-[#00A885]/40 bg-[#E6F7F3]/70 p-4 text-xs">
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#008C6F]">
-              <KeyRound className="h-4 w-4" /> Akses Privat Aplikasi Klien Terbuka
+              <KeyRound className="h-4 w-4" /> Akses Ruang Kerja Klien Siap Diaktifkan
             </div>
-            <p className="mt-1.5 text-[#555555]">
-              Tautan eksklusif berikut diterbitkan khusus untuk pendaftar resmi Anda:
+            <p className="mt-1.5 text-[#444444]">
+              Data usaha &amp; sektor industri Anda sudah tersinkron otomatis ke sistem WACRM. Klik
+              tombol di bawah untuk mengatur kata sandi &amp; langsung masuk ke workspace Web atau
+              unduh APK Android resmi:
             </p>
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="mt-3.5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
               <a
                 href={success.privateAccessUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 rounded bg-[#00A885] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#008C6F]"
+                className="inline-flex items-center justify-center gap-2 rounded bg-[#00A885] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#008C6F]"
               >
-                <ExternalLink className="h-3.5 w-3.5" /> Buka Aplikasi Klien
+                <ExternalLink className="h-4 w-4" /> Aktifkan Workspace Klien Sekarang
               </a>
-              <span className="break-all rounded bg-white px-2.5 py-1.5 font-mono text-[11px] text-[#222222] shadow-xs">
-                {success.privateAccessUrl}
+              {success.androidDownloadUrl && (
+                <a
+                  href={success.androidDownloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center justify-center gap-2 rounded bg-[#222222] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#00A885]"
+                >
+                  <Smartphone className="h-4 w-4" /> Unduh APK Android v5.3.5
+                </a>
+              )}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded bg-white/90 px-3 py-2 text-[11px] text-[#555555]">
+              <span>
+                Kode Registrasi Resmi:{" "}
+                <strong className="font-mono text-[#222222]">{success.registrationCode}</strong> ·{" "}
+                {autoRedirectPaused
+                  ? "Pengalihan otomatis dijeda."
+                  : `Membuka workspace klien otomatis dalam ${countdown} detik…`}
               </span>
+              <button
+                type="button"
+                onClick={() => setAutoRedirectPaused((p) => !p)}
+                className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#333333] hover:border-[#222222]"
+              >
+                <Pause className="h-3 w-3" /> {autoRedirectPaused ? "Lanjutkan" : "Jeda"}
+              </button>
             </div>
           </div>
         )}
 
-        <div className="rounded-lg border border-zinc-200 bg-[#F5F5F5] p-4 text-xs">
-          <div className="font-heading text-base font-bold text-[#222222]">
-            {autoRedirectPaused
-              ? "Pengalihan otomatis dijeda."
-              : `Melanjutkan otomatis ke Publisher HQ dalam ${countdown} detik…`}
-          </div>
-          <p className="mt-1 text-xs text-[#666666]">
-            Proses aktivasi lisensi &amp; tindak lanjut otomatis berlanjut ke{" "}
-            <span className="font-mono font-semibold text-[#222222]">{PUBLISHER_HQ_BASE_URL}</span>.
-          </p>
-          <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
-            <a
-              href={success.publisherPortalUrl}
-              className="inline-flex items-center gap-1.5 rounded bg-[#222222] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#00A885]"
-            >
-              Lanjut ke Publisher HQ <ArrowRight className="h-3.5 w-3.5" />
-            </a>
-            <button
-              type="button"
-              onClick={() => setAutoRedirectPaused((p) => !p)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#333333] hover:border-[#222222]"
-            >
-              <Pause className="h-3.5 w-3.5" /> {autoRedirectPaused ? "Lanjutkan Timer" : "Jeda"}
-            </button>
-          </div>
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setSuccess(null)}
+            className="text-xs font-semibold text-[#008C6F] hover:underline"
+          >
+            Daftarkan perusahaan / cabang lain →
+          </button>
         </div>
       </div>
     );
@@ -261,23 +301,31 @@ export function RegistrationPortal({
       <div className="grid gap-4 sm:grid-cols-3">
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#555555]">
-            Kota
+            Kota / Kabupaten *
           </span>
           <input
+            required
             value={city}
             onChange={(e) => setCity(e.target.value)}
+            placeholder="Surabaya / Jakarta"
             className="made-input"
           />
         </label>
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#555555]">
-            Industri
+            Bidang Usaha (12 Sektor) *
           </span>
-          <input
-            value={industry}
-            onChange={(e) => setIndustry(e.target.value)}
+          <select
+            value={selectedIndustryKey}
+            onChange={(e) => setSelectedIndustryKey(e.target.value)}
             className="made-input"
-          />
+          >
+            {ENTERPRISE_INDUSTRY_OPTIONS.map((opt) => (
+              <option key={opt.subCode} value={opt.subCode}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#555555]">
@@ -339,15 +387,15 @@ export function RegistrationPortal({
 
       <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs leading-relaxed text-[#797979] sm:max-w-sm">
-          Tautan akses privat aplikasi terbuka otomatis setelah formulir terkirim dan dilanjutkan ke
-          Publisher HQ.
+          Data Anda otomatis terintegrasi ke Publisher HQ &amp; tautan aktivasi workspace Web + APK
+          Android langsung terbuka setelah pendaftaran.
         </p>
         <button
           type="submit"
           disabled={submitting}
           className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#00A885] px-6 py-3.5 text-xs font-bold uppercase tracking-widest text-white shadow-md shadow-[#00A885]/25 transition hover:bg-[#008C6F] disabled:opacity-50 sm:w-auto"
         >
-          {submitting ? "Memverifikasi AI…" : "Daftar & Buka Akses"}
+          {submitting ? "Menyinkronkan ke Publisher HQ…" : "Daftar & Buka Akses"}
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>

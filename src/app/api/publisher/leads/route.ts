@@ -19,12 +19,21 @@ const leadCreateSchema = z.object({
   email: z.string().email().max(160),
   whatsapp: z.string().max(40).default(""),
   city: z.string().max(80).default("Indonesia"),
-  industry: z.string().max(100).default("UMKM & Retail"),
+  industry: z.string().max(160).default("UMKM & Retail"),
   teamSize: z.string().max(40).default("1-5 orang"),
   interestedEdition: z.enum(["starter", "pro", "enterprise", "sovereign"]).default("pro"),
   source: z
-    .enum(["enterprise_website", "website_ai_chat", "whatsapp_inbound", "manual_ems"])
-    .default("enterprise_website"),
+    .string()
+    .trim()
+    .max(80)
+    .default("enterprise_website")
+    .transform((v) => {
+      const s = v.toLowerCase();
+      if (s === "website_ai_chat" || s === "whatsapp_inbound" || s === "manual_ems") {
+        return s as "website_ai_chat" | "whatsapp_inbound" | "manual_ems";
+      }
+      return "enterprise_website" as const;
+    }),
   notes: z.string().max(2000).default(""),
   status: z
     .enum(["new", "ai_engaged", "qualified", "follow_up", "converted", "archived"])

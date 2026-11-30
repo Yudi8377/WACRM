@@ -58,6 +58,14 @@ export interface TenantCustomerRecord {
   trialEndsAt?: string;
   signupPlatform?: "web" | "android";
   syncedFromLive?: boolean;
+  businessModel?: string;
+  businessSubSectorCode?: string;
+  businessSubSectorName?: string;
+  registrationSource?: string;
+  villageName?: string;
+  kecamatan?: string;
+  kabupaten?: string;
+  provinsi?: string;
 }
 
 export interface ProductSkuRecord {

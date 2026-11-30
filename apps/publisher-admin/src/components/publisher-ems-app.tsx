@@ -398,6 +398,15 @@ export function PublisherEmsApp() {
             email: string;
             phone: string;
             city: string;
+            villageName?: string;
+            kecamatan?: string;
+            kabupaten?: string;
+            provinsi?: string;
+            businessSector?: string;
+            businessModel?: string;
+            businessSubSectorCode?: string;
+            businessSubSectorName?: string;
+            registrationSource?: string;
             npwp?: string;
             address?: string;
             tagline?: string;
@@ -443,13 +452,24 @@ export function PublisherEmsApp() {
               const existing = existingByEmail.get(emailKey);
               const tenantId = existing?.id ?? reg.id;
 
+              const liveIndustryLabel = reg.businessSubSectorName
+                ? reg.businessSubSectorCode
+                  ? `[${reg.businessSubSectorCode}] ${reg.businessSubSectorName}`
+                  : reg.businessSubSectorName
+                : reg.businessModel
+                  ? reg.businessModel.replaceAll("_", " ")
+                  : reg.businessSector
+                    ? reg.businessSector.replaceAll("_", " ")
+                    : null;
+
               const mappedTenant = {
                 id: tenantId,
                 code: existing?.code ?? `LIVE-${reg.id.slice(-4).toUpperCase()}`,
                 companyName: reg.businessName || reg.fullName,
                 npwp: (reg.npwp && reg.npwp.trim()) || existing?.npwp || "-",
                 industry:
-                  existing?.industry ??
+                  liveIndustryLabel ||
+                  existing?.industry ||
                   (reg.platform === "android" ? "UMKM · Android APK" : "UMKM · Web SaaS"),
                 picName: reg.fullName,
                 picEmail: reg.email,
@@ -458,7 +478,7 @@ export function PublisherEmsApp() {
                   (reg.customDomain && reg.customDomain.trim()) ||
                   existing?.domain ||
                   "wacrm-seven-dusky.vercel.app",
-                city: reg.city || "Indonesia",
+                city: reg.kabupaten || reg.city || "Indonesia",
                 resellerId: existing?.resellerId ?? null,
                 status:
                   reg.licenseStatus === "active"
@@ -471,6 +491,16 @@ export function PublisherEmsApp() {
                 trialEndsAt: reg.trialEndsAt,
                 signupPlatform: reg.platform,
                 syncedFromLive: true,
+                businessModel: reg.businessModel || existing?.businessModel,
+                businessSubSectorCode:
+                  reg.businessSubSectorCode || existing?.businessSubSectorCode,
+                businessSubSectorName:
+                  reg.businessSubSectorName || existing?.businessSubSectorName,
+                registrationSource: reg.registrationSource || existing?.registrationSource,
+                villageName: reg.villageName || existing?.villageName,
+                kecamatan: reg.kecamatan || existing?.kecamatan,
+                kabupaten: reg.kabupaten || existing?.kabupaten,
+                provinsi: reg.provinsi || existing?.provinsi,
               };
 
               if (existing) {
@@ -717,11 +747,19 @@ export function PublisherEmsApp() {
     void syncIntelligenceReport(true);
     void syncCustomerChanges(true);
 
-    // Real-time background polling every 45s so customer changes surface immediately
-    const pollId = window.setInterval(() => {
+    // Real-time background polling every 30s across ALL live client streams (Tenants + Website Leads + Changes)
+    const runRealtimeSync = () => {
+      void syncLiveRegistrations(true);
+      void syncWebsiteLeads(true);
       void syncCustomerChanges(true);
-    }, 45_000);
-    return () => window.clearInterval(pollId);
+    };
+    const pollId = window.setInterval(runRealtimeSync, 30_000);
+    const onFocus = () => runRealtimeSync();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(pollId);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [syncLiveRegistrations, syncWebsiteLeads, syncIntelligenceReport, syncCustomerChanges]);
 
   // ── CUSTOMER DATA CHANGE REVIEW & RECONCILIATION HANDLERS ──

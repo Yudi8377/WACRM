@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateApiRequest } from "@/lib/auth-federation";
 import type { ProvisionedIndustryPack } from "@/lib/business-context-engine";
+import { isDatabaseConfigured } from "@/lib/db";
 import {
   findIndustryProvisionForTenant,
   listAllIndustryProvisions,
@@ -169,9 +171,16 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const isPublisher = verifyPublisherSyncSecret(request);
 
+  if (!isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, `${url.pathname}${url.search}`, {
+      method: "GET",
+    });
+    if (federated) return federated;
+  }
+
   if (isPublisher && url.searchParams.get("all") === "1") {
     const provisions = await listAllIndustryProvisions(250);
-    return NextResponse.json({ ok: true, provisions });
+    return NextResponse.json({ ok: true, provisions }, { headers: { "Cache-Control": "no-store" } });
   }
 
   const tenantId = url.searchParams.get("tenantId");
@@ -186,7 +195,10 @@ export async function GET(request: Request) {
   }
 
   const pack = await findIndustryProvisionForTenant({ tenantId, email, licenseKey });
-  return NextResponse.json({ ok: true, provisionedPack: pack });
+  return NextResponse.json(
+    { ok: true, provisionedPack: pack },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(request: Request) {

@@ -450,6 +450,23 @@ export function openOfficialActivationReportPrintWindow(
 ): boolean {
   if (typeof window === "undefined") return false;
   const html = buildOfficialActivationReportHtml(pack, options);
+  const docNo = getOfficialReportDocumentNumber(pack);
+
+  // Native Android APK bridge: opens Android PrintManager ("Simpan sebagai PDF" / WiFi Printer)
+  const androidBridge = (
+    window as unknown as {
+      WACRMAndroid?: { printHtmlDocument?: (title: string, htmlContent: string) => void };
+    }
+  ).WACRMAndroid;
+  if (androidBridge && typeof androidBridge.printHtmlDocument === "function") {
+    try {
+      androidBridge.printHtmlDocument(docNo, html);
+      return true;
+    } catch {
+      // fall through to browser popup / download fallback
+    }
+  }
+
   const win = window.open("", "_blank", "noopener,noreferrer");
   if (win) {
     win.document.open();
@@ -457,12 +474,12 @@ export function openOfficialActivationReportPrintWindow(
     win.document.close();
     return true;
   }
-  // Fallback download HTML file if popup blocked (e.g. Android WebView)
+  // Fallback download HTML file if popup blocked
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${getOfficialReportDocumentNumber(pack)}.html`;
+  a.download = `${docNo}.html`;
   document.body.appendChild(a);
   a.click();
   a.remove();

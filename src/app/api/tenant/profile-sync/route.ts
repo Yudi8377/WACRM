@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateApiRequest } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import { findRegisteredTenantByEmail, updateRegisteredTenantProfile } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest, sanitizePhoneDigits } from "@/lib/security";
 import {
@@ -13,10 +15,16 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const email = searchParams.get("email")?.trim().toLowerCase();
+  const url = new URL(request.url);
+  const email = url.searchParams.get("email")?.trim().toLowerCase();
   if (!email) {
     return NextResponse.json({ ok: false, error: "Parameter email wajib diisi." }, { status: 400 });
+  }
+  if (!isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, `${url.pathname}${url.search}`, {
+      method: "GET",
+    });
+    if (federated) return federated;
   }
   try {
     const tenant = await findRegisteredTenantByEmail(email);
@@ -38,11 +46,16 @@ export async function GET(request: Request) {
           kabupaten: tenant.kabupaten,
           provinsi: tenant.provinsi,
           businessSector: tenant.businessSector,
+          businessModel: tenant.businessModel,
+          businessSubSectorCode: tenant.businessSubSectorCode,
+          businessSubSectorName: tenant.businessSubSectorName,
           npwp: tenant.npwp,
           address: tenant.address,
           tagline: tenant.tagline,
           editionId: tenant.editionId,
+          licenseStatus: tenant.licenseStatus,
           licenseKey: tenant.licenseKey,
+          trialEndsAt: tenant.trialEndsAt,
           updatedAt: tenant.updatedAt,
         },
       },
@@ -68,6 +81,9 @@ const profileSyncSchema = z.object({
   kabupaten: z.string().trim().max(100).optional(),
   provinsi: z.string().trim().max(100).optional(),
   businessSector: z.string().trim().max(40).optional(),
+  businessModel: z.string().trim().max(60).optional(),
+  businessSubSectorCode: z.string().trim().max(40).optional(),
+  businessSubSectorName: z.string().trim().max(160).optional(),
   npwp: z.string().trim().max(40).optional(),
   address: z.string().trim().max(260).optional(),
   tagline: z.string().trim().max(160).optional(),
@@ -102,6 +118,8 @@ const PROFILE_FIELD_DEFS = [
   { key: "kabupaten", label: "Kabupaten / Kota" },
   { key: "provinsi", label: "Provinsi" },
   { key: "businessSector", label: "Sektor Usaha" },
+  { key: "businessModel", label: "Kelompok Bidang Usaha" },
+  { key: "businessSubSectorName", label: "Sub-Bidang Usaha Spesifik" },
   { key: "city", label: "Kota / Kabupaten" },
   { key: "npwp", label: "NPWP / Identitas Pajak" },
   { key: "address", label: "Alamat Usaha" },
@@ -129,6 +147,17 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
+
+  // On Cloudflare Workers without direct DATABASE_URL, federate POST to Neon Cloud backend
+  // so Android APK profile changes & industry change requests always persist to Neon & Publisher HQ!
+  if (!isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, "/api/tenant/profile-sync", {
+      method: "POST",
+      body: d,
+    });
+    if (federated) return federated;
+  }
+
   const cleanPhone = d.phone !== undefined ? sanitizePhoneDigits(d.phone) : undefined;
 
   const { previous, updated } = await updateRegisteredTenantProfile({
@@ -143,6 +172,9 @@ export async function POST(request: Request) {
     kabupaten: d.kabupaten,
     provinsi: d.provinsi,
     businessSector: d.businessSector,
+    businessModel: d.businessModel,
+    businessSubSectorCode: d.businessSubSectorCode,
+    businessSubSectorName: d.businessSubSectorName,
     npwp: d.npwp,
     address: d.address,
     tagline: d.tagline,
@@ -178,6 +210,8 @@ export async function POST(request: Request) {
         kabupaten: previous.kabupaten ?? "",
         provinsi: previous.provinsi ?? "",
         businessSector: previous.businessSector ?? "",
+        businessModel: previous.businessModel ?? "",
+        businessSubSectorName: previous.businessSubSectorName ?? "",
         city: previous.city,
         npwp: previous.npwp ?? "",
         address: previous.address ?? "",
@@ -211,6 +245,8 @@ export async function POST(request: Request) {
     kabupaten: updated.kabupaten ?? "",
     provinsi: updated.provinsi ?? "",
     businessSector: updated.businessSector ?? "",
+    businessModel: updated.businessModel ?? "",
+    businessSubSectorName: updated.businessSubSectorName ?? "",
     city: updated.city,
     npwp: updated.npwp ?? "",
     address: updated.address ?? "",

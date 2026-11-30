@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { federateApiRequest } from "@/lib/auth-federation";
+import { isDatabaseConfigured } from "@/lib/db";
 import { recordMarketSignal, recordUsageEvent } from "@/lib/publisher-intelligence";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 import { recordVillageTransactionSignal } from "@/lib/village-sync";
@@ -48,6 +50,13 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
+  if (!isDatabaseConfigured()) {
+    const federated = await federateApiRequest(request, "/api/telemetry", {
+      method: "POST",
+      body: d,
+    });
+    if (federated) return federated;
+  }
   if (d.type === "market") {
     await recordMarketSignal({
       tenantEmail: d.tenantEmail,

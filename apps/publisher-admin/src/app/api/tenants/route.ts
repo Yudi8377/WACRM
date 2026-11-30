@@ -18,6 +18,10 @@ export interface LiveRegisteredTenant {
   kabupaten?: string;
   provinsi?: string;
   businessSector?: string;
+  businessModel?: string;
+  businessSubSectorCode?: string;
+  businessSubSectorName?: string;
+  registrationSource?: string;
   npwp?: string;
   address?: string;
   tagline?: string;
@@ -74,6 +78,20 @@ const pushSchema = z.object({
     email: z.string().email().max(160),
     phone: z.string().max(40).default(""),
     city: z.string().max(80).default("Indonesia"),
+    villageName: z.string().max(120).optional(),
+    dusun: z.string().max(120).optional(),
+    kecamatan: z.string().max(120).optional(),
+    kabupaten: z.string().max(120).optional(),
+    provinsi: z.string().max(120).optional(),
+    businessSector: z.string().max(60).optional(),
+    businessModel: z.string().max(60).optional(),
+    businessSubSectorCode: z.string().max(40).optional(),
+    businessSubSectorName: z.string().max(160).optional(),
+    registrationSource: z.string().max(60).optional(),
+    npwp: z.string().max(40).optional(),
+    address: z.string().max(300).optional(),
+    tagline: z.string().max(160).optional(),
+    customDomain: z.string().max(160).optional(),
     platform: z.enum(["web", "android"]).default("web"),
     editionId: z.enum(["starter", "pro", "enterprise", "sovereign"]).default("starter"),
     licenseStatus: z

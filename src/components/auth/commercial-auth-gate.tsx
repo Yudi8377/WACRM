@@ -79,6 +79,29 @@ type AuthMode = "signin" | "signup" | "forgot";
 
 const emptySubscribe = () => () => {};
 
+function mapModelToVillageSector(model?: string | null): VillageSectorId {
+  switch (model) {
+    case "fnb_catering":
+      return "olahan_pangan";
+    case "agribusiness_coop":
+      return "pertanian";
+    case "custom_manufacturing":
+      return "kerajinan_konveksi";
+    case "clinic_service_booking":
+    case "rental_hospitality":
+    case "education_training":
+    case "media_agency":
+    case "professional_services":
+    case "construction_property":
+    case "travel_logistics":
+      return "jasa_wisata";
+    case "retail_trade":
+    case "b2b_distributor":
+    default:
+      return "perdagangan_warung";
+  }
+}
+
 export function CommercialAuthGate({
   initialMode = "signup",
 }: {
@@ -112,7 +135,6 @@ export function CommercialAuthGate({
   const [regKecamatan, setRegKecamatan] = useState("");
   const [regKabupaten, setRegKabupaten] = useState("");
   const [regProvinsi, setRegProvinsi] = useState("");
-  const [regSector, setRegSector] = useState<VillageSectorId>("perdagangan_warung");
   const [regBusinessModel, setRegBusinessModel] = useState<BusinessModelId>("retail_trade");
   const [regSubSectorCode, setRegSubSectorCode] = useState<string>("TPL-RTL-12A");
   const [regModelManuallyPicked, setRegModelManuallyPicked] = useState(false);
@@ -187,6 +209,55 @@ export function CommercialAuthGate({
       .catch(() => setDbReady(false));
   }, []);
 
+  // Hydrate form automatically when user arrives from Website Enterprise / referral link
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const qMode = params.get("mode");
+    const qEmail = params.get("email")?.trim() || "";
+    const qName = params.get("name")?.trim() || "";
+    const qBusiness = params.get("business")?.trim() || "";
+    const qPhone = params.get("phone")?.trim() || "";
+    const qCity = params.get("city")?.trim() || "";
+    const qEdition = params.get("edition")?.trim().toLowerCase() || "";
+    const qModel = params.get("model")?.trim() as BusinessModelId | undefined;
+    const qSub = params.get("sub")?.trim() || "";
+
+    if (qMode === "signin" || qMode === "signup" || qMode === "forgot") {
+      setMode(qMode);
+    }
+    if (qEmail) {
+      setRegEmail(qEmail);
+      setLoginEmail(qEmail);
+      setForgotEmail(qEmail);
+    }
+    if (qName) setRegName(qName);
+    if (qBusiness) setRegBusiness(qBusiness);
+    if (qPhone) setRegPhone(qPhone);
+    if (qCity) setRegKabupaten(qCity);
+    if (qEdition === "starter" || qEdition === "pro" || qEdition === "enterprise") {
+      setRegEdition(qEdition);
+    }
+    if (qSub) {
+      const subObj = getSubSectorByCode(qSub);
+      if (subObj) {
+        setRegBusinessModel(subObj.parentModelId);
+        setRegSubSectorCode(subObj.code);
+        setRegModelManuallyPicked(true);
+      }
+    } else if (qModel && INDUSTRY_PARENT_GROUPS.some((g) => g.modelId === qModel)) {
+      setRegBusinessModel(qModel);
+      const firstSub = getSubSectorsByModelId(qModel)[0];
+      if (firstSub) setRegSubSectorCode(firstSub.code);
+      setRegModelManuallyPicked(true);
+    }
+    if (qEmail && (qName || qBusiness) && qMode !== "signin") {
+      setNotice(
+        "Data pendaftaran dari Website Enterprise telah terisi otomatis. Buat kata sandi Anda di bawah untuk mengaktifkan ruang kerja WACRM.",
+      );
+    }
+  }, []);
+
   const regStrength = useMemo(() => evaluatePasswordStrength(regPassword), [regPassword]);
   const forgotStrength = useMemo(() => evaluatePasswordStrength(forgotNewPass), [forgotNewPass]);
   const clientPlatform = useMemo(
@@ -196,8 +267,18 @@ export function CommercialAuthGate({
 
   function activateSession(
     next: CommercialUserSession,
-    explicitBusinessModel?: BusinessModelId,
+    explicitIndustry?:
+      | BusinessModelId
+      | {
+          businessModel?: BusinessModelId;
+          businessSubSectorCode?: string;
+          businessSubSectorName?: string;
+        },
   ) {
+    const industryOpts =
+      typeof explicitIndustry === "string"
+        ? { businessModel: explicitIndustry }
+        : (explicitIndustry ?? {});
     const hasVerifiedPaidKey = Boolean(next.hasPaidLicense && next.licenseKey);
     const hasActiveTierTrial =
       !hasVerifiedPaidKey &&
@@ -251,9 +332,11 @@ export function CommercialAuthGate({
         ...store,
         businessName: store.businessName?.trim() || normalizedSession.businessName,
         businessSector: store.businessSector || normalizedSession.businessSector,
-        businessModel: explicitBusinessModel ?? store.businessModel,
+        businessModel: industryOpts.businessModel ?? store.businessModel,
       }).modelId;
-      const pickedSub = getSubSectorByCode(regSubSectorCode);
+      const explicitSub = industryOpts.businessSubSectorCode
+        ? getSubSectorByCode(industryOpts.businessSubSectorCode)
+        : undefined;
       saveStoreProfile(adapter.tenantId, {
         ...store,
         businessName: store.businessName?.trim() || normalizedSession.businessName,
@@ -267,9 +350,11 @@ export function CommercialAuthGate({
         kabupaten: store.kabupaten?.trim() || normalizedSession.kabupaten || normalizedSession.city || "",
         provinsi: store.provinsi?.trim() || normalizedSession.provinsi || "",
         businessSector: store.businessSector || normalizedSession.businessSector,
-        businessModel: explicitBusinessModel ?? store.businessModel ?? inferredModel,
-        businessSubSectorCode: store.businessSubSectorCode ?? pickedSub?.code,
-        businessSubSectorName: store.businessSubSectorName ?? pickedSub?.name,
+        businessModel: industryOpts.businessModel ?? store.businessModel ?? inferredModel,
+        businessSubSectorCode:
+          industryOpts.businessSubSectorCode ?? explicitSub?.code ?? store.businessSubSectorCode,
+        businessSubSectorName:
+          industryOpts.businessSubSectorName ?? explicitSub?.name ?? store.businessSubSectorName,
       });
     }
     setSession(normalizedSession);
@@ -363,6 +448,9 @@ export function CommercialAuthGate({
             kabupaten?: string;
             provinsi?: string;
             businessSector?: VillageSectorId;
+            businessModel?: BusinessModelId;
+            businessSubSectorCode?: string;
+            businessSubSectorName?: string;
             editionId: "starter" | "pro" | "enterprise" | "sovereign";
             licenseStatus: string;
             licenseKey?: string | null;
@@ -397,32 +485,39 @@ export function CommercialAuthGate({
               trialEndsAt: t.trialEndsAt,
               platform: clientPlatform,
             });
-            activateSession({
-              userId: cached.id,
-              email: cached.email,
-              displayName: cached.displayName,
-              businessName: cached.businessName,
-              phone: cached.phone,
-              city: cached.city,
-              address: cached.address,
-              villageName: cached.villageName,
-              dusun: cached.dusun,
-              kecamatan: cached.kecamatan,
-              kabupaten: cached.kabupaten,
-              provinsi: cached.provinsi,
-              businessSector: cached.businessSector,
-              role: cached.role,
-              editionId: cached.editionId,
-              authProvider: "cloud_neon",
-              hasPaidLicense: Boolean(cached.hasPaidLicense),
-              licenseKey: cached.licenseKey ?? null,
-              trialEditionId: cached.trialEditionId,
-              usedTrialEditions: cached.usedTrialEditions,
-              trialStartedAt: cached.trialStartedAt,
-              trialEndsAt: cached.trialEndsAt,
-              platform: clientPlatform,
-              signedInAt: new Date().toISOString(),
-            });
+            activateSession(
+              {
+                userId: cached.id,
+                email: cached.email,
+                displayName: cached.displayName,
+                businessName: cached.businessName,
+                phone: cached.phone,
+                city: cached.city,
+                address: cached.address,
+                villageName: cached.villageName,
+                dusun: cached.dusun,
+                kecamatan: cached.kecamatan,
+                kabupaten: cached.kabupaten,
+                provinsi: cached.provinsi,
+                businessSector: cached.businessSector,
+                role: cached.role,
+                editionId: cached.editionId,
+                authProvider: "cloud_neon",
+                hasPaidLicense: Boolean(cached.hasPaidLicense),
+                licenseKey: cached.licenseKey ?? null,
+                trialEditionId: cached.trialEditionId,
+                usedTrialEditions: cached.usedTrialEditions,
+                trialStartedAt: cached.trialStartedAt,
+                trialEndsAt: cached.trialEndsAt,
+                platform: clientPlatform,
+                signedInAt: new Date().toISOString(),
+              },
+              {
+                businessModel: t.businessModel,
+                businessSubSectorCode: t.businessSubSectorCode,
+                businessSubSectorName: t.businessSubSectorName,
+              },
+            );
             return;
           }
         } else if (commData?.error) {
@@ -519,37 +614,19 @@ export function CommercialAuthGate({
         .filter(Boolean)
         .join(", ");
 
-      if (!cleanVillage || !cleanKabupaten) {
-        setError("Mohon lengkapi Domisili Usaha (minimal Desa/Kelurahan dan Kabupaten/Kota).");
+      if (!cleanKabupaten) {
+        setError("Mohon isi Kabupaten / Kota domisili usaha Anda.");
         return;
       }
 
-      // 1. Register local account (Starter UMKM Gratis Selamanya / Growth Pro 14d Trial / Enterprise 7d Trial)
-      const localRes = registerLocalCommercialAccount({
-        displayName: cleanName,
-        businessName: cleanBusiness,
-        phone: cleanPhone,
-        city: cleanCity,
-        address: composedAddress,
-        villageName: cleanVillage,
-        dusun: cleanDusun,
-        kecamatan: cleanKecamatan,
-        kabupaten: cleanKabupaten,
-        provinsi: cleanProvinsi,
-        businessSector: regSector,
-        email: cleanEmail,
-        password: regPassword,
-        platform: clientPlatform,
-        editionId: regEdition,
-      });
+      const derivedSector = mapModelToVillageSector(regBusinessModel);
+      const pickedSub = getSubSectorByCode(regSubSectorCode);
+      const regSource = clientPlatform === "android" ? "android_apk" : "app_signup";
 
-      if (!localRes.ok || !localRes.account) {
-        setError(localRes.error || "Gagal mendaftarkan akun.");
-        return;
-      }
-
-      // 2. Sync new user registration & business domicile immediately to Neon PostgreSQL & Publisher HQ!
-      let syncedTrialEndsAt = localRes.account.trialEndsAt;
+      // 1. Sync new user registration & exact 12x54 industry FIRST to Neon PostgreSQL & Publisher HQ!
+      // Prevents silent local-only registration if email already exists in Neon Cloud (409).
+      let syncedTrialEndsAt: string | undefined;
+      let syncedTenantId: string | undefined;
       try {
         const regApiRes = await fetch("/api/auth/register-tenant", {
           method: "POST",
@@ -566,24 +643,92 @@ export function CommercialAuthGate({
             kecamatan: cleanKecamatan,
             kabupaten: cleanKabupaten,
             provinsi: cleanProvinsi,
-            businessSector: regSector,
+            businessSector: derivedSector,
+            businessModel: regBusinessModel,
+            businessSubSectorCode: pickedSub?.code || regSubSectorCode,
+            businessSubSectorName: pickedSub?.name || "",
+            registrationSource: regSource,
             platform: clientPlatform,
             editionId: regEdition,
             password: regPassword,
           }),
         });
-        if (regApiRes.ok) {
-          const regData = (await regApiRes.json()) as { trialEndsAt?: string };
+        const regData = (await regApiRes.json().catch(() => null)) as {
+          ok?: boolean;
+          code?: string;
+          error?: string;
+          trialEndsAt?: string;
+          tenant?: { id?: string };
+        } | null;
+
+        if (regApiRes.status === 409 || regData?.code === "EMAIL_ALREADY_REGISTERED") {
+          setLoginEmail(cleanEmail);
+          setMode("signin");
+          setError(
+            regData?.error ||
+              "Email ini sudah terdaftar di WACRM Cloud. Silakan masuk menggunakan kata sandi Anda atau klik Lupa Password.",
+          );
+          return;
+        }
+        if (regApiRes.ok && regData) {
           if (regData.trialEndsAt && regEdition !== "starter") {
             syncedTrialEndsAt = regData.trialEndsAt;
           }
+          if (regData.tenant?.id) {
+            syncedTenantId = regData.tenant.id;
+          }
         }
       } catch {
-        // Non-blocking fallback so user can still enter workspace immediately
+        // Offline / transient network fallback so user can still enter workspace locally
       }
 
+      // 2. Register or refresh local commercial account mirror
+      const localRes = registerLocalCommercialAccount({
+        displayName: cleanName,
+        businessName: cleanBusiness,
+        phone: cleanPhone,
+        city: cleanCity,
+        address: composedAddress,
+        villageName: cleanVillage,
+        dusun: cleanDusun,
+        kecamatan: cleanKecamatan,
+        kabupaten: cleanKabupaten,
+        provinsi: cleanProvinsi,
+        businessSector: derivedSector,
+        email: cleanEmail,
+        password: regPassword,
+        platform: clientPlatform,
+        editionId: regEdition,
+      });
+
+      const localAccount =
+        localRes.ok && localRes.account
+          ? localRes.account
+          : upsertLocalCommercialAccountFromCloud({
+              id: syncedTenantId || `local-${Date.now()}`,
+              email: cleanEmail,
+              password: regPassword,
+              displayName: cleanName,
+              businessName: cleanBusiness,
+              phone: cleanPhone,
+              city: cleanCity,
+              address: composedAddress,
+              villageName: cleanVillage,
+              dusun: cleanDusun,
+              kecamatan: cleanKecamatan,
+              kabupaten: cleanKabupaten,
+              provinsi: cleanProvinsi,
+              businessSector: derivedSector,
+              role: "owner",
+              editionId: regEdition,
+              hasPaidLicense: false,
+              licenseKey: null,
+              trialEndsAt: syncedTrialEndsAt,
+              platform: clientPlatform,
+            });
+
       // 3. Also sync to Neon Cloud Better Auth if live DB configured & password >= 8 chars
-      let provider: "cloud_neon" | "workspace_local" = "workspace_local";
+      let provider: "cloud_neon" | "workspace_local" = syncedTenantId ? "cloud_neon" : "workspace_local";
       if (dbReady && regPassword.length >= 8) {
         try {
           const cloud = await authClient.signUp.email({
@@ -599,32 +744,39 @@ export function CommercialAuthGate({
         }
       }
 
-      activateSession({
-        userId: localRes.account.id,
-        email: localRes.account.email,
-        displayName: localRes.account.displayName,
-        businessName: localRes.account.businessName,
-        phone: cleanPhone,
-        city: cleanCity,
-        address: composedAddress,
-        villageName: cleanVillage,
-        dusun: cleanDusun,
-        kecamatan: cleanKecamatan,
-        kabupaten: cleanKabupaten,
-        provinsi: cleanProvinsi,
-        businessSector: regSector,
-        role: "owner",
-        editionId: localRes.account.editionId,
-        authProvider: provider,
-        hasPaidLicense: false,
-        licenseKey: null,
-        trialEditionId: localRes.account.trialEditionId,
-        usedTrialEditions: localRes.account.usedTrialEditions,
-        trialStartedAt: localRes.account.trialStartedAt,
-        trialEndsAt: syncedTrialEndsAt,
-        platform: clientPlatform,
-        signedInAt: new Date().toISOString(),
-      }, regBusinessModel);
+      activateSession(
+        {
+          userId: syncedTenantId || localAccount.id,
+          email: localAccount.email,
+          displayName: localAccount.displayName,
+          businessName: localAccount.businessName,
+          phone: cleanPhone,
+          city: cleanCity,
+          address: composedAddress,
+          villageName: cleanVillage,
+          dusun: cleanDusun,
+          kecamatan: cleanKecamatan,
+          kabupaten: cleanKabupaten,
+          provinsi: cleanProvinsi,
+          businessSector: derivedSector,
+          role: "owner",
+          editionId: localAccount.editionId,
+          authProvider: provider,
+          hasPaidLicense: false,
+          licenseKey: null,
+          trialEditionId: localAccount.trialEditionId,
+          usedTrialEditions: localAccount.usedTrialEditions,
+          trialStartedAt: localAccount.trialStartedAt,
+          trialEndsAt: syncedTrialEndsAt || localAccount.trialEndsAt,
+          platform: clientPlatform,
+          signedInAt: new Date().toISOString(),
+        },
+        {
+          businessModel: regBusinessModel,
+          businessSubSectorCode: pickedSub?.code || regSubSectorCode,
+          businessSubSectorName: pickedSub?.name || "",
+        },
+      );
     } finally {
       setBusy(false);
     }
@@ -1059,9 +1211,9 @@ export function CommercialAuthGate({
                       />
                     </label>
 
-                    <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                    <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 sm:col-span-2">
                       <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A61]">
-                        Spesifikasi Bidang Usaha (Aktivasi Otomatis dari Publisher HQ)
+                        Spesifikasi Bidang Usaha (Sinkron Otomatis ke Publisher HQ)
                       </div>
                       <label className="block text-xs font-semibold text-[#333333]">
                         1. Kelompok Sektor Usaha (12 Grup) *
@@ -1142,32 +1294,12 @@ export function CommercialAuthGate({
                     </div>
                     <div className="grid gap-2.5 sm:grid-cols-2">
                       <label className="block text-xs font-semibold text-[#333333]">
-                        Desa / Kelurahan *
-                        <input
-                          required
-                          value={regVillageName}
-                          onChange={(e) => setRegVillageName(e.target.value)}
-                          placeholder="Contoh: Desa Sukorejo / Kel. Mojoroto"
-                          className="made-input mt-1"
-                        />
-                      </label>
-                      <label className="block text-xs font-semibold text-[#333333]">
-                        Kecamatan *
-                        <input
-                          required
-                          value={regKecamatan}
-                          onChange={(e) => setRegKecamatan(e.target.value)}
-                          placeholder="Contoh: Kec. Wates / Kec. Lowokwaru"
-                          className="made-input mt-1"
-                        />
-                      </label>
-                      <label className="block text-xs font-semibold text-[#333333]">
                         Kabupaten / Kota *
                         <input
                           required
                           value={regKabupaten}
                           onChange={(e) => setRegKabupaten(e.target.value)}
-                          placeholder="Contoh: Kab. Kediri / Kota Surabaya"
+                          placeholder="Contoh: Kota Surabaya / Kab. Kediri / Jakarta Selatan"
                           className="made-input mt-1"
                         />
                       </label>
@@ -1176,34 +1308,36 @@ export function CommercialAuthGate({
                         <input
                           value={regProvinsi}
                           onChange={(e) => setRegProvinsi(e.target.value)}
-                          placeholder="Contoh: Jawa Timur / Jawa Barat"
+                          placeholder="Contoh: Jawa Timur / DKI Jakarta"
                           className="made-input mt-1"
                         />
                       </label>
                       <label className="block text-xs font-semibold text-[#333333]">
-                        Dusun / RW / Alamat Lengkap
+                        Kecamatan (Opsional)
+                        <input
+                          value={regKecamatan}
+                          onChange={(e) => setRegKecamatan(e.target.value)}
+                          placeholder="Contoh: Kec. Wates / Kec. Tebet"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333]">
+                        Desa / Kelurahan (Opsional)
+                        <input
+                          value={regVillageName}
+                          onChange={(e) => setRegVillageName(e.target.value)}
+                          placeholder="Contoh: Desa Sukorejo / Kel. Mojoroto"
+                          className="made-input mt-1"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-[#333333] sm:col-span-2">
+                        Alamat Lengkap / Jalan / Dusun (Opsional)
                         <input
                           value={regDusun}
                           onChange={(e) => setRegDusun(e.target.value)}
                           placeholder="Contoh: Jl. Merdeka No. 12 / Dusun Krajan"
                           className="made-input mt-1"
                         />
-                      </label>
-                      <label className="block text-xs font-semibold text-[#333333]">
-                        Sektor Usaha
-                        <select
-                          value={regSector}
-                          onChange={(e) => setRegSector(e.target.value as VillageSectorId)}
-                          className="made-input mt-1"
-                        >
-                          <option value="perdagangan_warung">Perdagangan, Toko &amp; Warung</option>
-                          <option value="olahan_pangan">Olahan Pangan &amp; Kuliner</option>
-                          <option value="pertanian">Pertanian &amp; Perkebunan</option>
-                          <option value="peternakan_perikanan">Peternakan &amp; Perikanan</option>
-                          <option value="kerajinan_konveksi">Kerajinan, Konveksi &amp; Fashion</option>
-                          <option value="jasa_wisata">Jasa, Bengkel &amp; Wisata</option>
-                          <option value="bumdes_koperasi">BUMDes &amp; Koperasi</option>
-                        </select>
                       </label>
                     </div>
                   </div>
