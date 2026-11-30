@@ -319,39 +319,67 @@ export function getDefaultAccountingBlueprint(modelId: BusinessModelId): Account
         },
       };
     case "custom_manufacturing":
-    case "construction_property":
       return {
         incomeCategories: [
-          "Termin DP Proyek & SPK",
-          "Termin Progres Produksi / Lapangan",
+          "Termin DP Proyek & SPK Produksi",
+          "Termin Progres Workshop / Pengiriman",
           "Pelunasan Proyek & BAST",
-          "Jasa Survey & Pemasangan",
+          "Jasa Survei & Pemasangan",
         ],
         expenseCategories: [
-          "Pembelian Bahan Baku (Semen/Besi/Fiberglass/Material)",
-          "Upah Borongan Tukang & Workshop",
-          "Transportasi & Pengiriman Material",
-          "Sewa Scaffolding / Alat Kerja",
-          "Operasional Listrik & Bengkel",
+          "Pembelian Bahan Baku Workshop & Material Produksi",
+          "Upah Borongan Tukang & Operator Produksi",
+          "Transportasi & Pengiriman Hasil Produksi",
+          "Sewa Cetakan / Scaffolding / Alat Kerja",
+          "Operasional Listrik & Workshop",
         ],
-        capitalCategories: ["Modal Proyek & Pembelian Cetakan/Mesin", "Setoran Modal Pemilik"],
+        capitalCategories: ["Modal Proyek & Pembelian Mesin/Cetakan", "Setoran Modal Pemilik"],
         coaAccounts: [
-          { code: "1101", name: "Kas & Bank Proyek", type: "asset" },
-          { code: "1201", name: "Piutang Termin Proyek", type: "asset" },
+          { code: "1101", name: "Kas & Bank Operasional Workshop", type: "asset" },
+          { code: "1201", name: "Piutang Termin SPK & Proyek", type: "asset" },
           { code: "1301", name: "Persediaan Bahan Baku & WIP", type: "asset" },
           { code: "2101", name: "Uang Muka Klien (DP) & Utang Supplier", type: "liability" },
-          { code: "4101", name: "Pendapatan Kontrak Proyek & Fabrikasi", type: "revenue" },
-          { code: "5101", name: "HPP Bahan Baku & Upah Tukang Langsung", type: "cogs" },
-          { code: "6101", name: "Beban Overhead Workshop & Survey", type: "expense" },
+          { code: "4101", name: "Pendapatan Kontrak Produksi Custom", type: "revenue" },
+          { code: "5101", name: "HPP Bahan Baku & Upah Produksi Langsung", type: "cogs" },
+          { code: "6101", name: "Beban Overhead Workshop & Pengiriman", type: "expense" },
         ],
         taxProfile: {
           defaultPpnRate: 0.11,
-          defaultPphLabel:
-            modelId === "construction_property"
-              ? "PPh Final Pasal 4(2) Jasa Konstruksi 2.65%"
-              : "PPh 23 Jasa Fabrikasi/Pemasangan 2%",
-          defaultPphRate: modelId === "construction_property" ? 0.0265 : 0.02,
-          notes: "Sesuaikan faktur termin DP/progres dengan potongan pajak jasa konstruksi/fabrikasi.",
+          defaultPphLabel: "PPh 23 Jasa Fabrikasi/Pemasangan 2%",
+          defaultPphRate: 0.02,
+          notes: "Sesuaikan faktur termin DP/progres dengan potongan pajak jasa fabrikasi/pemasangan.",
+        },
+      };
+    case "construction_property":
+      return {
+        incomeCategories: [
+          "Termin DP Kontrak Proyek / Interior",
+          "Termin Progres Pekerjaan Lapangan",
+          "Pelunasan Proyek & Retensi BAST",
+          "Pendapatan Jasa Desain 3D, DED & Survei",
+        ],
+        expenseCategories: [
+          "Pembelian Material Bangunan & Finishing Interior",
+          "Pembayaran Subkontraktor, Mandor & Tenaga Kerja",
+          "Biaya Pengawasan Lapangan & Transportasi Proyek",
+          "Sewa Peralatan Proyek & K3",
+          "Operasional Studio & Administrasi Proyek",
+        ],
+        capitalCategories: ["Modal Kerja Proyek Konstruksi/Interior", "Setoran Modal Pemilik"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Proyek", type: "asset" },
+          { code: "1201", name: "Piutang Termin & Retensi Proyek", type: "asset" },
+          { code: "1301", name: "Persediaan Material Proyek", type: "asset" },
+          { code: "2101", name: "Uang Muka Pemilik Proyek (DP) & Utang Subkon", type: "liability" },
+          { code: "4101", name: "Pendapatan Kontrak Konstruksi & Interior", type: "revenue" },
+          { code: "5101", name: "HPP Material & Subkontraktor Proyek", type: "cogs" },
+          { code: "6101", name: "Beban Overhead Studio & Pengawasan", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0.11,
+          defaultPphLabel: "PPh Final Pasal 4(2) Jasa Konstruksi 2.65%",
+          defaultPphRate: 0.0265,
+          notes: "Sesuaikan faktur termin DP/progres dengan potongan PPh Final Jasa Konstruksi.",
         },
       };
     case "rental_hospitality":
@@ -386,40 +414,97 @@ export function getDefaultAccountingBlueprint(modelId: BusinessModelId): Account
           notes: "Deposit jaminan dicatat sebagai kewajiban titipan (bukan pendapatan) hingga diselesaikan.",
         },
       };
-    case "clinic_service_booking":
     case "professional_services":
-    case "education_training":
       return {
         incomeCategories: [
-          "Pendapatan Jasa / Layanan Utama",
-          "Pendapatan Paket Membership / Retainer / SPP",
-          "Pendapatan Produk Pendukung / Modul / Obat",
+          "Pendapatan Proyek IT, Software & Implementasi",
+          "Pendapatan Kontrak Retainer & SLA Bulanan",
+          "Pendapatan Jasa Konsultasi, Audit & Legalitas",
+          "Pendapatan Maintenance, Lisensi & Support",
+        ],
+        expenseCategories: [
+          "Honor Tim Ahli, Developer, Konsultan & Subkon",
+          "Langganan Cloud Server, Domain & Lisensi Software",
+          "Sewa Kantor, Internet & Utilitas",
+          "Gaji Staf & Administrasi Perusahaan",
+          "Promosi Digital, Proposal & Akuisisi Klien",
+        ],
+        capitalCategories: ["Modal Awal Perusahaan / Firma", "Investasi Infrastruktur & Riset"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Operasional", type: "asset" },
+          { code: "1201", name: "Piutang Klien & Termin Proyek", type: "asset" },
+          { code: "2101", name: "Pendapatan Diterima di Muka (DP / Retainer)", type: "liability" },
+          { code: "4101", name: "Pendapatan Proyek & Retainer Jasa", type: "revenue" },
+          { code: "5101", name: "Biaya Resource, Cloud & Tenaga Ahli", type: "cogs" },
+          { code: "6101", name: "Beban Operasional & Administrasi Kantor", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0.11,
+          defaultPphLabel: "PPh 23 Jasa Konsultan / IT 2%",
+          defaultPphRate: 0.02,
+          notes: "Jasa konsultasi/IT kepada klien badan usaha umumnya dikenakan pemotongan PPh Pasal 23 sebesar 2%.",
+        },
+      };
+    case "clinic_service_booking":
+      return {
+        incomeCategories: [
+          "Pendapatan Tindakan Medis / Perawatan / Servis",
+          "Pendapatan Paket Member & Terapi Berkala",
+          "Pendapatan Penjualan Obat, Skincare & Sparepart",
           "Biaya Pendaftaran & Konsultasi",
         ],
         expenseCategories: [
-          "Honor Dokter / Konsultan / Pengajar / Terapis",
-          "Pembelian Bahan Habis Pakai / Modul",
-          "Sewa Ruang & Utilitas Kantor/Klinik",
-          "Gaji Staf Administrasi & CS",
-          "Promosi Digital & Branding",
+          "Honor Dokter, Terapis & Teknisi",
+          "Pembelian Obat, Bahan Medis & Sparepart",
+          "Sewa Ruang Klinik / Outlet & Utilitas",
+          "Gaji Staf Administrasi & Front Desk",
+          "Promosi Digital & Program Loyalti",
         ],
-        capitalCategories: ["Modal Awal Klinik/Lembaga/Firma", "Dana Pengembangan Fasilitas"],
+        capitalCategories: ["Modal Awal Klinik / Outlet", "Dana Pengembangan Peralatan Layanan"],
         coaAccounts: [
           { code: "1101", name: "Kas & Bank Operasional", type: "asset" },
-          { code: "1201", name: "Piutang Klien / Pasien / SPP", type: "asset" },
-          { code: "2101", name: "Pendapatan Diterima di Muka (Paket/SPP)", type: "liability" },
-          { code: "4101", name: "Pendapatan Jasa & Retainer", type: "revenue" },
-          { code: "5101", name: "Biaya Tenaga Ahli & Bahan Layanan", type: "cogs" },
-          { code: "6101", name: "Beban Operasional & Utilitas", type: "expense" },
+          { code: "1201", name: "Piutang Pasien / Pelanggan / Klaim", type: "asset" },
+          { code: "2101", name: "Pendapatan Diterima di Muka (Paket Member)", type: "liability" },
+          { code: "4101", name: "Pendapatan Layanan & Tindakan", type: "revenue" },
+          { code: "5101", name: "Biaya Tenaga Medis/Teknisi & Bahan Layanan", type: "cogs" },
+          { code: "6101", name: "Beban Operasional & Utilitas Outlet", type: "expense" },
         ],
         taxProfile: {
-          defaultPpnRate: modelId === "professional_services" ? 0.11 : 0,
-          defaultPphLabel:
-            modelId === "professional_services"
-              ? "PPh 23 Jasa Konsultan 2%"
-              : "Bebas PPN (Jasa Kesehatan/Pendidikan) · PPh 21/Final",
-          defaultPphRate: modelId === "professional_services" ? 0.02 : 0.005,
-          notes: "Jasa medis & pendidikan umumnya dikecualikan dari PPN sesuai ketentuan pajak RI.",
+          defaultPpnRate: 0,
+          defaultPphLabel: "Jasa Kesehatan Bebas PPN · PPh 21/Final",
+          defaultPphRate: 0.005,
+          notes: "Jasa pelayanan kesehatan medis tertentu dikecualikan dari PPN sesuai peraturan perpajakan RI.",
+        },
+      };
+    case "education_training":
+      return {
+        incomeCategories: [
+          "Pendapatan SPP & Iuran Bulanan Siswa",
+          "Pendapatan Uang Pangkal & Registrasi",
+          "Pendapatan Program Kursus, Sertifikasi & Pelatihan",
+          "Pendapatan Buku, Modul & Perlengkapan Belajar",
+        ],
+        expenseCategories: [
+          "Honor Guru, Dosen & Instruktur",
+          "Pengadaan Modul, Buku & Alat Peraga",
+          "Sewa Gedung Kelas & Utilitas",
+          "Gaji Staf Akademik & Administrasi",
+          "Promosi Penerimaan Peserta Didik",
+        ],
+        capitalCategories: ["Modal Awal Lembaga / Yayasan", "Dana Pengembangan Fasilitas Belajar"],
+        coaAccounts: [
+          { code: "1101", name: "Kas & Bank Lembaga", type: "asset" },
+          { code: "1201", name: "Piutang SPP & Biaya Pendidikan", type: "asset" },
+          { code: "2101", name: "Pendapatan SPP Diterima di Muka", type: "liability" },
+          { code: "4101", name: "Pendapatan Pendidikan & Pelatihan", type: "revenue" },
+          { code: "5101", name: "Biaya Pengajar & Bahan Ajar", type: "cogs" },
+          { code: "6101", name: "Beban Operasional & Utilitas Gedung", type: "expense" },
+        ],
+        taxProfile: {
+          defaultPpnRate: 0,
+          defaultPphLabel: "Jasa Pendidikan Bebas PPN · PPh 21/Final",
+          defaultPphRate: 0.005,
+          notes: "Jasa pendidikan formal dan non-formal tertentu dikecualikan dari PPN sesuai ketentuan pajak RI.",
         },
       };
     default:
@@ -529,7 +614,7 @@ export function inferBusinessModelFromText(input: {
   }
 
   if (
-    /\b(notaris|ppat|hukum|law firm|advokat|pengacara|konsultan|akuntan|pajak|tax|software house|it solution|studio digital|web design)\b/i.test(
+    /\b(notaris|ppat|hukum|law firm|advokat|pengacara|konsultan|akuntan|pajak|tax|software house|software|it solution|bidang it|jasa it|layanan it|teknologi informasi|information technology|studio digital|web design|web dev|developer|aplikasi|sistem informasi|saas|cloud|cybersecurity|data analytics|tech)\b/i.test(
       haystack,
     )
   ) {
@@ -920,7 +1005,7 @@ export const BUSINESS_CONTEXT_PROFILES: Record<
         "seo_growth",
       ],
       labelOverrides: {
-        operations_vertical: { label: "Retainer, Perkara & Proyek Jasa", shortLabel: "Retainer/Jasa" },
+        operations_vertical: { label: "Proyek, RAB & Retainer", shortLabel: "Proyek/Jasa" },
         master: { label: "Master Jasa & Klien", shortLabel: "Master" },
         contacts: { label: "Direktori Klien", shortLabel: "Klien" },
       },

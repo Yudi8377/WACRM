@@ -345,7 +345,38 @@ export type CustomJobCategory =
   | "bengkel_las_aluminium"
   | "mebel_custom"
   | "percetakan_konveksi"
-  | "katering_event";
+  | "katering_event"
+  | "it_software_app"
+  | "it_cloud_integration"
+  | "pro_consulting_audit"
+  | "pro_design_architecture"
+  | "pro_managed_sla"
+  | "interior_fitout"
+  | "civil_renovation"
+  | "mep_installation"
+  | "fnb_mealbox_hampers"
+  | "agro_harvest_supply"
+  | "agro_processing"
+  | "b2b_supply_contract"
+  | "b2b_tender"
+  | "retail_preorder"
+  | "retail_hampers";
+
+export type CustomJobVolumeUnit =
+  | "m2"
+  | "m1"
+  | "unit"
+  | "set"
+  | "paket"
+  | "modul"
+  | "hari"
+  | "jam"
+  | "porsi"
+  | "box"
+  | "kg"
+  | "ton"
+  | "karton"
+  | "pcs";
 
 export type CustomJobStage =
   | "survey"
@@ -384,7 +415,7 @@ export interface CustomProductionJob {
   siteLocation: string;
   category: CustomJobCategory;
   volumeQty: number;
-  volumeUnit: "m2" | "m1" | "unit" | "set" | "paket";
+  volumeUnit: CustomJobVolumeUnit;
   unitPriceIdr: number;
   bomItems: BomMaterialLine[];
   laborCostIdr: number; // upah cetak + tukang pasang
@@ -406,6 +437,21 @@ export const CUSTOM_JOB_CATEGORY_LABELS: Record<CustomJobCategory, string> = {
   mebel_custom: "Mebel / Kitchen Set Custom",
   percetakan_konveksi: "Percetakan, Reklame & Konveksi CMT",
   katering_event: "Katering, Dekorasi & Event Custom",
+  it_software_app: "Pengembangan Software / Web & Mobile App",
+  it_cloud_integration: "Implementasi Sistem, Cloud & Integrasi API",
+  pro_consulting_audit: "Konsultasi Bisnis, Audit, Pajak & Legalitas",
+  pro_design_architecture: "Desain UI/UX, Branding & Arsitektur Sistem",
+  pro_managed_sla: "Maintenance, Managed Services & SLA Korporat",
+  interior_fitout: "Desain & Fit-Out Interior (Rumah / Kantor / Kafe)",
+  civil_renovation: "Pembangunan Baru & Renovasi Sipil / Struktur",
+  mep_installation: "Instalasi MEP (Listrik, Plumbing, AC & Tata Udara)",
+  fnb_mealbox_hampers: "Nasi Box, Tumpeng, Coffee Break & Hampers",
+  agro_harvest_supply: "Kontrak Pasokan Komoditas & Hasil Panen",
+  agro_processing: "Pengolahan, Grading & Pengemasan Hasil Tani/Ternak",
+  b2b_supply_contract: "Kontrak Suplai Grosir / Distribusi Multi-Outlet",
+  b2b_tender: "Pengadaan Tender Instansi / Korporat (PO Besar)",
+  retail_preorder: "Pre-Order / Pesanan Khusus Pelanggan",
+  retail_hampers: "Paket Parcel, Hampers & Pengadaan Korporat",
 };
 
 export const CUSTOM_JOB_STAGE_LABELS: Record<CustomJobStage, string> = {
@@ -471,7 +517,11 @@ export function calculateCustomJobTotals(job: {
   };
 }
 
-export function buildDefaultMilestones(rabTotalIdr: number, baseDate?: string): ProjectMilestone[] {
+export function buildDefaultMilestones(
+  rabTotalIdr: number,
+  baseDate?: string,
+  midLabel = "Termin 2 · Progres Pekerjaan / Milestone (40%)",
+): ProjectMilestone[] {
   const start = baseDate || new Date().toISOString().slice(0, 10);
   const dp = Math.round(rabTotalIdr * 0.4);
   const prog = Math.round(rabTotalIdr * 0.4);
@@ -489,7 +539,7 @@ export function buildDefaultMilestones(rabTotalIdr: number, baseDate?: string): 
     },
     {
       id: `ms-prog-${Date.now() + 1}`,
-      label: "Termin 2 · Progres Produksi / Kirim (40%)",
+      label: midLabel,
       percentage: 40,
       amountIdr: prog,
       dueDate: start,
@@ -721,18 +771,39 @@ export function renderMediaInvoicePrintHtml(
 </body></html>`;
 }
 
+export interface CustomJobPrintLabelsOverride {
+  rabTitle?: string;
+  spkTitle?: string;
+  bastTitle?: string;
+  locationLabel?: string;
+  bomSectionTitle?: string;
+  bomColLabel?: string;
+  laborLabel?: string;
+  overheadLabel?: string;
+  stageLabel?: string;
+}
+
 export function renderCustomJobRabSpkPrintHtml(
   job: CustomProductionJob,
   store: StoreBusinessProfile,
   docType: "rab" | "spk" | "bast" = "rab",
+  labels?: CustomJobPrintLabelsOverride,
 ): string {
   const t = calculateCustomJobTotals(job);
-  const company = escapeHtml(store.businessName || "Workshop Produksi Custom");
+  const company = escapeHtml(store.businessName || "Perusahaan Pelaksana");
   const titleMap = {
-    rab: "PENAWARAN HARGA / RAB PROYEK CUSTOM",
-    spk: "SURAT PERINTAH KERJA (SPK) & BOM PRODUKSI",
-    bast: "BERITA ACARA SERAH TERIMA PEKERJAAN (BAST)",
+    rab: labels?.rabTitle || "PENAWARAN HARGA / RAB PROYEK",
+    spk: labels?.spkTitle || "SURAT PERINTAH KERJA (SPK) & RINCIAN BIAYA",
+    bast: labels?.bastTitle || "BERITA ACARA SERAH TERIMA PEKERJAAN (BAST)",
   };
+  const locationLabel = escapeHtml(labels?.locationLabel || "Lokasi / Lingkup Proyek");
+  const bomSectionTitle = escapeHtml(
+    labels?.bomSectionTitle || "Rincian Komponen Biaya & Estimasi HPP (Internal)",
+  );
+  const bomColLabel = escapeHtml(labels?.bomColLabel || "Komponen / Item Biaya");
+  const laborLabel = escapeHtml(labels?.laborLabel || "Biaya Tim Pelaksana / Tenaga Kerja");
+  const overheadLabel = escapeHtml(labels?.overheadLabel || "Biaya Operasional / Overhead");
+  const stageText = escapeHtml(labels?.stageLabel || CUSTOM_JOB_STAGE_LABELS[job.stage]);
   return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8" /><title>${titleMap[docType]} ${escapeHtml(job.spkCode)}</title>
 <style>
@@ -754,18 +825,18 @@ export function renderCustomJobRabSpkPrintHtml(
     </div>
     <div style="text-align:right">
       <div style="font-size:15px;font-weight:bold">${titleMap[docType]}</div>
-      <div>No. SPK/Proyek: <strong>${escapeHtml(job.spkCode)}</strong></div>
+      <div>No. Dokumen: <strong>${escapeHtml(job.spkCode)}</strong></div>
       <div>Target Selesai: ${escapeHtml(job.targetFinishDate || "-")}</div>
-      <div>Progres: <strong>${job.progressPct}% (${escapeHtml(CUSTOM_JOB_STAGE_LABELS[job.stage])})</strong></div>
+      <div>Progres: <strong>${job.progressPct}% (${stageText})</strong></div>
     </div>
   </div>
   <p style="margin-top:12px">
     <strong>Proyek:</strong> ${escapeHtml(job.projectName)} (${escapeHtml(CUSTOM_JOB_CATEGORY_LABELS[job.category])})<br/>
     <strong>Klien / Pemilik:</strong> ${escapeHtml(job.clientName)} (${escapeHtml(job.clientWhatsapp || "-")})<br/>
-    <strong>Lokasi Pemasangan:</strong> ${escapeHtml(job.siteLocation || "-")}
+    <strong>${locationLabel}:</strong> ${escapeHtml(job.siteLocation || "-")}
   </p>
   <table>
-    <thead><tr><th>Item Pekerjaan</th><th class="num">Volume</th><th class="num">Harga Satuan</th><th class="num">Total RAB</th></tr></thead>
+    <thead><tr><th>Item Pekerjaan</th><th class="num">Volume / Qty</th><th class="num">Harga Satuan</th><th class="num">Total RAB</th></tr></thead>
     <tbody>
       <tr class="total">
         <td>${escapeHtml(job.projectName)} — ${escapeHtml(CUSTOM_JOB_CATEGORY_LABELS[job.category])}</td>
@@ -776,18 +847,18 @@ export function renderCustomJobRabSpkPrintHtml(
     </tbody>
   </table>
   ${
-    docType === "spk" && job.bomItems.length > 0
-      ? `<h3>Rincian BOM Bahan Baku &amp; Estimasi HPP (Internal Produksi)</h3>
-      <table><thead><tr><th>Bahan Baku</th><th class="num">Qty</th><th>Satuan</th><th class="num">Harga Satuan</th><th class="num">Subtotal</th></tr></thead><tbody>
+    docType === "spk" && (job.bomItems.length > 0 || t.laborCostIdr > 0 || t.overheadCostIdr > 0)
+      ? `<h3>${bomSectionTitle}</h3>
+      <table><thead><tr><th>${bomColLabel}</th><th class="num">Qty</th><th>Satuan</th><th class="num">Harga Satuan</th><th class="num">Subtotal</th></tr></thead><tbody>
       ${job.bomItems
         .map(
           (b) =>
             `<tr><td>${escapeHtml(b.materialName)}</td><td class="num">${b.qty}</td><td>${escapeHtml(b.unit)}</td><td class="num">${formatIdr(b.unitCostIdr)}</td><td class="num">${formatIdr(Math.round(b.qty * b.unitCostIdr))}</td></tr>`,
         )
         .join("")}
-      <tr><td colspan="4" class="num">Upah Tukang &amp; Pemasangan</td><td class="num">${formatIdr(t.laborCostIdr)}</td></tr>
-      <tr><td colspan="4" class="num">Biaya Angkut / Alat / Overhead</td><td class="num">${formatIdr(t.overheadCostIdr)}</td></tr>
-      <tr class="total"><td colspan="4" class="num">Total Estimasi HPP Proyek (Margin ${t.marginPct}%)</td><td class="num">${formatIdr(t.totalHppIdr)}</td></tr>
+      <tr><td colspan="4" class="num">${laborLabel}</td><td class="num">${formatIdr(t.laborCostIdr)}</td></tr>
+      <tr><td colspan="4" class="num">${overheadLabel}</td><td class="num">${formatIdr(t.overheadCostIdr)}</td></tr>
+      <tr class="total"><td colspan="4" class="num">Total Estimasi HPP / Biaya Proyek (Margin ${t.marginPct}%)</td><td class="num">${formatIdr(t.totalHppIdr)}</td></tr>
       </tbody></table>`
       : ""
   }

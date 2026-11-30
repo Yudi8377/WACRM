@@ -74,7 +74,6 @@ import type { WorkspaceAdapter, WorkspaceSnapshot } from "@/lib/workspace-adapte
 import { notifyAndroid } from "@/components/pwa-register";
 import { AiAgentsView } from "@/components/ai-agents-view";
 import { AiCompanion } from "@/components/ai-companion";
-import { PublisherHqSupportChat } from "@/components/publisher-hq-support-chat";
 import { PosView } from "@/components/pos-view";
 import { ErpView } from "@/components/erp-view";
 import { AccountingView } from "@/components/accounting-view";
@@ -107,8 +106,8 @@ const NAV_ITEMS: Array<{
   { id: "master", label: "Master Data", shortLabel: "Master", icon: Database, group: "core" },
   {
     id: "operations_vertical",
-    label: "Proyek, Jasa & Media",
-    shortLabel: "Proyek/Media",
+    label: "Pesanan Khusus & Layanan",
+    shortLabel: "PO/Layanan",
     icon: ClipboardList,
     group: "core",
   },
@@ -152,7 +151,6 @@ export function WorkspaceApp({
   const activeAccountEmail = commercialUser?.email ?? accountEmail ?? null;
   const [licenseRevision, setLicenseRevision] = useState(0);
   const [companionOpenSignal, setCompanionOpenSignal] = useState(0);
-  const [hqSupportOpen, setHqSupportOpen] = useState(false);
   const [compactMode, setCompactMode] = useState(false);
   const [showAllModules, setShowAllModules] = useState(false);
   const [blueprintRevision, setBlueprintRevision] = useState(0);
@@ -861,15 +859,6 @@ export function WorkspaceApp({
                   ? `${businessContext.shortLabel} · FULL`
                   : businessContext.shortLabel}
             </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setHqSupportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-50 px-2.5 py-1.5 font-heading text-xs font-bold text-cyan-800 transition hover:bg-cyan-100"
-            title="Chat Resmi Publisher HQ (Multi-Agent AI Auto-Reply 24/7 — Instalasi, Form & Hak Klien)"
-          >
-            <Bot className="h-3.5 w-3.5 text-cyan-700" />
-            <span className="hidden sm:inline">Bantuan HQ AI</span>
           </button>
           <button
             type="button"
@@ -1731,20 +1720,6 @@ export function WorkspaceApp({
           externalOpenSignal={companionOpenSignal}
         />
       )}
-
-      {/* DIRECT PUBLISHER HQ MULTI-AGENT AI SUPPORT CHAT (24/7 AUTO-REPLY) */}
-      <PublisherHqSupportChat
-        open={hqSupportOpen}
-        onClose={() => setHqSupportOpen(false)}
-        email={commercialUser?.email}
-        clientName={commercialUser?.displayName}
-        companyName={storeProfile.businessName || commercialUser?.businessName}
-        whatsapp={commercialUser?.phone || storeProfile.phone}
-        editionId={editionId}
-        licenseStatus={commercialUser?.hasPaidLicense ? "active" : commercialUser?.trialEndsAt ? "trial" : "free_umkm"}
-        licenseKey={commercialUser?.licenseKey ?? null}
-        expiresAt={commercialUser?.trialEndsAt ?? null}
-      />
 
       {/* TOAST */}
       {toast && (

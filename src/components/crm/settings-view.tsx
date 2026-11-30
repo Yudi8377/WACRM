@@ -806,7 +806,7 @@ export function SettingsView({
                 <input
                   value={businessTagline}
                   onChange={(e) => setBusinessTagline(e.target.value)}
-                  placeholder="Contoh: Media Siber & Berita / Produksi GRC Custom / Toko Retail"
+                  placeholder="Contoh: Solusi IT & Software / Jasa Konsultan / Toko Retail / Manufaktur"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-normal text-slate-900 focus:border-emerald-500 focus:outline-none"
                 />
               </label>

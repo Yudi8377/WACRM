@@ -38,10 +38,7 @@ import {
   calculateMediaOrderTotals,
   computeVerticalOperationsKpis,
   CUSTOM_JOB_CATEGORY_LABELS,
-  CUSTOM_JOB_STAGE_LABELS,
   getVerticalBlueprint,
-  GRC_KERAWANGAN_BOM_PRESET,
-  GRC_LISTPLANK_BOM_PRESET,
   loadVerticalOperationsState,
   MEDIA_PACKAGE_LABELS,
   MEDIA_STATUS_LABELS,
@@ -62,8 +59,12 @@ import {
   type ServiceRetainerBooking,
   type VerticalOperationsState,
 } from "@/lib/vertical-operations";
+import {
+  getSectorOperationsUiProfile,
+  type OperationsSubTab,
+} from "@/lib/vertical-operations-profiles";
 
-type SubTab = "media" | "production" | "services" | "blueprints";
+type SubTab = OperationsSubTab;
 
 function openPrintHtml(html: string) {
   if (typeof window === "undefined") return;
@@ -118,8 +119,17 @@ export function VerticalOperationsView({
     () => getVerticalBlueprint(resolvedContext.modelId),
     [resolvedContext.modelId],
   );
+  const activeSubSectorCode =
+    provisionedPack?.templateCode || storeProfile.businessSubSectorCode || undefined;
+  const sectorProfile = useMemo(
+    () => getSectorOperationsUiProfile(resolvedContext.modelId, activeSubSectorCode),
+    [resolvedContext.modelId, activeSubSectorCode],
+  );
+  const projUi = sectorProfile.projectTab;
+  const svcUi = sectorProfile.serviceTab;
+  const mediaUi = sectorProfile.mediaTab;
 
-  const [subTab, setSubTab] = useState<SubTab>(activeBlueprint.defaultSubTab);
+  const [subTab, setSubTab] = useState<SubTab>(sectorProfile.defaultSubTab);
   const [opsState, setOpsState] = useState<VerticalOperationsState>(() =>
     loadVerticalOperationsState(tenantId),
   );
@@ -128,6 +138,12 @@ export function VerticalOperationsView({
   useEffect(() => {
     setOpsState(loadVerticalOperationsState(tenantId));
   }, [tenantId]);
+
+  useEffect(() => {
+    setSubTab((current) =>
+      sectorProfile.visibleTabs.includes(current) ? current : sectorProfile.defaultSubTab,
+    );
+  }, [sectorProfile.modelId, sectorProfile.defaultSubTab, sectorProfile.visibleTabs]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -157,27 +173,27 @@ export function VerticalOperationsView({
     startDate: todayStr,
     endDate: todayStr,
     publishCount: 1,
-    contractDppIdr: 2_500_000,
+    contractDppIdr: 0,
     applyPpn11: false,
     applyPph23: true,
-    contributorFeeIdr: 350_000,
+    contributorFeeIdr: 0,
     proofUrl: "",
     notes: "",
   });
 
-  // ---- PRODUCTION JOB MODAL STATE ----
+  // ---- PRODUCTION / PROJECT MODAL STATE (100% SECTOR-AWARE & CLEAN DEFAULTS) ----
   const [jobModalOpen, setJobModalOpen] = useState(false);
   const [jobForm, setJobForm] = useState({
     projectName: "",
     clientName: "",
     clientWhatsapp: "",
     siteLocation: "",
-    category: "grc_kerawangan" as CustomJobCategory,
-    volumeQty: 25,
-    volumeUnit: "m2" as CustomProductionJob["volumeUnit"],
-    unitPriceIdr: 450_000,
-    laborCostIdr: 3_200_000,
-    overheadCostIdr: 750_000,
+    category: projUi.categories[0]?.value ?? ("it_software_app" as CustomJobCategory),
+    volumeQty: 1,
+    volumeUnit: projUi.units[0]?.value ?? ("paket" as CustomProductionJob["volumeUnit"]),
+    unitPriceIdr: 0,
+    laborCostIdr: 0,
+    overheadCostIdr: 0,
     targetFinishDate: todayStr,
     notes: "",
   });
@@ -185,24 +201,65 @@ export function VerticalOperationsView({
   const [newBomRow, setNewBomRow] = useState({
     materialName: "",
     qty: 1,
-    unit: "sak",
-    unitCostIdr: 68_000,
+    unit: projUi.costItemUnitDefault,
+    unitCostIdr: 0,
   });
 
-  // ---- SERVICE / RETAINER / RENTAL MODAL STATE ----
+  const openJobModal = () => {
+    setJobForm({
+      projectName: "",
+      clientName: "",
+      clientWhatsapp: "",
+      siteLocation: "",
+      category: projUi.categories[0]?.value ?? ("it_software_app" as CustomJobCategory),
+      volumeQty: 1,
+      volumeUnit: projUi.units[0]?.value ?? ("paket" as CustomProductionJob["volumeUnit"]),
+      unitPriceIdr: 0,
+      laborCostIdr: 0,
+      overheadCostIdr: 0,
+      targetFinishDate: todayStr,
+      notes: "",
+    });
+    setJobBomItems([]);
+    setNewBomRow({
+      materialName: "",
+      qty: 1,
+      unit: projUi.costItemUnitDefault,
+      unitCostIdr: 0,
+    });
+    setJobModalOpen(true);
+  };
+
+  // ---- SERVICE / RETAINER / RENTAL MODAL STATE (100% SECTOR-AWARE & CLEAN DEFAULTS) ----
   const [svcModalOpen, setSvcModalOpen] = useState(false);
   const [svcForm, setSvcForm] = useState({
-    type: "retainer_bulanan" as ServiceBookingType,
+    type: svcUi.allowedTypes[0]?.value ?? ("retainer_bulanan" as ServiceBookingType),
     customerName: "",
     customerWhatsapp: "",
     serviceTitle: "",
     assetOrUnitRef: "",
     startDate: todayStr,
     endDate: todayStr,
-    feeIdr: 1_500_000,
+    feeIdr: 0,
     depositIdr: 0,
     notes: "",
   });
+
+  const openServiceModal = () => {
+    setSvcForm({
+      type: svcUi.allowedTypes[0]?.value ?? ("retainer_bulanan" as ServiceBookingType),
+      customerName: "",
+      customerWhatsapp: "",
+      serviceTitle: "",
+      assetOrUnitRef: "",
+      startDate: todayStr,
+      endDate: todayStr,
+      feeIdr: 0,
+      depositIdr: 0,
+      notes: "",
+    });
+    setSvcModalOpen(true);
+  };
 
   // ---- HANDLERS: MEDIA ----
   const handleCreateMediaOrder = (e: React.FormEvent) => {
@@ -274,7 +331,7 @@ export function VerticalOperationsView({
     showToast(`Order ${order.orderCode} ditandai Lunas & diposting ke Akuntansi PSAK.`);
   };
 
-  // ---- HANDLERS: PRODUCTION / GRC / CUSTOM ----
+  // ---- HANDLERS: PROJECT / PRODUCTION ----
   const handleAddBomRow = () => {
     if (!newBomRow.materialName.trim()) return;
     setJobBomItems((prev) => [
@@ -283,11 +340,16 @@ export function VerticalOperationsView({
         id: `bom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         materialName: newBomRow.materialName.trim(),
         qty: Math.max(0.1, Number(newBomRow.qty) || 1),
-        unit: newBomRow.unit.trim() || "pcs",
+        unit: newBomRow.unit.trim() || projUi.costItemUnitDefault || "paket",
         unitCostIdr: Math.max(0, Number(newBomRow.unitCostIdr) || 0),
       },
     ]);
-    setNewBomRow({ materialName: "", qty: 1, unit: "sak", unitCostIdr: 50_000 });
+    setNewBomRow({
+      materialName: "",
+      qty: 1,
+      unit: projUi.costItemUnitDefault,
+      unitCostIdr: 0,
+    });
   };
 
   const applyBomPreset = (preset: Array<Omit<BomMaterialLine, "id">>, label: string) => {
@@ -297,13 +359,13 @@ export function VerticalOperationsView({
         id: `bom-preset-${Date.now()}-${idx}`,
       })),
     );
-    showToast(`Template BOM "${label}" dimasukkan. Silakan sesuaikan qty/harga sesuai proyek.`);
+    showToast(`Template biaya "${label}" dimasukkan. Silakan sesuaikan qty/harga sesuai proyek.`);
   };
 
   const handleCreateCustomJob = (e: React.FormEvent) => {
     e.preventDefault();
     if (!jobForm.projectName.trim() || !jobForm.clientName.trim()) return;
-    const spkCode = `SPK-${new Date().toISOString().slice(2, 7).replace("-", "")}-${String(
+    const spkCode = `${projUi.codePrefix}-${new Date().toISOString().slice(2, 7).replace("-", "")}-${String(
       opsState.productionJobs.length + 1,
     ).padStart(3, "0")}`;
     const rabTotal = Math.round((Number(jobForm.volumeQty) || 0) * (Number(jobForm.unitPriceIdr) || 0));
@@ -324,22 +386,14 @@ export function VerticalOperationsView({
       stage: "rab_quotation",
       progressPct: 15,
       targetFinishDate: jobForm.targetFinishDate,
-      milestones: buildDefaultMilestones(rabTotal, todayStr),
+      milestones: buildDefaultMilestones(rabTotal, todayStr, projUi.midMilestoneLabel),
       notes: jobForm.notes.trim(),
       createdAt: new Date().toISOString(),
     };
     commitState((prev) => ({ ...prev, productionJobs: [job, ...prev.productionJobs] }));
     setJobModalOpen(false);
     setJobBomItems([]);
-    setJobForm((prev) => ({
-      ...prev,
-      projectName: "",
-      clientName: "",
-      clientWhatsapp: "",
-      siteLocation: "",
-      notes: "",
-    }));
-    showToast(`SPK & RAB ${spkCode} (${formatIdr(rabTotal)}) berhasil dibuat.`);
+    showToast(`${spkCode} (${formatIdr(rabTotal)}) berhasil disimpan.`);
   };
 
   const handlePayMilestone = async (job: CustomProductionJob, milestoneId: string) => {
@@ -348,7 +402,7 @@ export function VerticalOperationsView({
     await onCreateAccountingEntry({
       entryDate: todayStr,
       kind: "income",
-      categoryName: "Pendapatan Termin Proyek / Produksi Custom",
+      categoryName: projUi.accountingIncomeCategory,
       amount: ms.amountIdr,
       description: `${job.spkCode} · ${ms.label} — ${job.projectName} (${job.clientName})`,
     });
@@ -376,19 +430,19 @@ export function VerticalOperationsView({
   const handlePostJobHppExpense = async (job: CustomProductionJob) => {
     const totals = calculateCustomJobTotals(job);
     if (totals.totalHppIdr <= 0) {
-      showToast("Isi BOM bahan baku / upah tukang terlebih dahulu.");
+      showToast("Isi rincian komponen biaya atau biaya tim terlebih dahulu.");
       return;
     }
     await onCreateAccountingEntry({
       entryDate: todayStr,
       kind: "expense",
-      categoryName: "HPP Bahan Baku & Upah Produksi Proyek",
+      categoryName: projUi.accountingHppCategory,
       amount: totals.totalHppIdr,
-      description: `HPP ${job.spkCode} · ${job.projectName} (Bahan ${formatIdr(
+      description: `Biaya Proyek ${job.spkCode} · ${job.projectName} (Komponen ${formatIdr(
         totals.materialCostIdr,
-      )} + Upah ${formatIdr(totals.laborCostIdr)} + Overhead ${formatIdr(totals.overheadCostIdr)})`,
+      )} + Tim ${formatIdr(totals.laborCostIdr)} + Operasional ${formatIdr(totals.overheadCostIdr)})`,
     });
-    showToast(`HPP Proyek ${job.spkCode} (${formatIdr(totals.totalHppIdr)}) diposting ke Akuntansi.`);
+    showToast(`Beban Proyek ${job.spkCode} (${formatIdr(totals.totalHppIdr)}) diposting ke Akuntansi.`);
   };
 
   // ---- HANDLERS: SERVICE / RETAINER / BOOKING / RENTAL ----
@@ -469,22 +523,18 @@ export function VerticalOperationsView({
         </div>
       )}
 
-      {/* HEADER */}
+      {/* HEADER — 100% ADAPTIVE TO ACTIVE BUSINESS SECTOR */}
       <div className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 text-white shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/20 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-indigo-200">
-              <Sparkles className="h-3.5 w-3.5" /> Multi-Industry Operations OS · 12 Sektor Usaha
+              <Sparkles className="h-3.5 w-3.5" /> {sectorProfile.headerBadge}
             </div>
             <h2 className="mt-2 text-lg font-black tracking-tight sm:text-xl">
-              Proyek, Jasa, Media &amp; Produksi Custom
+              {sectorProfile.headerTitle}
             </h2>
             <p className="mt-1 max-w-3xl text-xs text-slate-300">
-              Dirancang khusus untuk usaha <strong>non-retail / tanpa stok toko</strong> maupun{" "}
-              <strong>produksi custom (Make-to-Order)</strong>: Perusahaan Media/Cybermedia (iklan,
-              advertorial, MOU instansi &amp; PPh 23), Produksi GRC/Kerawangan/Listplank/Konstruksi
-              (RAB, BOM bahan baku, SPK, termin &amp; BAST), hingga Jasa Profesional, Klinik,
-              Bengkel, Rental, Pendidikan &amp; Travel.
+              {sectorProfile.headerSubtitle}
             </p>
           </div>
           <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs">
@@ -497,7 +547,7 @@ export function VerticalOperationsView({
               onClick={() => setSubTab("blueprints")}
               className="mt-1 text-[11px] font-bold text-amber-300 underline hover:text-amber-200"
             >
-              Ubah / Lihat 12 Sektor →
+              Profil Sektor Usaha →
             </button>
           </div>
         </div>
@@ -557,36 +607,44 @@ export function VerticalOperationsView({
           )}
         </div>
 
-        {/* KPI STRIP */}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <div className="text-[10px] font-bold uppercase text-sky-300">Order Media &amp; MOU</div>
-            <div className="mt-1 text-lg font-black">{kpis.mediaCount} order</div>
-            <div className="text-[11px] text-slate-300">
-              Nilai: {formatIdr(kpis.mediaPipelineIdr)}
+        {/* KPI STRIP — ONLY SHOW KPIs RELEVANT TO ACTIVE SECTOR */}
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {sectorProfile.visibleTabs.includes("media") && (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <div className="text-[10px] font-bold uppercase text-sky-300">
+                {sectorProfile.kpiLabels.mediaTitle}
+              </div>
+              <div className="mt-1 text-lg font-black">{kpis.mediaCount} order</div>
+              <div className="text-[11px] text-slate-300">
+                Nilai: {formatIdr(kpis.mediaPipelineIdr)}
+              </div>
             </div>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <div className="text-[10px] font-bold uppercase text-amber-300">
-              Proyek Custom &amp; SPK (GRC/Las/Konstruksi)
+          )}
+          {sectorProfile.visibleTabs.includes("production") && (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <div className="text-[10px] font-bold uppercase text-amber-300">
+                {sectorProfile.kpiLabels.productionTitle}
+              </div>
+              <div className="mt-1 text-lg font-black">{kpis.projectCount} proyek</div>
+              <div className="text-[11px] text-slate-300">
+                Nilai: {formatIdr(kpis.projectValueIdr)}
+              </div>
             </div>
-            <div className="mt-1 text-lg font-black">{kpis.projectCount} proyek</div>
-            <div className="text-[11px] text-slate-300">
-              RAB: {formatIdr(kpis.projectValueIdr)}
+          )}
+          {sectorProfile.visibleTabs.includes("services") && (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <div className="text-[10px] font-bold uppercase text-indigo-300">
+                {sectorProfile.kpiLabels.servicesTitle}
+              </div>
+              <div className="mt-1 text-lg font-black">{kpis.serviceCount} layanan</div>
+              <div className="text-[11px] text-slate-300">
+                Nilai: {formatIdr(kpis.serviceValueIdr)}
+              </div>
             </div>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <div className="text-[10px] font-bold uppercase text-indigo-300">
-              Jasa, Retainer, Booking &amp; Sewa
-            </div>
-            <div className="mt-1 text-lg font-black">{kpis.serviceCount} layanan</div>
-            <div className="text-[11px] text-slate-300">
-              Nilai: {formatIdr(kpis.serviceValueIdr)}
-            </div>
-          </div>
+          )}
           <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 p-3">
             <div className="text-[10px] font-bold uppercase text-emerald-300">
-              Total Sudah Tertagih / Lunas
+              {sectorProfile.kpiLabels.collectedTitle}
             </div>
             <div className="mt-1 text-lg font-black text-emerald-200">
               {formatIdr(kpis.totalCollectedIdr)}
@@ -598,48 +656,56 @@ export function VerticalOperationsView({
         </div>
       </div>
 
-      {/* SUB-TABS */}
+      {/* SUB-TABS — STRICTLY FILTERED TO ACTIVE SECTOR */}
       <div className="flex flex-wrap gap-2">
-        {[
-          {
-            id: "media" as SubTab,
-            label: `Media, Iklan & MOU (${opsState.mediaOrders.length})`,
-            icon: Newspaper,
-          },
-          {
-            id: "production" as SubTab,
-            label: `Produksi Custom, RAB & SPK (${opsState.productionJobs.length})`,
-            icon: Hammer,
-          },
-          {
-            id: "services" as SubTab,
-            label: `Jasa, Retainer, Booking & Sewa (${opsState.serviceBookings.length})`,
-            icon: CalendarClock,
-          },
-          {
-            id: "blueprints" as SubTab,
-            label: `Panduan 12 Sektor Usaha`,
-            icon: Compass,
-          },
-        ].map((t) => {
-          const Icon = t.icon;
-          const active = subTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition ${
-                active
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
+        {(
+          [
+            {
+              id: "media" as SubTab,
+              label: `${mediaUi.tabLabel} (${opsState.mediaOrders.length})`,
+              icon: Newspaper,
+            },
+            {
+              id: "services" as SubTab,
+              label: `${svcUi.tabLabel} (${opsState.serviceBookings.length})`,
+              icon: CalendarClock,
+            },
+            {
+              id: "production" as SubTab,
+              label: `${projUi.tabLabel} (${opsState.productionJobs.length})`,
+              icon: resolvedContext.modelId === "professional_services" ? Briefcase : Hammer,
+            },
+            {
+              id: "blueprints" as SubTab,
+              label: `Profil Sektor Usaha`,
+              icon: Compass,
+            },
+          ] as const
+        )
+          .filter((t) => sectorProfile.visibleTabs.includes(t.id))
+          .sort(
+            (a, b) =>
+              sectorProfile.visibleTabs.indexOf(a.id) - sectorProfile.visibleTabs.indexOf(b.id),
+          )
+          .map((t) => {
+            const Icon = t.icon;
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition ${
+                  active
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
       </div>
 
       {/* ================================================================= */}
@@ -834,34 +900,33 @@ export function VerticalOperationsView({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                Produksi Custom, RAB m²/m¹, BOM Bahan Baku, SPK, Termin &amp; BAST
+                {projUi.sectionTitle}
               </h3>
               <p className="text-xs text-slate-500">
-                Dirancang untuk produksi GRC (Kerawangan, Listplank, Kubah, Ornamen), Kontraktor,
-                Interior, Bengkel Las/Aluminium, Mebel Custom &amp; Percetakan. Hitung HPP bahan
-                baku + upah tukang, pantau progres cetak/curing/pasang, dan tagih per termin DP →
-                Pelunasan.
+                {projUi.sectionSubtitle}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setJobModalOpen(true)}
+              onClick={openJobModal}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-amber-500"
             >
-              <Plus className="h-4 w-4" /> Buat SPK &amp; RAB Proyek Custom
+              <Plus className="h-4 w-4" /> {projUi.ctaButtonLabel.replace(/^\+\s*/, "")}
             </button>
           </div>
 
           {opsState.productionJobs.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-              <Hammer className="mx-auto h-10 w-10 text-amber-500" />
+              {resolvedContext.modelId === "professional_services" ? (
+                <Briefcase className="mx-auto h-10 w-10 text-indigo-500" />
+              ) : (
+                <Hammer className="mx-auto h-10 w-10 text-amber-500" />
+              )}
               <h4 className="mt-3 text-sm font-extrabold text-slate-900">
-                Belum Ada Proyek / SPK Produksi Custom
+                {projUi.emptyTitle}
               </h4>
               <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
-                Klik <strong>+ Buat SPK &amp; RAB Proyek Custom</strong> untuk menghitung RAB per m²
-                / m¹, menyusun BOM bahan (tersedia preset GRC Kerawangan &amp; Listplank 1-klik),
-                mencetak SPK &amp; BAST, serta mengelola termin pembayaran.
+                {projUi.emptySubtitle}
               </p>
             </div>
           ) : (
@@ -891,7 +956,7 @@ export function VerticalOperationsView({
                         </h4>
                         <div className="text-xs text-slate-600">
                           Klien: <strong>{job.clientName}</strong>{" "}
-                          {job.clientWhatsapp ? `(${job.clientWhatsapp})` : ""} · Lokasi:{" "}
+                          {job.clientWhatsapp ? `(${job.clientWhatsapp})` : ""} · {projUi.locationLabel}:{" "}
                           <strong>{job.siteLocation || "-"}</strong> · Target Selesai:{" "}
                           {job.targetFinishDate}
                         </div>
@@ -899,19 +964,19 @@ export function VerticalOperationsView({
 
                       <div className="text-right">
                         <div className="text-[10px] font-bold uppercase text-slate-400">
-                          Nilai Kontrak RAB
+                          {projUi.totalRabLabel}
                         </div>
                         <div className="text-base font-black text-slate-900">
                           {formatIdr(t.rabTotalIdr)}
                         </div>
                         <div className="text-[11px] text-slate-600">
-                          HPP: {formatIdr(t.totalHppIdr)} ·{" "}
+                          Biaya/HPP: {formatIdr(t.totalHppIdr)} ·{" "}
                           <strong
                             className={
                               t.estimatedProfitIdr >= 0 ? "text-emerald-700" : "text-rose-600"
                             }
                           >
-                            Est. Laba {formatIdr(t.estimatedProfitIdr)} ({t.marginPct}%)
+                            Est. Margin {formatIdr(t.estimatedProfitIdr)} ({t.marginPct}%)
                           </strong>
                         </div>
                       </div>
@@ -921,7 +986,7 @@ export function VerticalOperationsView({
                     <div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 md:grid-cols-2">
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-slate-500">
-                          Tahap Produksi &amp; Pemasangan
+                          {projUi.stageSectionLabel}
                         </label>
                         <select
                           value={job.stage}
@@ -936,7 +1001,7 @@ export function VerticalOperationsView({
                           }}
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
                         >
-                          {Object.entries(CUSTOM_JOB_STAGE_LABELS).map(([k, v]) => (
+                          {Object.entries(projUi.stageLabels).map(([k, v]) => (
                             <option key={k} value={k}>
                               {v}
                             </option>
@@ -945,7 +1010,7 @@ export function VerticalOperationsView({
                       </div>
                       <div>
                         <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
-                          <span>Progres Fisik Lapangan</span>
+                          <span>{projUi.progressLabel}</span>
                           <span className="text-indigo-700">{job.progressPct}%</span>
                         </div>
                         <input
@@ -1016,36 +1081,51 @@ export function VerticalOperationsView({
                         <button
                           type="button"
                           onClick={() =>
-                            openPrintHtml(renderCustomJobRabSpkPrintHtml(job, storeProfile, "rab"))
+                            openPrintHtml(
+                              renderCustomJobRabSpkPrintHtml(job, storeProfile, "rab", {
+                                ...projUi.printLabels,
+                                stageLabel: projUi.stageLabels[job.stage],
+                              }),
+                            )
                           }
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
                         >
-                          <Printer className="h-3.5 w-3.5" /> Cetak RAB
+                          <Printer className="h-3.5 w-3.5" /> {projUi.printLabels.rabButtonLabel}
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            openPrintHtml(renderCustomJobRabSpkPrintHtml(job, storeProfile, "spk"))
+                            openPrintHtml(
+                              renderCustomJobRabSpkPrintHtml(job, storeProfile, "spk", {
+                                ...projUi.printLabels,
+                                stageLabel: projUi.stageLabels[job.stage],
+                              }),
+                            )
                           }
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-800 hover:bg-amber-100"
                         >
-                          <Hammer className="h-3.5 w-3.5" /> Cetak SPK + BOM
+                          <FileCheck2 className="h-3.5 w-3.5" /> {projUi.printLabels.spkButtonLabel}
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            openPrintHtml(renderCustomJobRabSpkPrintHtml(job, storeProfile, "bast"))
+                            openPrintHtml(
+                              renderCustomJobRabSpkPrintHtml(job, storeProfile, "bast", {
+                                ...projUi.printLabels,
+                                stageLabel: projUi.stageLabels[job.stage],
+                              }),
+                            )
                           }
                           className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 font-bold text-indigo-800 hover:bg-indigo-100"
                         >
-                          <FileCheck2 className="h-3.5 w-3.5" /> Cetak BAST
+                          <FileCheck2 className="h-3.5 w-3.5" /> {projUi.printLabels.bastButtonLabel}
                         </button>
                         <button
                           type="button"
                           onClick={() => void handlePostJobHppExpense(job)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100"
                         >
-                          <BookOpenCheck className="h-3.5 w-3.5" /> Catat Beban HPP ({formatIdr(t.totalHppIdr)})
+                          <BookOpenCheck className="h-3.5 w-3.5" /> Catat Beban Biaya ({formatIdr(t.totalHppIdr)})
                         </button>
                       </div>
 
@@ -1055,8 +1135,8 @@ export function VerticalOperationsView({
                             href={toWaHref(
                               job.clientWhatsapp,
                               `Halo ${job.clientName}, update progres proyek ${job.spkCode} (${job.projectName}): tahap ${
-                                CUSTOM_JOB_STAGE_LABELS[job.stage]
-                              } (${job.progressPct}%). Total RAB: ${formatIdr(
+                                projUi.stageLabels[job.stage]
+                              } (${job.progressPct}%). Total nilai: ${formatIdr(
                                 t.rabTotalIdr,
                               )}, sisa tagihan: ${formatIdr(t.remainingReceivableIdr)}.`,
                             )}
@@ -1091,26 +1171,25 @@ export function VerticalOperationsView({
       )}
 
       {/* ================================================================= */}
-      {/* TAB 3: JASA, RETAINER, BOOKING, SERVIS & SEWA                     */}
+      {/* TAB 3: LAYANAN / RETAINER / BOOKING / SEWA (100% SECTOR-AWARE)    */}
       {/* ================================================================= */}
       {subTab === "services" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                Jasa Retainer, Booking Jadwal, Rental Aset &amp; Work Order Servis
+                {svcUi.sectionTitle}
               </h3>
               <p className="text-xs text-slate-500">
-                Untuk Konsultan, Notaris, Hukum, IT, Klinik, Salon, Bengkel, Laundry, Rental
-                Mobil/Alat Berat/Tenda/Kos, Pendidikan (SPP) &amp; Travel/Umrah.
+                {svcUi.sectionSubtitle}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setSvcModalOpen(true)}
+              onClick={openServiceModal}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-teal-500"
             >
-              <Plus className="h-4 w-4" /> Tambah Layanan / Booking / Sewa
+              <Plus className="h-4 w-4" /> {svcUi.ctaButtonLabel.replace(/^\+\s*/, "")}
             </button>
           </div>
 
@@ -1118,12 +1197,10 @@ export function VerticalOperationsView({
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <Briefcase className="mx-auto h-10 w-10 text-teal-500" />
               <h4 className="mt-3 text-sm font-extrabold text-slate-900">
-                Belum Ada Jadwal Jasa, Retainer, atau Sewa
+                {svcUi.emptyTitle}
               </h4>
               <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
-                Klik <strong>+ Tambah Layanan / Booking / Sewa</strong> untuk mencatat kontrak
-                retainer bulanan, booking jadwal pasien/klien, sewa unit &amp; deposit, SPP, atau
-                work order servis.
+                {svcUi.emptySubtitle}
               </p>
             </div>
           ) : (
@@ -1159,7 +1236,8 @@ export function VerticalOperationsView({
                       </select>
                     </div>
                     <div className="mt-1.5 text-[11px] font-bold text-indigo-700">
-                      {SERVICE_TYPE_LABELS[b.type]}
+                      {svcUi.allowedTypes.find((x) => x.value === b.type)?.label ??
+                        SERVICE_TYPE_LABELS[b.type]}
                     </div>
                     <h4 className="text-sm font-black text-slate-900">{b.serviceTitle}</h4>
                     <div className="mt-0.5 text-xs text-slate-600">
@@ -1284,7 +1362,7 @@ export function VerticalOperationsView({
                     type="button"
                     onClick={() => {
                       onSaveBusinessModel(bp.id);
-                      setSubTab(bp.defaultSubTab);
+                      setSubTab(getSectorOperationsUiProfile(bp.id).defaultSubTab);
                       showToast(`Profil usaha diubah ke "${bp.shortLabel}".`);
                     }}
                     className={`rounded-xl px-3.5 py-2 text-xs font-extrabold ${
@@ -1491,14 +1569,14 @@ export function VerticalOperationsView({
       )}
 
       {/* ================================================================= */}
-      {/* MODAL 2: BUAT SPK & RAB PROYEK CUSTOM (GRC / KONSTRUKSI / LAS)    */}
+      {/* MODAL 2: BUAT PROYEK / SPK & RAB (100% SECTOR-AWARE)              */}
       {/* ================================================================= */}
       {jobModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
           <div className="my-6 w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900">
-                Buat SPK, RAB &amp; BOM Produksi Custom (GRC, Kerawangan, Listplank, Proyek)
+                {projUi.modalTitle}
               </h3>
               <button
                 type="button"
@@ -1512,20 +1590,20 @@ export function VerticalOperationsView({
             <form onSubmit={handleCreateCustomJob} className="mt-4 space-y-3.5 text-xs">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-700">Nama Proyek / Pekerjaan *</label>
+                  <label className="font-bold text-slate-700">{projUi.projectNameLabel}</label>
                   <input
                     required
-                    placeholder="Contoh: Pembuatan & Pasang GRC Kerawangan Masjid Al-Ikhlas 35 m²"
+                    placeholder={projUi.projectNamePlaceholder}
                     value={jobForm.projectName}
                     onChange={(e) => setJobForm({ ...jobForm, projectName: e.target.value })}
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700">Nama Klien / Pemilik Proyek *</label>
+                  <label className="font-bold text-slate-700">{projUi.clientNameLabel}</label>
                   <input
                     required
-                    placeholder="Nama klien / kontraktor"
+                    placeholder={projUi.clientNamePlaceholder}
                     value={jobForm.clientName}
                     onChange={(e) => setJobForm({ ...jobForm, clientName: e.target.value })}
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
@@ -1541,7 +1619,7 @@ export function VerticalOperationsView({
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700">Kategori Produksi</label>
+                  <label className="font-bold text-slate-700">{projUi.categoryLabel}</label>
                   <select
                     value={jobForm.category}
                     onChange={(e) =>
@@ -1549,17 +1627,17 @@ export function VerticalOperationsView({
                     }
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                   >
-                    {Object.entries(CUSTOM_JOB_CATEGORY_LABELS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
+                    {projUi.categories.map((cat) => (
+                      <option key={cat.value} value={cat.value}>
+                        {cat.label}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700">Lokasi Pemasangan</label>
+                  <label className="font-bold text-slate-700">{projUi.locationLabel}</label>
                   <input
-                    placeholder="Alamat / Kota lokasi proyek"
+                    placeholder={projUi.locationPlaceholder}
                     value={jobForm.siteLocation}
                     onChange={(e) => setJobForm({ ...jobForm, siteLocation: e.target.value })}
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
@@ -1569,7 +1647,7 @@ export function VerticalOperationsView({
 
               <div className="grid gap-3 sm:grid-cols-4">
                 <div>
-                  <label className="font-bold text-slate-700">Volume / Qty *</label>
+                  <label className="font-bold text-slate-700">{projUi.qtyLabel} *</label>
                   <input
                     required
                     type="number"
@@ -1583,7 +1661,7 @@ export function VerticalOperationsView({
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700">Satuan</label>
+                  <label className="font-bold text-slate-700">{projUi.unitLabel}</label>
                   <select
                     value={jobForm.volumeUnit}
                     onChange={(e) =>
@@ -1594,15 +1672,15 @@ export function VerticalOperationsView({
                     }
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                   >
-                    <option value="m2">m² (Meter Persegi)</option>
-                    <option value="m1">m¹ (Meter Lari)</option>
-                    <option value="unit">Unit / Panel</option>
-                    <option value="set">Set</option>
-                    <option value="paket">Paket Borongan</option>
+                    {projUi.units.map((u) => (
+                      <option key={u.value} value={u.value}>
+                        {u.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700">Harga Jual / Satuan (Rp) *</label>
+                  <label className="font-bold text-slate-700">{projUi.unitPriceLabel} *</label>
                   <input
                     required
                     type="number"
@@ -1625,30 +1703,26 @@ export function VerticalOperationsView({
                 </div>
               </div>
 
-              {/* BOM BAHAN BAKU */}
+              {/* KOMPONEN BIAYA / BOM — 100% SECTOR-AWARE */}
               <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-extrabold text-amber-900">
-                    BOM Bahan Baku (Opsional — untuk Hitung HPP &amp; Margin Otomatis)
+                    {projUi.costSectionTitle}
                   </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        applyBomPreset(GRC_KERAWANGAN_BOM_PRESET, "GRC Kerawangan")
-                      }
-                      className="rounded-lg border border-amber-400 bg-white px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-                    >
-                      + Preset BOM GRC Kerawangan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyBomPreset(GRC_LISTPLANK_BOM_PRESET, "GRC Listplank")}
-                      className="rounded-lg border border-amber-400 bg-white px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-                    >
-                      + Preset BOM GRC Listplank
-                    </button>
-                  </div>
+                  {projUi.costPresets.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {projUi.costPresets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyBomPreset(preset.items, preset.label)}
+                          className="rounded-lg border border-amber-400 bg-white px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {jobBomItems.length > 0 && (
@@ -1682,7 +1756,7 @@ export function VerticalOperationsView({
 
                 <div className="grid gap-2 sm:grid-cols-5">
                   <input
-                    placeholder="Nama bahan (mis. Semen / Serat AR)"
+                    placeholder={projUi.costItemNamePlaceholder}
                     value={newBomRow.materialName}
                     onChange={(e) =>
                       setNewBomRow({ ...newBomRow, materialName: e.target.value })
@@ -1701,7 +1775,7 @@ export function VerticalOperationsView({
                   <input
                     type="number"
                     min={0}
-                    placeholder="Harga satuan"
+                    placeholder="Harga satuan (Rp)"
                     value={newBomRow.unitCostIdr}
                     onChange={(e) =>
                       setNewBomRow({ ...newBomRow, unitCostIdr: Number(e.target.value) })
@@ -1713,14 +1787,14 @@ export function VerticalOperationsView({
                     onClick={handleAddBomRow}
                     className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-slate-800"
                   >
-                    + Bahan
+                    {projUi.costItemAddButtonLabel}
                   </button>
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2 pt-1">
                   <div>
                     <label className="text-[11px] font-bold text-slate-700">
-                      Upah Tukang Cetak &amp; Pasang (Rp)
+                      {projUi.laborCostLabel}
                     </label>
                     <input
                       type="number"
@@ -1734,7 +1808,7 @@ export function VerticalOperationsView({
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-slate-700">
-                      Biaya Angkut / Cetakan / Overhead (Rp)
+                      {projUi.overheadCostLabel}
                     </label>
                     <input
                       type="number"
@@ -1752,14 +1826,16 @@ export function VerticalOperationsView({
               {/* LIVE RAB & MARGIN SUMMARY */}
               <div className="grid gap-2 sm:grid-cols-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">Total RAB</div>
+                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                    {projUi.totalRabLabel}
+                  </div>
                   <div className="text-sm font-black text-slate-900">
                     {formatIdr(liveJobPreview.rabTotalIdr)}
                   </div>
                 </div>
                 <div>
                   <div className="text-[10px] font-bold uppercase text-slate-500">
-                    Total HPP (Bahan + Upah + Alat)
+                    {projUi.totalHppLabel}
                   </div>
                   <div className="text-sm font-black text-amber-800">
                     {formatIdr(liveJobPreview.totalHppIdr)}
@@ -1767,7 +1843,7 @@ export function VerticalOperationsView({
                 </div>
                 <div>
                   <div className="text-[10px] font-bold uppercase text-slate-500">
-                    Estimasi Laba Bersih Proyek
+                    {projUi.estimatedProfitLabel}
                   </div>
                   <div className="text-sm font-black text-emerald-700">
                     {formatIdr(liveJobPreview.estimatedProfitIdr)} ({liveJobPreview.marginPct}%)
@@ -1787,7 +1863,7 @@ export function VerticalOperationsView({
                   type="submit"
                   className="rounded-xl bg-amber-600 px-5 py-2 font-extrabold text-white hover:bg-amber-500"
                 >
-                  Simpan SPK &amp; RAB (Auto 3 Termin)
+                  {projUi.submitButtonLabel} (Auto 3 Termin)
                 </button>
               </div>
             </form>
@@ -1796,14 +1872,14 @@ export function VerticalOperationsView({
       )}
 
       {/* ================================================================= */}
-      {/* MODAL 3: TAMBAH JASA, RETAINER, BOOKING, SERVIS / RENTAL          */}
+      {/* MODAL 3: TAMBAH JASA / RETAINER / BOOKING / SEWA (SECTOR-AWARE)   */}
       {/* ================================================================= */}
       {svcModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900">
-                Tambah Kontrak Jasa, Booking, Sewa / Work Order
+                {svcUi.modalTitle}
               </h3>
               <button
                 type="button"
@@ -1821,16 +1897,16 @@ export function VerticalOperationsView({
                 }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold"
               >
-                {Object.entries(SERVICE_TYPE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
+                {svcUi.allowedTypes.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <input
                   required
-                  placeholder="Nama Klien / Pasien / Penyewa *"
+                  placeholder={svcUi.customerPlaceholder}
                   value={svcForm.customerName}
                   onChange={(e) => setSvcForm({ ...svcForm, customerName: e.target.value })}
                   className="rounded-xl border border-slate-300 px-3 py-2"
@@ -1844,13 +1920,13 @@ export function VerticalOperationsView({
               </div>
               <input
                 required
-                placeholder="Nama Layanan / Paket (mis. Retainer Pajak Bulanan / Sewa Avanza 3 Hari) *"
+                placeholder={svcUi.serviceTitlePlaceholder}
                 value={svcForm.serviceTitle}
                 onChange={(e) => setSvcForm({ ...svcForm, serviceTitle: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2"
               />
               <input
-                placeholder="Unit / Aset / Plat Nomor / Kelas (opsional)"
+                placeholder={svcUi.assetRefPlaceholder}
                 value={svcForm.assetOrUnitRef}
                 onChange={(e) => setSvcForm({ ...svcForm, assetOrUnitRef: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2"
@@ -1874,8 +1950,8 @@ export function VerticalOperationsView({
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                   />
                 </div>
-                <div>
-                  <label className="font-bold text-slate-700">Biaya / Tagihan (Rp) *</label>
+                <div className={svcUi.showDepositField ? "" : "sm:col-span-2"}>
+                  <label className="font-bold text-slate-700">{svcUi.feeLabel} *</label>
                   <input
                     required
                     type="number"
@@ -1887,18 +1963,20 @@ export function VerticalOperationsView({
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-bold"
                   />
                 </div>
-                <div>
-                  <label className="font-bold text-slate-700">Uang Jaminan / Deposit (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={svcForm.depositIdr}
-                    onChange={(e) =>
-                      setSvcForm({ ...svcForm, depositIdr: Number(e.target.value) || 0 })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
-                  />
-                </div>
+                {svcUi.showDepositField && (
+                  <div>
+                    <label className="font-bold text-slate-700">{svcUi.depositLabel}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={svcForm.depositIdr}
+                      onChange={(e) =>
+                        setSvcForm({ ...svcForm, depositIdr: Number(e.target.value) || 0 })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
