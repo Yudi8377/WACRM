@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  deleteRegisteredTenant,
   listRegisteredTenants,
   updateRegisteredTenantLicense,
   verifyPublisherSyncSecret,
@@ -79,4 +80,35 @@ export async function PATCH(request: Request) {
   }
 
   return NextResponse.json({ ok: true, tenant: updated });
+}
+
+export async function DELETE(request: Request) {
+  if (!verifyPublisherSyncSecret(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Unauthorized — X-Publisher-Sync-Secret tidak valid." },
+      { status: 401 },
+    );
+  }
+
+  const url = new URL(request.url);
+  const queryId = url.searchParams.get("tenantId")?.trim() || url.searchParams.get("id")?.trim();
+  const queryEmail = url.searchParams.get("email")?.trim();
+  const body = (await request.json().catch(() => null)) as {
+    tenantId?: string;
+    id?: string;
+    email?: string;
+  } | null;
+
+  const tenantId = queryId || body?.tenantId?.trim() || body?.id?.trim() || undefined;
+  const email = queryEmail || body?.email?.trim() || undefined;
+
+  if (!tenantId && !email) {
+    return NextResponse.json(
+      { ok: false, error: "Sertakan tenantId atau email yang akan dihapus." },
+      { status: 400 },
+    );
+  }
+
+  const result = await deleteRegisteredTenant({ tenantId, email });
+  return NextResponse.json({ ok: true, ...result });
 }

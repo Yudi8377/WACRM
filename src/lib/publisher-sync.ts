@@ -871,3 +871,76 @@ export async function updateRegisteredTenantProfile(input: {
 
   return { previous, updated: nextRecord };
 }
+
+/**
+ * Permanently deletes a registered tenant from Neon PostgreSQL & memory caches
+ * (called by Publisher HQ M03 Master Data DELETE so removed tenants NEVER reappear on live sync).
+ */
+export async function deleteRegisteredTenant(input: {
+  tenantId?: string;
+  email?: string;
+}): Promise<{ deleted: boolean; deletedId?: string; deletedEmail?: string }> {
+  const cleanEmail = input.email?.trim().toLowerCase() || "";
+  const cleanId = input.tenantId?.trim() || "";
+  if (!cleanEmail && !cleanId) return { deleted: false };
+
+  let deleted = false;
+  let deletedId = cleanId || undefined;
+  let deletedEmail = cleanEmail || undefined;
+
+  // 1. Remove from in-memory caches immediately
+  const mem = getMemoryRegistry();
+  const pwMap = getMemoryPasswordRegistry();
+  for (const [key, item] of Array.from(mem.entries())) {
+    if ((cleanEmail && key === cleanEmail) || (cleanId && item.id === cleanId)) {
+      deleted = true;
+      deletedId = deletedId || item.id;
+      deletedEmail = deletedEmail || key;
+      mem.delete(key);
+      pwMap.delete(key);
+    }
+  }
+
+  // 2. Delete durably from Neon PostgreSQL (registrations + industry provisions)
+  if (isDatabaseConfigured()) {
+    try {
+      await ensureRegistrationTable();
+      const pool = getDbPool();
+      const res = cleanEmail
+        ? await pool.query(
+            `DELETE FROM publisher_tenant_registrations
+             WHERE LOWER(email) = $1 OR ($2 <> '' AND id = $2)
+             RETURNING id, email`,
+            [cleanEmail, cleanId],
+          )
+        : await pool.query(
+            `DELETE FROM publisher_tenant_registrations
+             WHERE id = $1
+             RETURNING id, email`,
+            [cleanId],
+          );
+      if (res.rows[0]) {
+        deleted = true;
+        deletedId = String(res.rows[0].id);
+        deletedEmail = String(res.rows[0].email).toLowerCase();
+        mem.delete(deletedEmail);
+        pwMap.delete(deletedEmail);
+      }
+
+      // Clean up any provisioned industry packs tied to the deleted tenant (non-fatal if table absent)
+      try {
+        await pool.query(
+          `DELETE FROM publisher_industry_provisions
+           WHERE ($1 <> '' AND tenant_id = $1) OR ($2 <> '' AND LOWER(tenant_email) = $2)`,
+          [deletedId ?? "", deletedEmail ?? ""],
+        );
+      } catch {
+        // Table may not exist yet — safe to ignore
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  return { deleted, deletedId, deletedEmail };
+}

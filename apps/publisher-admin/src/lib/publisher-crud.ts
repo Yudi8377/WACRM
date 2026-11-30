@@ -38,7 +38,20 @@ export function exportEmsRowsToCsv(
   URL.revokeObjectURL(url);
 }
 
-// ── TENANTS CRUD ──
+export const DEMO_SEED_TENANT_IDS = [
+  "ten-001",
+  "ten-002",
+  "ten-003",
+  "ten-004",
+  "ten-005",
+  "ten-006",
+] as const;
+
+export function isDemoSeedTenantId(tenantId: string): boolean {
+  return (DEMO_SEED_TENANT_IDS as readonly string[]).includes(tenantId);
+}
+
+// ── TENANTS CRUD (WITH FULL CASCADE DELETE & PERMANENT TOMBSTONES) ──
 export function updateTenantInState(
   state: PublisherEmsState,
   tenantId: string,
@@ -54,10 +67,118 @@ export function deleteTenantInState(
   state: PublisherEmsState,
   tenantId: string,
 ): PublisherEmsState {
+  const target = state.tenants.find((t) => t.id === tenantId);
+  const targetEmail = target?.picEmail?.trim().toLowerCase() || "";
+  const targetDomain = target?.domain?.trim().toLowerCase() || "";
+  const targetCompany = target?.companyName?.trim().toLowerCase() || "";
+
+  const nextDeletedIds = Array.from(
+    new Set([...(state.deletedTenantIds ?? []), tenantId]),
+  );
+  const nextDeletedEmails = targetEmail
+    ? Array.from(new Set([...(state.deletedTenantEmails ?? []), targetEmail]))
+    : [...(state.deletedTenantEmails ?? [])];
+
+  const removedLicenseIds = new Set(
+    state.licenses
+      .filter(
+        (l) =>
+          l.tenantId === tenantId ||
+          (targetDomain &&
+            targetDomain !== "wacrm-seven-dusky.vercel.app" &&
+            l.domain.trim().toLowerCase() === targetDomain) ||
+          (targetCompany && l.tenantName.trim().toLowerCase() === targetCompany),
+      )
+      .map((l) => l.id),
+  );
+
   return {
     ...state,
     tenants: state.tenants.filter((t) => t.id !== tenantId),
+    licenses: state.licenses.filter((l) => !removedLicenseIds.has(l.id)),
+    invoices: state.invoices.filter(
+      (i) =>
+        i.tenantId !== tenantId &&
+        !(i.licenseId && removedLicenseIds.has(i.licenseId)) &&
+        !(targetCompany && i.tenantName.trim().toLowerCase() === targetCompany),
+    ),
+    tickets: state.tickets.filter(
+      (tk) =>
+        tk.tenantId !== tenantId &&
+        !(targetCompany && tk.tenantName.trim().toLowerCase() === targetCompany),
+    ),
+    deals: state.deals.filter(
+      (d) => !(targetCompany && d.companyName.trim().toLowerCase() === targetCompany),
+    ),
+    deletedTenantIds: nextDeletedIds,
+    deletedTenantEmails: nextDeletedEmails,
   };
+}
+
+/**
+ * Automatically purges orphaned licenses, invoices, and support tickets whose parent tenant
+ * was previously deleted from M03 Master Data (and strips any tombstoned tenants).
+ */
+export function reconcileOrphanedTenantRecords(state: PublisherEmsState): {
+  state: PublisherEmsState;
+  removedCount: number;
+} {
+  const deletedIds = new Set(state.deletedTenantIds ?? []);
+  const deletedEmails = new Set((state.deletedTenantEmails ?? []).map((e) => e.toLowerCase()));
+
+  const cleanTenants = state.tenants.filter(
+    (t) => !deletedIds.has(t.id) && !deletedEmails.has(t.picEmail.trim().toLowerCase()),
+  );
+  const validTenantIds = new Set(cleanTenants.map((t) => t.id));
+
+  const cleanLicenses = state.licenses.filter(
+    (l) => validTenantIds.has(l.tenantId) && !deletedIds.has(l.tenantId),
+  );
+  const validLicenseIds = new Set(cleanLicenses.map((l) => l.id));
+
+  const cleanInvoices = state.invoices.filter(
+    (i) =>
+      validTenantIds.has(i.tenantId) &&
+      !deletedIds.has(i.tenantId) &&
+      (!i.licenseId || validLicenseIds.has(i.licenseId)),
+  );
+  const cleanTickets = state.tickets.filter(
+    (tk) => validTenantIds.has(tk.tenantId) && !deletedIds.has(tk.tenantId),
+  );
+
+  const removedCount =
+    state.tenants.length -
+    cleanTenants.length +
+    (state.licenses.length - cleanLicenses.length) +
+    (state.invoices.length - cleanInvoices.length) +
+    (state.tickets.length - cleanTickets.length);
+
+  if (removedCount === 0) {
+    return { state, removedCount: 0 };
+  }
+
+  return {
+    removedCount,
+    state: {
+      ...state,
+      tenants: cleanTenants,
+      licenses: cleanLicenses,
+      invoices: cleanInvoices,
+      tickets: cleanTickets,
+    },
+  };
+}
+
+/**
+ * 1-click purge of all 6 built-in demo/sample seed companies (ten-001..ten-006)
+ * plus their sample licenses, invoices & tickets, preserving 100% of live registered clients.
+ */
+export function purgeDemoSampleTenantsInState(state: PublisherEmsState): PublisherEmsState {
+  let next = state;
+  for (const demoId of DEMO_SEED_TENANT_IDS) {
+    next = deleteTenantInState(next, demoId);
+  }
+  return reconcileOrphanedTenantRecords(next).state;
 }
 
 // ── SKU CRUD ──

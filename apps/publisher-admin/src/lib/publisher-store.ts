@@ -11,6 +11,7 @@ import {
   parseIsoCalendarDate,
   PUBLISHER_EDITIONS,
 } from "./license-engine";
+import { reconcileOrphanedTenantRecords } from "./publisher-crud";
 import type {
   BillingCycle,
   EditionId,
@@ -835,7 +836,11 @@ export function loadPublisherState(): PublisherEmsState {
     if (!parsed.profile || !Array.isArray(parsed.licenses) || !Array.isArray(parsed.journals)) {
       return buildInitialPublisherState();
     }
-    return parsed;
+    const { state: reconciled, removedCount } = reconcileOrphanedTenantRecords(parsed);
+    if (removedCount > 0) {
+      savePublisherState(reconciled);
+    }
+    return reconciled;
   } catch {
     return buildInitialPublisherState();
   }

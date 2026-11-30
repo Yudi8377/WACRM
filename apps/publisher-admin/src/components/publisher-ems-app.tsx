@@ -26,6 +26,11 @@ import {
   Users,
 } from "lucide-react";
 import {
+  deleteLicenseInState,
+  deleteTenantInState,
+  purgeDemoSampleTenantsInState,
+} from "@/lib/publisher-crud";
+import {
   buildInitialPublisherState,
   convertDealToClosedWonInState,
   issueLicenseInState,
@@ -436,18 +441,27 @@ export function PublisherEmsApp() {
         if (liveList.length > 0) {
           let detectedDiffs: CustomerChangeLogRecord[] = [];
           updateState((prev) => {
+            const deletedIds = new Set(prev.deletedTenantIds ?? []);
+            const deletedEmails = new Set(
+              (prev.deletedTenantEmails ?? []).map((e) => e.toLowerCase()),
+            );
+            const activeLiveList = liveList.filter(
+              (reg) =>
+                !deletedIds.has(reg.id) &&
+                !deletedEmails.has(reg.email.trim().toLowerCase()),
+            );
             const existingByEmail = new Map(
               prev.tenants.map((t) => [t.picEmail.toLowerCase(), t]),
             );
             detectedDiffs = detectTenantSyncDiffs(
               prev.tenants,
-              liveList,
+              activeLiveList,
               loadLocalCustomerChanges(),
             );
             const mergedTenants = [...prev.tenants];
             const mergedLicenses = [...prev.licenses];
 
-            for (const reg of liveList) {
+            for (const reg of activeLiveList) {
               const emailKey = reg.email.toLowerCase();
               const existing = existingByEmail.get(emailKey);
               const tenantId = existing?.id ?? reg.id;
@@ -1111,6 +1125,60 @@ export function PublisherEmsApp() {
     }
   }
 
+  function handleDeleteTenant(tenantId: string) {
+    const target = state.tenants.find((t) => t.id === tenantId);
+    if (!target) return;
+
+    updateState((prev) => deleteTenantInState(prev, tenantId));
+
+    // If tenant originated from live Neon DB (or has an email), also delete durably on Neon backend
+    if (target.syncedFromLive || target.id.startsWith("ten-live-")) {
+      const qs = new URLSearchParams();
+      qs.set("tenantId", target.id);
+      if (target.picEmail) qs.set("email", target.picEmail);
+      void fetch(`/api/tenants?${qs.toString()}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tenantId: target.id, email: target.picEmail }),
+      }).catch(() => undefined);
+    }
+
+    showToast(
+      `Tenant "${target.companyName}" beserta seluruh lisensi, tagihan & tiket terkait berhasil dihapus permanen.`,
+    );
+  }
+
+  function handleDeleteLicense(licenseId: string) {
+    const targetLic = state.licenses.find((l) => l.id === licenseId);
+    if (!targetLic) return;
+    const targetTenant = state.tenants.find((t) => t.id === targetLic.tenantId);
+
+    updateState((prev) => deleteLicenseInState(prev, licenseId));
+
+    if (targetTenant?.syncedFromLive) {
+      void fetch("/api/tenants", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: targetTenant.picEmail,
+          tenantId: targetTenant.id,
+          editionId: "starter",
+          licenseStatus: "suspended",
+          licenseKey: null,
+        }),
+      }).catch(() => undefined);
+    }
+
+    showToast(`Lisensi "${targetLic.tenantName}" (${targetLic.domain}) berhasil dihapus permanen.`);
+  }
+
+  function handlePurgeDemoSamples() {
+    updateState((prev) => purgeDemoSampleTenantsInState(prev));
+    showToast(
+      "Seluruh data contoh bawaan (demo) beserta lisensi, tagihan & tiketnya telah dibersihkan permanen. Hanya data klien real Anda yang tersisa.",
+    );
+  }
+
   function handleConvertDealWon(dealId: string) {
     try {
       let key = "";
@@ -1460,11 +1528,15 @@ export function PublisherEmsApp() {
                     }
                     state={state}
                     onUpdateState={updateState}
+                    onDeleteTenant={handleDeleteTenant}
+                    onDeleteLicense={handleDeleteLicense}
                     onToast={showToast}
                   />
                   <MasterDataView
                     state={state}
                     onUpdateState={updateState}
+                    onDeleteTenant={handleDeleteTenant}
+                    onPurgeDemoSamples={handlePurgeDemoSamples}
                     onToast={showToast}
                     unreadChangesByEmail={unreadChangesByEmail}
                     onOpenChangesForEmail={(email) => {
@@ -1489,12 +1561,14 @@ export function PublisherEmsApp() {
                   moduleTitle="License Management (LMS)"
                   state={state}
                   onUpdateState={updateState}
+                  onDeleteLicense={handleDeleteLicense}
                   onToast={showToast}
                 />
                 <LicenseManagerView
                   state={state}
                   onIssueLicense={handleIssueLicense}
                   onMutateLicense={handleMutateLicense}
+                  onDeleteLicense={handleDeleteLicense}
                   onToast={showToast}
                 />
               </>

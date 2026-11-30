@@ -6,6 +6,7 @@ import { POST as registerTenantPost } from "@/app/api/auth/register-tenant/route
 import { POST as commercialSignInPost } from "@/app/api/auth/commercial-signin/route";
 import { GET as downloadsFallbackGet, HEAD as downloadsFallbackHead } from "@/app/downloads/[...slug]/route";
 import { POST as publisherLeadsPost } from "@/app/api/publisher/leads/route";
+import { DELETE as publisherTenantsDelete, GET as publisherTenantsGet } from "@/app/api/publisher/tenants/route";
 
 describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => {
   const originalFetch = globalThis.fetch;
@@ -190,5 +191,42 @@ describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => 
     const sameHostReq = new Request("https://wacrm-seven-dusky.vercel.app/api/tenant/profile-sync?email=a@b.com");
     const sameHostRes = await federateApiRequest(sameHostReq, "/api/tenant/profile-sync?email=a@b.com");
     expect(sameHostRes).toBeNull();
+  });
+
+  it("permanently deletes a registered tenant via authenticated DELETE /api/publisher/tenants", async () => {
+    const email = `hapus-permanen-${Date.now()}@toko.id`;
+    const reg = await registerTenantPost(
+      new Request("https://wacrm-seven-dusky.vercel.app/api/auth/register-tenant", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-wacrm-federated": "1" },
+        body: JSON.stringify({
+          fullName: "Klien Hapus",
+          businessName: "Toko Uji Hapus",
+          email,
+          kabupaten: "Surabaya",
+          platform: "web",
+        }),
+      }),
+    );
+    expect(reg.status).toBe(201);
+
+    const del = await publisherTenantsDelete(
+      new Request(`https://wacrm-seven-dusky.vercel.app/api/publisher/tenants?email=${encodeURIComponent(email)}`, {
+        method: "DELETE",
+        headers: { "x-publisher-sync-secret": "wacrm-publisher-sync-v42-default-key" },
+      }),
+    );
+    expect(del.status).toBe(200);
+    const delJson = (await del.json()) as { ok: boolean; deleted: boolean };
+    expect(delJson.ok).toBe(true);
+    expect(delJson.deleted).toBe(true);
+
+    const listRes = await publisherTenantsGet(
+      new Request("https://wacrm-seven-dusky.vercel.app/api/publisher/tenants", {
+        headers: { "x-publisher-sync-secret": "wacrm-publisher-sync-v42-default-key" },
+      }),
+    );
+    const listJson = (await listRes.json()) as { tenants: Array<{ email: string }> };
+    expect(listJson.tenants.some((t) => t.email === email)).toBe(false);
   });
 });

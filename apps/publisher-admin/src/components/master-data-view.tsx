@@ -14,6 +14,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  deleteTenantInState,
+  isDemoSeedTenantId,
+  purgeDemoSampleTenantsInState,
+} from "@/lib/publisher-crud";
+import {
   formatIdr,
   type AccountType,
   type ChartOfAccountRecord,
@@ -29,6 +34,8 @@ import { ResellerPartnerView } from "@/components/reseller-partner-view";
 interface MasterDataViewProps {
   state: PublisherEmsState;
   onUpdateState: (updater: (prev: PublisherEmsState) => PublisherEmsState) => void;
+  onDeleteTenant?: (tenantId: string) => void;
+  onPurgeDemoSamples?: () => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
   externalSubTab?: MasterSubTab;
   unreadChangesByEmail?: Record<string, number>;
@@ -40,6 +47,8 @@ type MasterSubTab = "tenants" | "skus" | "resellers" | "vendors" | "employees" |
 export function MasterDataView({
   state,
   onUpdateState,
+  onDeleteTenant,
+  onPurgeDemoSamples,
   onToast,
   externalSubTab,
   unreadChangesByEmail = {},
@@ -292,14 +301,40 @@ export function MasterDataView({
         />
       ) : (
         <>
-          {/* Search Bar */}
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Cari di ${tabs.find((t) => t.id === subTab)?.label}...`}
-            className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 text-xs text-white placeholder:text-slate-500"
-          />
+          {/* Search Bar + 1-Click Demo Cleanup */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={`Cari di ${tabs.find((t) => t.id === subTab)?.label}...`}
+              className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 text-xs text-white placeholder:text-slate-500"
+            />
+            {subTab === "tenants" && state.tenants.some((t) => isDemoSeedTenantId(t.id)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      "Hapus seluruh data contoh bawaan (demo) beserta lisensi, tagihan & tiketnya? Seluruh data klien real dari Neon TIDAK akan dihapus.",
+                    )
+                  ) {
+                    return;
+                  }
+                  if (onPurgeDemoSamples) {
+                    onPurgeDemoSamples();
+                  } else {
+                    onUpdateState((prev) => purgeDemoSampleTenantsInState(prev));
+                    onToast("Seluruh data contoh bawaan berhasil dihapus permanen.");
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Bersihkan Data Contoh (Demo)
+              </button>
+            )}
+          </div>
 
           {/* Tables */}
           <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
@@ -331,6 +366,15 @@ export function MasterDataView({
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5 font-bold text-white">
                         <span>{t.companyName}</span>
+                        {isDemoSeedTenantId(t.id) ? (
+                          <span className="rounded-full bg-slate-700/80 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
+                            Data Contoh
+                          </span>
+                        ) : t.syncedFromLive ? (
+                          <span className="rounded-full bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">
+                            Live Neon
+                          </span>
+                        ) : null}
                         {(unreadChangesByEmail[t.picEmail.toLowerCase()] ?? 0) > 0 && (
                           <button
                             type="button"
@@ -366,12 +410,23 @@ export function MasterDataView({
                     <td className="pl-3 py-2.5 text-right">
                       <button
                         type="button"
+                        title="Hapus permanen tenant beserta seluruh lisensi, tagihan & tiket terkait"
                         onClick={() => {
-                          onUpdateState((prev) => ({
-                            ...prev,
-                            tenants: prev.tenants.filter((x) => x.id !== t.id),
-                          }));
-                          onToast(`Tenant ${t.companyName} dihapus dari Master Data.`);
+                          if (
+                            !window.confirm(
+                              `Hapus permanen "${t.companyName}" (${t.domain}) beserta seluruh lisensi (M04), tagihan (M06) & tiket (M05) terkait?`,
+                            )
+                          ) {
+                            return;
+                          }
+                          if (onDeleteTenant) {
+                            onDeleteTenant(t.id);
+                          } else {
+                            onUpdateState((prev) => deleteTenantInState(prev, t.id));
+                            onToast(
+                              `Tenant ${t.companyName} beserta lisensi & tagihan terkait dihapus permanen.`,
+                            );
+                          }
                         }}
                         className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300"
                       >

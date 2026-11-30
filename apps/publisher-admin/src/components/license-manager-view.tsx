@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -77,6 +78,7 @@ interface LicenseManagerViewProps {
     upgradeEdition?: EditionId,
     options?: LicenseDurationMutationOptions,
   ) => void;
+  onDeleteLicense?: (licenseId: string) => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
 }
 
@@ -93,6 +95,7 @@ export function LicenseManagerView({
   state,
   onIssueLicense,
   onMutateLicense,
+  onDeleteLicense,
   onToast,
 }: LicenseManagerViewProps) {
   const [showIssueModal, setShowIssueModal] = useState(false);
@@ -611,6 +614,25 @@ export function LicenseManagerView({
                     className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25"
                   >
                     <Ban className="h-3 w-3" /> Cabut
+                  </button>
+                )}
+                {onDeleteLicense && (
+                  <button
+                    type="button"
+                    title="Hapus kartu lisensi ini secara permanen dari daftar M04"
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `Hapus permanen lisensi "${lic.tenantName}" (${lic.domain}) dari M04 License Management?`,
+                        )
+                      ) {
+                        return;
+                      }
+                      onDeleteLicense(lic.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-950/50 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-500/30"
+                  >
+                    <Trash2 className="h-3 w-3" /> Hapus
                   </button>
                 )}
                 <button

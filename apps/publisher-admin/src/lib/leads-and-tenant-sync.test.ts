@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as leadsPost } from "@/app/api/leads/route";
-import { POST as tenantsPost } from "@/app/api/tenants/route";
+import { DELETE as tenantsDelete, POST as tenantsPost } from "@/app/api/tenants/route";
+import {
+  deleteTenantInState,
+  purgeDemoSampleTenantsInState,
+  reconcileOrphanedTenantRecords,
+} from "@/lib/publisher-crud";
+import { buildInitialPublisherState } from "@/lib/publisher-store";
 
 describe("Publisher HQ Leads & Tenant Webhook Integration", () => {
   const originalFetch = globalThis.fetch;
@@ -134,5 +140,85 @@ describe("Publisher HQ Leads & Tenant Webhook Integration", () => {
     expect(json.tenant.registrationSource).toBe("android_apk");
     expect(json.tenant.kabupaten).toBe("Kab. Kediri");
     expect(json.tenant.provinsi).toBe("Jawa Timur");
+  });
+
+  it("cascade-deletes UD Sumber Makmur Elektronik (ten-005) across M03 tenants, M04 licenses, M05 tickets, M06 invoices & records tombstones", () => {
+    const initial = buildInitialPublisherState();
+    expect(initial.tenants.some((t) => t.id === "ten-005")).toBe(true);
+    expect(initial.licenses.some((l) => l.domain === "wacrm.sumbermakmur.co.id")).toBe(true);
+    expect(initial.invoices.some((i) => i.tenantId === "ten-005")).toBe(true);
+    expect(initial.tickets.some((tk) => tk.tenantId === "ten-005")).toBe(true);
+
+    const afterDelete = deleteTenantInState(initial, "ten-005");
+    expect(afterDelete.tenants.some((t) => t.id === "ten-005")).toBe(false);
+    expect(afterDelete.licenses.some((l) => l.domain === "wacrm.sumbermakmur.co.id")).toBe(false);
+    expect(afterDelete.licenses.some((l) => l.tenantId === "ten-005")).toBe(false);
+    expect(afterDelete.invoices.some((i) => i.tenantId === "ten-005")).toBe(false);
+    expect(afterDelete.tickets.some((tk) => tk.tenantId === "ten-005")).toBe(false);
+    expect(afterDelete.deletedTenantIds).toContain("ten-005");
+    expect(afterDelete.deletedTenantEmails).toContain("bambang@sumbermakmur.co.id");
+  });
+
+  it("auto-reconciles previously orphaned lic-005/inv-005/tkt-002 on load when ten-005 was deleted without cascade", () => {
+    const initial = buildInitialPublisherState();
+    // Simulate legacy bug state: user already deleted ten-005 from M03 tenants only
+    const legacyBrokenState = {
+      ...initial,
+      tenants: initial.tenants.filter((t) => t.id !== "ten-005"),
+    };
+    expect(legacyBrokenState.licenses.some((l) => l.domain === "wacrm.sumbermakmur.co.id")).toBe(true);
+
+    const { state: repaired, removedCount } = reconcileOrphanedTenantRecords(legacyBrokenState);
+    expect(removedCount).toBeGreaterThanOrEqual(3); // lic-005 + inv-005 + tkt-002
+    expect(repaired.licenses.some((l) => l.domain === "wacrm.sumbermakmur.co.id")).toBe(false);
+    expect(repaired.invoices.some((i) => i.tenantId === "ten-005")).toBe(false);
+    expect(repaired.tickets.some((tk) => tk.tenantId === "ten-005")).toBe(false);
+  });
+
+  it("purges all 6 demo seed companies while preserving 100% of live registered Neon tenants", () => {
+    const initial = buildInitialPublisherState();
+    const withLive = {
+      ...initial,
+      tenants: [
+        {
+          ...initial.tenants[0],
+          id: "ten-live-real123",
+          code: "LIVE-1234",
+          companyName: "PT Klien Asli Indonesia",
+          picEmail: "owner@klienasli.id",
+          domain: "wacrm-seven-dusky.vercel.app",
+          syncedFromLive: true,
+        },
+        ...initial.tenants,
+      ],
+    };
+    const purged = purgeDemoSampleTenantsInState(withLive);
+    expect(purged.tenants.map((t) => t.id)).toEqual(["ten-live-real123"]);
+    expect(purged.licenses.some((l) => l.tenantId === "ten-005")).toBe(false);
+  });
+
+  it("forwards DELETE /api/tenants to Neon backend and evicts from live cache", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ ok: true, deleted: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const delRes = await tenantsDelete(
+      new Request(
+        "https://wacrm-publisher-hq.vercel.app/api/tenants?tenantId=ten-live-999&email=hapus@klien.id",
+        { method: "DELETE" },
+      ),
+    );
+    expect(delRes.status).toBe(200);
+    const body = (await delRes.json()) as { ok: boolean; remoteDeleted: boolean };
+    expect(body.ok).toBe(true);
+    expect(body.remoteDeleted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/publisher/tenants"),
+      expect.objectContaining({ method: "DELETE" }),
+    );
   });
 });

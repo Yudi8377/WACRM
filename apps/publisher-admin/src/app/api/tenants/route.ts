@@ -243,3 +243,72 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: false, error: "Gagal sinkron ke server WACRM." }, { status: 502 });
   }
 }
+
+/**
+ * DELETE /api/tenants
+ * Permanently removes a tenant from Publisher HQ's live cache AND Neon PostgreSQL
+ * so deleted tenants never resurrect on background polling.
+ */
+export async function DELETE(request: Request) {
+  const url = new URL(request.url);
+  const body = (await request.json().catch(() => null)) as {
+    tenantId?: string;
+    id?: string;
+    email?: string;
+  } | null;
+
+  const tenantId =
+    url.searchParams.get("tenantId")?.trim() ||
+    url.searchParams.get("id")?.trim() ||
+    body?.tenantId?.trim() ||
+    body?.id?.trim() ||
+    "";
+  const email =
+    url.searchParams.get("email")?.trim().toLowerCase() ||
+    body?.email?.trim().toLowerCase() ||
+    "";
+
+  if (!tenantId && !email) {
+    return NextResponse.json(
+      { ok: false, error: "Sertakan tenantId atau email untuk menghapus tenant." },
+      { status: 400 },
+    );
+  }
+
+  // 1. Immediately evict from in-memory live cache
+  const cache = getLiveCache();
+  for (const [key, item] of Array.from(cache.entries())) {
+    if ((email && key === email) || (tenantId && item.id === tenantId)) {
+      cache.delete(key);
+    }
+  }
+
+  // 2. Delete durably in Neon PostgreSQL via main WACRM backend
+  const clientUrl = getClientApiBaseUrl();
+  try {
+    const qs = new URLSearchParams();
+    if (tenantId) qs.set("tenantId", tenantId);
+    if (email) qs.set("email", email);
+    const res = await fetch(`${clientUrl}/api/publisher/tenants?${qs.toString()}`, {
+      method: "DELETE",
+      headers: {
+        "content-type": "application/json",
+        "x-publisher-sync-secret": getSyncSecret(),
+      },
+      body: JSON.stringify({ tenantId: tenantId || undefined, email: email || undefined }),
+      signal: AbortSignal.timeout(7000),
+    });
+    const remote = await res.json().catch(() => ({}));
+    return NextResponse.json({
+      ok: true,
+      remoteDeleted: res.ok,
+      remote,
+    });
+  } catch {
+    return NextResponse.json({
+      ok: true,
+      remoteDeleted: false,
+      note: "Dihapus dari cache lokal; server WACRM sedang tidak terjangkau.",
+    });
+  }
+}

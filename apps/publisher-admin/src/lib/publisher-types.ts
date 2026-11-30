@@ -321,6 +321,9 @@ export interface PublisherEmsState {
   purchaseOrders: VendorPurchaseOrderRecord[];
   hardwareMovements: HardwareMovementRecord[];
   journals: JournalEntryRecord[];
+  /** Permanent deletion tombstones so deleted demo/live tenants never resurrect on reload or live sync */
+  deletedTenantIds?: string[];
+  deletedTenantEmails?: string[];
 }
 
 export function formatIdr(amount: number): string {

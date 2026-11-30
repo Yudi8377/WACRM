@@ -47,6 +47,8 @@ interface EmsRecordCommandBarProps {
   moduleTitle: string;
   state: PublisherEmsState;
   onUpdateState: (updater: (prev: PublisherEmsState) => PublisherEmsState) => void;
+  onDeleteTenant?: (tenantId: string) => void;
+  onDeleteLicense?: (licenseId: string) => void;
   onToast: (msg: string, tone?: "success" | "error") => void;
   onQuickInsert?: () => void;
 }
@@ -56,6 +58,8 @@ export function EmsRecordCommandBar({
   moduleTitle,
   state,
   onUpdateState,
+  onDeleteTenant,
+  onDeleteLicense,
   onToast,
   onQuickInsert,
 }: EmsRecordCommandBarProps) {
@@ -232,7 +236,23 @@ export function EmsRecordCommandBar({
 
   function handleDelete() {
     if (!selectedRecord) return;
-    if (!window.confirm(`Konfirmasi DELETE: hapus "${selectedRecord.label}" dari ${moduleTitle}?`)) {
+    const cascadeHint =
+      target === "master_tenants"
+        ? " (termasuk seluruh lisensi M04, tagihan M06 & tiket M05 terkait)"
+        : "";
+    if (
+      !window.confirm(
+        `Konfirmasi DELETE: hapus permanen "${selectedRecord.label}"${cascadeHint} dari ${moduleTitle}?`,
+      )
+    ) {
+      return;
+    }
+    if (target === "master_tenants" && onDeleteTenant) {
+      onDeleteTenant(selectedRecord.id);
+      return;
+    }
+    if (target === "licenses" && onDeleteLicense) {
+      onDeleteLicense(selectedRecord.id);
       return;
     }
     onUpdateState((prev) => {
