@@ -1,6 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import {
+  handleAutonomousLicenseChanged,
+  handleAutonomousTenantRegistered,
+} from "@/lib/publisher-autonomous-engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -191,7 +195,14 @@ export async function POST(request: Request) {
     licenseKey: parsed.data.tenant.licenseKey ?? null,
   };
   getLiveCache().set(t.email.toLowerCase(), t);
-  return NextResponse.json({ ok: true, tenant: t }, { status: 201 });
+
+  // Autonomous Multi-Agent AI (AI Onboarding): immediately welcome new WACRM registrant via WhatsApp
+  const autonomousWelcome = await handleAutonomousTenantRegistered(t).catch(() => null);
+
+  return NextResponse.json(
+    { ok: true, tenant: t, autonomousWhatsapp: autonomousWelcome },
+    { status: 201 },
+  );
 }
 
 /**
@@ -238,7 +249,26 @@ export async function PATCH(request: Request) {
       body: JSON.stringify(parsed.data),
     });
     const data = await res.json().catch(() => ({}));
-    return NextResponse.json({ ok: res.ok, remote: data }, { status: res.ok ? 200 : res.status });
+
+    // Autonomous Multi-Agent AI (AI Retention): immediately notify client's WhatsApp about license/expiry update
+    const autonomousWhatsapp = res.ok
+      ? await handleAutonomousLicenseChanged({
+          tenantId: parsed.data.tenantId || cachedEntry?.id,
+          email: parsed.data.email || cachedEntry?.email,
+          clientName: cachedEntry?.fullName,
+          companyName: cachedEntry?.businessName,
+          whatsapp: cachedEntry?.phone,
+          editionId: parsed.data.editionId,
+          licenseStatus: parsed.data.licenseStatus,
+          licenseKey: parsed.data.licenseKey ?? cachedEntry?.licenseKey ?? null,
+          expiresAt: parsed.data.trialEndsAt ?? cachedEntry?.trialEndsAt ?? null,
+        }).catch(() => null)
+      : null;
+
+    return NextResponse.json(
+      { ok: res.ok, remote: data, autonomousWhatsapp },
+      { status: res.ok ? 200 : res.status },
+    );
   } catch {
     return NextResponse.json({ ok: false, error: "Gagal sinkron ke server WACRM." }, { status: 502 });
   }

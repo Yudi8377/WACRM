@@ -157,7 +157,7 @@ export const APP_EDITIONS: AppEditionDefinition[] = [
       "Pembukuan & Akuntansi Operasional: Buku Kas, Jurnal Harian & Laba Rugi Ringkas (Suite PSAK/SPT Pajak di Sovereign)",
       "Seluruh 9 Multi-Agent AI Otonom + Pemandu Suara AI 24/7 Ramah & Hangat",
       "Scanner QR Kamera Belakang HP → Gudang FIFO Anti-Basi, POS & Jurnal Penjualan Otomatis",
-      "Fraud Sentinel (Anti-Injection) & Self-Healing Guardian + Dashboard Super Admin & SWOT",
+      "Fraud Sentinel (Anti-Injection), Self-Healing Guardian & Analitik SWOT AI",
     ],
   },
   {
@@ -227,7 +227,7 @@ export const EDITION_FEATURE_LABELS: Record<EditionFeatureKey, string> = {
   fraud_sentinel_healing: "Fraud Sentinel (Anti-Injection) & Self-Healing Guardian",
   ai_product_recommender: "AI Self-Learning Otonom: Saran Produk Paling Laku & Auto-Bundling 3-in-1 Persetujuan User",
   white_label_store: "100% White-Label Identitas Toko pada Seluruh Dokumen",
-  super_admin_analytics: "Dashboard Super Admin, Analitik SWOT & Auto-Perbaikan",
+  super_admin_analytics: "Analitik SWOT AI, Diagnostik Cabang & Auto-Perbaikan",
   buyer_interest_forecast: "Menu Tren Minat Pembeli & Forecasting Permintaan 30–90 Hari (Sovereign)",
   hrd_payroll_corporate: "Modul HRD & Payroll Korporat CRUD + Cetak: Karyawan, Absensi, Lembur, Cuti, KPI, BPJS & PPh 21 TER (Sovereign)",
   sovereign_corporate_accounting: "Akuntansi Korporat PSAK Penuh: Neraca, COA 4-Digit, Arus Kas, SPT Pajak (PPN/PPh Badan/21/23/4(2)), Rasio & Audit CSV/Excel (Sovereign)",

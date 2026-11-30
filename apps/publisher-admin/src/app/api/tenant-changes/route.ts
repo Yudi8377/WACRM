@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { CustomerChangeLogRecord } from "@/lib/tenant-change-engine";
+import { handleAutonomousCustomerDataChanged } from "@/lib/publisher-autonomous-engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -175,7 +176,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Payload webhook perubahan tidak valid." }, { status: 400 });
   }
   getCache().set(parsed.data.change.id, parsed.data.change);
-  return NextResponse.json({ ok: true, id: parsed.data.change.id }, { status: 201 });
+
+  // Autonomous Multi-Agent AI (AI Concierge): immediately confirm client's data/profile change to their WhatsApp
+  const autonomousWhatsapp = await handleAutonomousCustomerDataChanged(parsed.data.change).catch(
+    () => null,
+  );
+
+  return NextResponse.json(
+    { ok: true, id: parsed.data.change.id, autonomousWhatsapp },
+    { status: 201 },
+  );
 }
 
 /**
@@ -233,5 +243,18 @@ export async function PATCH(request: Request) {
     remoteSynced = false;
   }
 
-  return NextResponse.json({ ok: true, remoteSynced });
+  let autonomousWhatsapp = null;
+  if (
+    parsed.data.id &&
+    (parsed.data.reviewStatus === "synced_to_crm" || parsed.data.reviewStatus === "acknowledged")
+  ) {
+    const reviewedRecord = cache.get(parsed.data.id);
+    if (reviewedRecord) {
+      autonomousWhatsapp = await handleAutonomousCustomerDataChanged(reviewedRecord).catch(
+        () => null,
+      );
+    }
+  }
+
+  return NextResponse.json({ ok: true, remoteSynced, autonomousWhatsapp });
 }

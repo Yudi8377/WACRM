@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { TenantIndustryProvisionRecord } from "@/lib/industry-templates";
+import { handleAutonomousIndustryProvisioned } from "@/lib/publisher-autonomous-engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -189,8 +190,13 @@ export async function POST(request: Request) {
   };
   getPublisherProvisionCache().set(finalRecord.id, finalRecord);
 
+  // Autonomous Multi-Agent AI (AI Onboarding): immediately notify client's WhatsApp that their industry pack is active
+  const autonomousWhatsapp = await handleAutonomousIndustryProvisioned(finalRecord).catch(
+    () => null,
+  );
+
   return NextResponse.json(
-    { ok: true, provision: finalRecord, syncStatus, syncMessage },
+    { ok: true, provision: finalRecord, syncStatus, syncMessage, autonomousWhatsapp },
     { status: 201 },
   );
 }

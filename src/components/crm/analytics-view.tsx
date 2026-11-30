@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import {
   Activity,
   CheckCircle2,
-  ExternalLink,
   KeyRound,
   Link2,
   Lock,
@@ -177,14 +175,14 @@ export function AnalyticsView({
           )}
         </section>
 
-        {/* Row 12 Matrix: Dashboard Super Admin, Analitik SWOT & Auto-Perbaikan (Enterprise AI Suite+) */}
+        {/* Row 12 Matrix: Analitik SWOT AI & Self-Healing Guardian (Enterprise AI Suite+) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-indigo-600" />
                 <h3 className="text-sm font-bold text-slate-900">
-                  Analitik SWOT AI, Auto-Perbaikan &amp; Dashboard Super Admin
+                  Analitik SWOT AI &amp; Auto-Perbaikan Operasional
                 </h3>
                 {!superAdminUnlocked && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
@@ -193,16 +191,13 @@ export function AnalyticsView({
                 )}
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Analisis Strengths, Weaknesses, Opportunities &amp; Threats otomatis serta diagnostik lintas cabang.
+                Analisis Strengths, Weaknesses, Opportunities &amp; Threats otomatis serta diagnostik lintas kanal.
               </p>
             </div>
             {superAdminUnlocked ? (
-              <Link
-                href="/super-admin"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
-              >
-                Buka Dashboard Super Admin <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" /> SWOT AI &amp; Self-Healing Aktif
+              </span>
             ) : (
               <button
                 type="button"
@@ -216,7 +211,7 @@ export function AnalyticsView({
 
           {!superAdminUnlocked && (
             <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-              Mode Pratinjau — Lisensi aktif Anda (<strong>{activeEdition.name}</strong>) mencakup Analitik Dasar di atas. Upgrade ke <strong>Enterprise AI Suite</strong> atau <strong>Sovereign Corporate</strong> untuk mengaktifkan SWOT AI &amp; Dashboard Super Admin.
+              Mode Pratinjau — Lisensi aktif Anda (<strong>{activeEdition.name}</strong>) mencakup Analitik Dasar di atas. Upgrade ke <strong>Enterprise AI Suite</strong> atau <strong>Sovereign Corporate</strong> untuk mengaktifkan Analitik SWOT AI &amp; Self-Healing Guardian.
             </div>
           )}
 

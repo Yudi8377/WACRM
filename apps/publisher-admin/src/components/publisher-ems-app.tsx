@@ -96,6 +96,11 @@ import { PublisherCrmView } from "./publisher-crm-view";
 import { PublisherErpView } from "./publisher-erp-view";
 import { PublisherAccountingView } from "./publisher-accounting-view";
 import { PublisherSettingsView } from "./publisher-settings-view";
+import {
+  DEFAULT_AUTONOMOUS_AI_POLICY,
+  type AutonomousAiPolicy,
+  type AutonomousPatrolReport,
+} from "@/lib/publisher-autonomous-engine";
 import { PublisherAiHubView, type AiHubSubModule } from "./publisher-ai-hub-view";
 import { PublisherHrRbacView, type HrSubModule } from "./publisher-hr-rbac-view";
 import { EmsRecordCommandBar } from "./ems-record-command-bar";
@@ -321,6 +326,13 @@ export function PublisherEmsApp() {
   const [serverGatewayMode, setServerGatewayMode] = useState<
     "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink"
   >("whatsapp_deeplink");
+  const [autonomousPolicy, setAutonomousPolicy] = useState<AutonomousAiPolicy>(
+    DEFAULT_AUTONOMOUS_AI_POLICY,
+  );
+  const [lastAutonomousPatrol, setLastAutonomousPatrol] = useState<AutonomousPatrolReport | null>(
+    null,
+  );
+  const [runningAutonomousPatrol, setRunningAutonomousPatrol] = useState(false);
   const [syncingClientChat, setSyncingClientChat] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [syncingLive, setSyncingLive] = useState(false);
@@ -427,9 +439,13 @@ export function PublisherEmsApp() {
         if (notifRes?.ok) {
           const data = (await notifRes.json()) as {
             logs?: ClientWhatsappNotificationLog[];
+            autonomousPolicy?: AutonomousAiPolicy;
+            lastPatrol?: AutonomousPatrolReport | null;
             gateway?: { activeMode?: "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink" };
           };
           if (data.gateway?.activeMode) setServerGatewayMode(data.gateway.activeMode);
+          if (data.autonomousPolicy) setAutonomousPolicy(data.autonomousPolicy);
+          if (data.lastPatrol) setLastAutonomousPatrol(data.lastPatrol);
           if (Array.isArray(data.logs) && data.logs.length > 0) {
             setNotificationLogs((prev) => {
               const byId = new Map(prev.map((l) => [l.id, l]));
@@ -448,6 +464,85 @@ export function PublisherEmsApp() {
       }
     },
     [persistClientThreads, persistNotificationLogs, showToast],
+  );
+
+  const runAutonomousPatrol = useCallback(
+    async (
+      silent = true,
+      triggerSource: "dashboard_watchdog" | "manual_patrol" = "dashboard_watchdog",
+    ) => {
+      setRunningAutonomousPatrol(true);
+      try {
+        const res = await fetch("/api/cron/autonomous-ai", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            triggerSource,
+            gatewayOverride: gatewayConfig,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            policy?: AutonomousAiPolicy;
+            gateway?: { activeMode?: "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink" };
+            report?: AutonomousPatrolReport;
+            logs?: ClientWhatsappNotificationLog[];
+          };
+          if (data.policy) setAutonomousPolicy(data.policy);
+          if (data.gateway?.activeMode) setServerGatewayMode(data.gateway.activeMode);
+          if (data.report) setLastAutonomousPatrol(data.report);
+          if (Array.isArray(data.logs) && data.logs.length > 0) {
+            setNotificationLogs((prev) => {
+              const byId = new Map(prev.map((l) => [l.id, l]));
+              for (const l of data.logs!) byId.set(l.id, l);
+              const merged = Array.from(byId.values())
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                .slice(0, 200);
+              persistNotificationLogs(merged);
+              return merged;
+            });
+          }
+          if (!silent && data.report) {
+            const r = data.report;
+            showToast(
+              r.totalDispatched > 0
+                ? `Patroli Otonom Multi-Agent AI selesai: ${r.totalDispatched} tindakan WA (${r.expiryAlertsDispatched} kedaluwarsa, ${r.changeAlertsDispatched} perubahan data, ${r.welcomeDispatched} welcome, ${r.chatRepliesDispatched} auto-reply).`
+                : `Patroli Otonom Multi-Agent AI selesai: ${r.scannedTenants} tenant & ${r.scannedChanges} perubahan terpantau aman (0 antrean baru).`,
+            );
+          }
+        }
+      } catch {
+        if (!silent) showToast("Gagal menjalankan Patroli Otonom Multi-Agent AI.", "error");
+      } finally {
+        setRunningAutonomousPatrol(false);
+      }
+    },
+    [gatewayConfig, persistNotificationLogs, showToast],
+  );
+
+  const handleUpdateAutonomousPolicy = useCallback(
+    async (patch: Partial<AutonomousAiPolicy>) => {
+      setAutonomousPolicy((prev) => ({
+        ...prev,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      }));
+      try {
+        const res = await fetch("/api/cron/autonomous-ai", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { policy?: AutonomousAiPolicy };
+          if (data.policy) setAutonomousPolicy(data.policy);
+        }
+        showToast("Kebijakan Otonom Multi-Agent AI 24/7 berhasil diperbarui & disinkronkan ke Neon.");
+      } catch {
+        showToast("Kebijakan otonom disimpan lokal (sinkronisasi server tertunda).", "error");
+      }
+    },
+    [showToast],
   );
 
   const handleUpdateGatewayConfig = useCallback(
@@ -1294,10 +1389,19 @@ export function PublisherEmsApp() {
       void syncClientChatAndNotifications(true);
     };
     const pollId = window.setInterval(runRealtimeSync, 30_000);
+    // Autonomous 24/7 Multi-Agent AI Patrol Watchdog: runs 3s after boot & every 5 minutes automatically
+    const bootPatrolTimer = window.setTimeout(() => {
+      void runAutonomousPatrol(true, "dashboard_watchdog");
+    }, 3_000);
+    const patrolIntervalId = window.setInterval(() => {
+      void runAutonomousPatrol(true, "dashboard_watchdog");
+    }, 300_000);
     const onFocus = () => runRealtimeSync();
     window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(pollId);
+      window.clearTimeout(bootPatrolTimer);
+      window.clearInterval(patrolIntervalId);
       window.removeEventListener("focus", onFocus);
     };
   }, [
@@ -1306,6 +1410,7 @@ export function PublisherEmsApp() {
     syncIntelligenceReport,
     syncCustomerChanges,
     syncClientChatAndNotifications,
+    runAutonomousPatrol,
   ]);
 
   // ── CUSTOMER DATA CHANGE REVIEW & RECONCILIATION HANDLERS ──
@@ -1896,6 +2001,27 @@ export function PublisherEmsApp() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => selectModuleAndSub("ai_hub", "wa_notifications")}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+              autonomousPolicy.enabled
+                ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                : "border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800"
+            }`}
+            title="Multi-Agent AI menangani kadaluarsa, auto-reply chat WA 24/7, perubahan data & lisensi secara otonom"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                autonomousPolicy.enabled ? "animate-pulse bg-emerald-400" : "bg-slate-500"
+              }`}
+            />
+            {runningAutonomousPatrol
+              ? "Patroli AI Berjalan..."
+              : autonomousPolicy.enabled
+                ? "AI Otonom 24/7 AKTIF"
+                : "AI Otonom Dijeda"}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setChangeFilterEmail("");
               selectModuleAndSub("master", "change_logs");
@@ -2128,6 +2254,11 @@ export function PublisherEmsApp() {
                 notificationLogs={notificationLogs}
                 gatewayConfig={gatewayConfig}
                 serverGatewayMode={serverGatewayMode}
+                autonomousPolicy={autonomousPolicy}
+                lastAutonomousPatrol={lastAutonomousPatrol}
+                runningAutonomousPatrol={runningAutonomousPatrol}
+                onRunAutonomousPatrol={() => void runAutonomousPatrol(false, "manual_patrol")}
+                onUpdateAutonomousPolicy={handleUpdateAutonomousPolicy}
                 syncingLeads={syncingLeads}
                 syncingClientChat={syncingClientChat}
                 onSyncLeads={() => void syncWebsiteLeads(false)}

@@ -5,6 +5,11 @@ import {
   type ClientNotificationType,
 } from "@/lib/publisher-client-ai-engine";
 import {
+  getAutonomousPolicy,
+  getLastAutonomousPatrol,
+  hydrateAutonomousStateFromNeon,
+} from "@/lib/publisher-autonomous-engine";
+import {
   dispatchWhatsappTextServer,
   getActiveGatewayStatusSummary,
   getNotificationLogStore,
@@ -65,9 +70,12 @@ const requestSchema = z.object({
  * Returns WhatsApp notification delivery logs and current gateway readiness status.
  */
 export async function GET() {
+  await hydrateAutonomousStateFromNeon();
   return NextResponse.json({
     ok: true,
     gateway: getActiveGatewayStatusSummary(),
+    autonomousPolicy: getAutonomousPolicy(),
+    lastPatrol: getLastAutonomousPatrol(),
     logs: getNotificationLogStore(),
   });
 }

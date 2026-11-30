@@ -7,13 +7,19 @@ import {
   ExternalLink,
   MessageSquare,
   Pencil,
+  RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
   UserPlus,
 } from "lucide-react";
 import { EmsActionToolbar } from "./ems-action-toolbar";
 import { PublisherClientAutoReplyPanel } from "./publisher-client-auto-reply-panel";
+import type {
+  AutonomousAiPolicy,
+  AutonomousPatrolReport,
+} from "@/lib/publisher-autonomous-engine";
 import type { EditionId, PublisherCompanyProfile, PublisherEmsState } from "@/lib/publisher-types";
 import {
   buildFollowUpScript,
@@ -50,6 +56,11 @@ interface PublisherAiHubViewProps {
   notificationLogs: ClientWhatsappNotificationLog[];
   gatewayConfig: PublisherWhatsappGatewayConfig;
   serverGatewayMode: "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink";
+  autonomousPolicy: AutonomousAiPolicy;
+  lastAutonomousPatrol: AutonomousPatrolReport | null;
+  runningAutonomousPatrol: boolean;
+  onRunAutonomousPatrol: () => void;
+  onUpdateAutonomousPolicy: (patch: Partial<AutonomousAiPolicy>) => Promise<void> | void;
   syncingLeads: boolean;
   syncingClientChat: boolean;
   onSyncLeads: () => void;
@@ -108,6 +119,11 @@ export function PublisherAiHubView({
   notificationLogs,
   gatewayConfig,
   serverGatewayMode,
+  autonomousPolicy,
+  lastAutonomousPatrol,
+  runningAutonomousPatrol,
+  onRunAutonomousPatrol,
+  onUpdateAutonomousPolicy,
   syncingLeads,
   syncingClientChat,
   onSyncLeads,
@@ -420,16 +436,155 @@ export function PublisherAiHubView({
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-xl font-extrabold text-white">
-            Multi-Agent AI Command Hub (5 Agen AI Otonom)
+            Multi-Agent AI Command Hub (5 Agen AI Otonom 24/7)
           </h2>
-          <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
-            AUTO-PILOT 24/7 AKTIF
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+              autonomousPolicy.enabled
+                ? "bg-emerald-500/20 text-emerald-300"
+                : "bg-slate-800 text-slate-400"
+            }`}
+          >
+            {autonomousPolicy.enabled ? "MODE OTONOM 24/7 AKTIF" : "MODE OTONOM DIJEDA"}
           </span>
         </div>
         <p className="text-xs text-slate-400">
-          Menangani otomatis pendaftar dari Website Enterprise, menjawab chat calon pelanggan 24/7,
-          melakukan scoring BANT, mengirim follow-up WhatsApp (H+0 s/d H+7), dan mengonversi ke CRM/Lisensi.
+          Seluruh operasi Publisher HQ — pengingat tanggal kadaluarsa (H-14/H-7/H-3/H-1/Expired),
+          auto-reply chat klien 24/7, notifikasi perubahan data &amp; profil, penerbitan lisensi/billing,
+          hingga onboarding &amp; aktivasi template 12 sektor — ditangani otomatis oleh 5 Multi-Agent AI
+          dan dikirim langsung ke WhatsApp klien WACRM.
         </p>
+      </div>
+
+      {/* AUTONOMOUS 24/7 MULTI-AGENT AI OPERATIONS CONTROL STRIP */}
+      <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-white">
+                  Mesin Operasi Otonom Multi-Agent AI → WhatsApp Klien WACRM
+                </h3>
+                <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+                  {serverGatewayMode === "meta_cloud_api"
+                    ? "Meta Cloud API LIVE"
+                    : serverGatewayMode === "evolution_api"
+                      ? "Evolution API LIVE"
+                      : "Antrean WA Deep-Link + Siap API"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-300">
+                Berjalan otomatis melalui{" "}
+                <strong className="text-emerald-300">Webhook Real-Time</strong> +{" "}
+                <strong className="text-emerald-300">Cron Harian 08:00 WIB</strong> +{" "}
+                <strong className="text-emerald-300">Patroli Watchdog 5 Menit</strong> dengan
+                anti-duplikasi Neon PostgreSQL.
+                {lastAutonomousPatrol && (
+                  <span className="ml-1.5 text-slate-400">
+                    Patroli terakhir:{" "}
+                    {new Date(lastAutonomousPatrol.ranAt).toLocaleString("id-ID")} (
+                    {lastAutonomousPatrol.scannedTenants} tenant ·{" "}
+                    {lastAutonomousPatrol.totalDispatched} kiriman baru)
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void onUpdateAutonomousPolicy({ enabled: !autonomousPolicy.enabled })}
+              className={`rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                autonomousPolicy.enabled
+                  ? "border-emerald-400 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                  : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              {autonomousPolicy.enabled ? "✓ Auto-Pilot ON" : "Auto-Pilot OFF"}
+            </button>
+            <button
+              type="button"
+              disabled={runningAutonomousPatrol}
+              onClick={onRunAutonomousPatrol}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${runningAutonomousPatrol ? "animate-spin" : ""}`}
+              />
+              {runningAutonomousPatrol
+                ? "Menjalankan Patroli AI..."
+                : "Jalankan Patroli AI Sekarang"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {(
+            [
+              {
+                key: "autoExpiryAlerts",
+                label: "Kedaluwarsa H-14 s/d Expired",
+                agent: "Damar AI",
+                count: lastAutonomousPatrol?.expiryAlertsDispatched,
+              },
+              {
+                key: "autoReplyClientChat",
+                label: "Auto-Reply Chat WA 24/7",
+                agent: "5 Agen AI",
+                count: lastAutonomousPatrol?.chatRepliesDispatched,
+              },
+              {
+                key: "autoDataChangeAlerts",
+                label: "Notif Perubahan Data & Profil",
+                agent: "Nadia AI",
+                count: lastAutonomousPatrol?.changeAlertsDispatched,
+              },
+              {
+                key: "autoLicenseAndBillingAlerts",
+                label: "Notif Lisensi & Tagihan",
+                agent: "Damar & Raka AI",
+                count: undefined,
+              },
+              {
+                key: "autoOnboardingAndProvisionAlerts",
+                label: "Welcome & Template 12 Sektor",
+                agent: "Sinta AI",
+                count: lastAutonomousPatrol?.welcomeDispatched,
+              },
+            ] as const
+          ).map((pillar) => {
+            const active = autonomousPolicy.enabled && autonomousPolicy[pillar.key];
+            return (
+              <button
+                key={pillar.key}
+                type="button"
+                onClick={() =>
+                  void onUpdateAutonomousPolicy({ [pillar.key]: !autonomousPolicy[pillar.key] })
+                }
+                className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                  active
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/15"
+                    : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700"
+                }`}
+              >
+                <div className="flex w-full items-center justify-between gap-1 text-[10px] font-extrabold">
+                  <span>{active ? "● AKTIF OTOMATIS" : "○ NONAKTIF"}</span>
+                  <span className="font-mono text-[9px] opacity-80">{pillar.agent}</span>
+                </div>
+                <div className="mt-1 text-[11px] font-bold leading-snug">{pillar.label}</div>
+                {typeof pillar.count === "number" && (
+                  <div className="mt-0.5 text-[10px] text-emerald-300/80">
+                    Patroli terakhir: {pillar.count} kirim
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <EmsActionToolbar

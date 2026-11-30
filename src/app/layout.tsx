@@ -63,7 +63,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "WACRM v4.0 — Omnichannel CRM, POS, ERP & SEO Multi-Agent AI",
     description:
-      "9 Agen AI Otonom, Studio Cetak Universal (USB-C OTG, Inkjet, LaserJet, EDC, Thermal), Multi-Edition & Super Admin Command Center.",
+      "9 Agen AI Otonom, Studio Cetak Universal (USB-C OTG, Inkjet, LaserJet, EDC, Thermal), Multi-Edition & Analitik SWOT AI.",
     images: ["/icons/icon-512.png"],
   },
   manifest: "/manifest.webmanifest",

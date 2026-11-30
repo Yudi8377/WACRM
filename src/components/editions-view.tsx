@@ -248,7 +248,7 @@ export function EditionsView({
           </h2>
           <p className="mt-1 max-w-2xl text-xs text-slate-300">
             Aktifkan License Key resmi yang diterbitkan dari aplikasi terpisah{" "}
-            <strong className="text-indigo-200">WACRM Publisher HQ (Super Admin EMS)</strong> milik
+            <strong className="text-indigo-200">WACRM Publisher HQ</strong> milik
             PT WACRM Digital Nusantara untuk membuka kuota agen, modul AI, dan SLA Enterprise.
           </p>
         </div>
