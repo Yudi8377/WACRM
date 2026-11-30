@@ -60,6 +60,19 @@ import {
   type PublisherWebsiteLead,
 } from "@/lib/publisher-ai-agents";
 import {
+  buildNotificationLogEntry,
+  composeClientRightsWhatsappMessage,
+  computeDaysUntilExpiry,
+  DEFAULT_WA_GATEWAY_CONFIG,
+  generateWacrmClientMultiAgentReply,
+  resolveClientLiveContextFromState,
+  scanClientExpiryAlerts,
+  type ClientChatThread,
+  type ClientNotificationType,
+  type ClientWhatsappNotificationLog,
+  type PublisherWhatsappGatewayConfig,
+} from "@/lib/publisher-client-ai-engine";
+import {
   buildDefaultWebsiteLeads,
   deleteEmployeeInState,
   insertEmployeeInState,
@@ -145,7 +158,9 @@ const EMS_MODULES: EmsNavModule[] = [
     shortLabel: "AI 5-Agen",
     icon: Bot,
     subModules: [
-      { id: "inbox_chat", label: "Inbox Chat & Auto-Reply 24/7" },
+      { id: "client_chat", label: "Auto-Reply Chat Klien 24/7" },
+      { id: "wa_notifications", label: "Notif WA Hak & Kadaluarsa Klien" },
+      { id: "inbox_chat", label: "Inbox Prospek Website" },
       { id: "website_leads", label: "Lead Website & Follow-Up WA" },
       { id: "agent_config", label: "Konfigurasi 5 Agen AI" },
     ],
@@ -284,6 +299,9 @@ const EMS_MODULES: EmsNavModule[] = [
 
 const AI_LEADS_STORAGE_KEY = "wacrm_publisher_ai_leads_v53";
 const AI_AGENTS_STORAGE_KEY = "wacrm_publisher_ai_agents_v53";
+const CLIENT_CHAT_STORAGE_KEY = "wacrm_publisher_client_chat_threads_v53";
+const WA_NOTIF_LOGS_STORAGE_KEY = "wacrm_publisher_wa_notif_logs_v53";
+const WA_GATEWAY_STORAGE_KEY = "wacrm_publisher_wa_gateway_cfg_v53";
 
 export function PublisherEmsApp() {
   const [tab, setTab] = useState<PublisherTabId>("overview");
@@ -295,6 +313,15 @@ export function PublisherEmsApp() {
   const [aiAgents, setAiAgents] = useState<PublisherAiAgentConfig[]>(() =>
     buildDefaultPublisherAiAgents(),
   );
+  const [clientThreads, setClientThreads] = useState<ClientChatThread[]>([]);
+  const [notificationLogs, setNotificationLogs] = useState<ClientWhatsappNotificationLog[]>([]);
+  const [gatewayConfig, setGatewayConfig] = useState<PublisherWhatsappGatewayConfig>(
+    DEFAULT_WA_GATEWAY_CONFIG,
+  );
+  const [serverGatewayMode, setServerGatewayMode] = useState<
+    "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink"
+  >("whatsapp_deeplink");
+  const [syncingClientChat, setSyncingClientChat] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [syncingLive, setSyncingLive] = useState(false);
   const [syncingLeads, setSyncingLeads] = useState(false);
@@ -338,6 +365,488 @@ export function PublisherEmsApp() {
       // ignore
     }
   }, []);
+
+  const persistClientThreads = useCallback((next: ClientChatThread[]) => {
+    try {
+      window.localStorage.setItem(CLIENT_CHAT_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistNotificationLogs = useCallback((next: ClientWhatsappNotificationLog[]) => {
+    try {
+      window.localStorage.setItem(WA_NOTIF_LOGS_STORAGE_KEY, JSON.stringify(next.slice(0, 200)));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistGatewayConfig = useCallback((next: PublisherWhatsappGatewayConfig) => {
+    try {
+      window.localStorage.setItem(WA_GATEWAY_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const syncClientChatAndNotifications = useCallback(
+    async (silent = false) => {
+      if (!silent) setSyncingClientChat(true);
+      try {
+        const [chatRes, notifRes] = await Promise.all([
+          fetch("/api/client-chat", { cache: "no-store" }).catch(() => null),
+          fetch("/api/whatsapp/dispatch", { cache: "no-store" }).catch(() => null),
+        ]);
+        if (chatRes?.ok) {
+          const data = (await chatRes.json()) as {
+            threads?: ClientChatThread[];
+            gateway?: { activeMode?: "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink" };
+          };
+          if (data.gateway?.activeMode) setServerGatewayMode(data.gateway.activeMode);
+          if (Array.isArray(data.threads) && data.threads.length > 0) {
+            setClientThreads((prev) => {
+              const byKey = new Map(
+                prev.map((t) => [(t.email || t.whatsapp || t.id).toLowerCase(), t]),
+              );
+              for (const remote of data.threads!) {
+                const k = (remote.email || remote.whatsapp || remote.id).toLowerCase();
+                const local = byKey.get(k);
+                if (!local || remote.messages.length >= local.messages.length) {
+                  byKey.set(k, remote);
+                }
+              }
+              const merged = Array.from(byKey.values()).sort((a, b) =>
+                b.updatedAt.localeCompare(a.updatedAt),
+              );
+              persistClientThreads(merged);
+              return merged;
+            });
+          }
+        }
+        if (notifRes?.ok) {
+          const data = (await notifRes.json()) as {
+            logs?: ClientWhatsappNotificationLog[];
+            gateway?: { activeMode?: "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink" };
+          };
+          if (data.gateway?.activeMode) setServerGatewayMode(data.gateway.activeMode);
+          if (Array.isArray(data.logs) && data.logs.length > 0) {
+            setNotificationLogs((prev) => {
+              const byId = new Map(prev.map((l) => [l.id, l]));
+              for (const l of data.logs!) byId.set(l.id, l);
+              const merged = Array.from(byId.values())
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                .slice(0, 200);
+              persistNotificationLogs(merged);
+              return merged;
+            });
+          }
+        }
+        if (!silent) showToast("Chat Klien & Log Notifikasi WhatsApp berhasil disinkronkan.");
+      } finally {
+        if (!silent) setSyncingClientChat(false);
+      }
+    },
+    [persistClientThreads, persistNotificationLogs, showToast],
+  );
+
+  const handleUpdateGatewayConfig = useCallback(
+    (patch: Partial<PublisherWhatsappGatewayConfig>) => {
+      setGatewayConfig((prev) => {
+        const next = { ...prev, ...patch };
+        persistGatewayConfig(next);
+        if (patch.autoReplyInboundEnabled !== undefined) {
+          void fetch("/api/client-chat", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              action: "toggle_global_auto_reply",
+              enabled: patch.autoReplyInboundEnabled,
+            }),
+          }).catch(() => undefined);
+        }
+        return next;
+      });
+      showToast("Pengaturan Multi-Agent Auto-Reply & WhatsApp Gateway disimpan.");
+    },
+    [persistGatewayConfig, showToast],
+  );
+
+  const handleDispatchWhatsappNotification = useCallback(
+    async (params: {
+      tenantId: string;
+      clientName: string;
+      companyName: string;
+      email: string;
+      whatsapp: string;
+      type: ClientNotificationType;
+      editionId?: EditionId;
+      licenseKey?: string | null;
+      licenseStatus?: string;
+      expiresAt?: string | null;
+      daysRemaining?: number | null;
+      changedFieldsSummary?: string;
+      provisionedSectorName?: string;
+      invoiceNumber?: string;
+      amountIdr?: number;
+      customNote?: string;
+      customMessageOverride?: string;
+      dedupeKey?: string;
+      openDeeplinkIfNeeded?: boolean;
+      silent?: boolean;
+    }): Promise<ClientWhatsappNotificationLog | null> => {
+      try {
+        const res = await fetch("/api/whatsapp/dispatch", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            items: [
+              {
+                tenantId: params.tenantId,
+                clientName: params.clientName,
+                companyName: params.companyName,
+                email: params.email,
+                whatsapp: params.whatsapp,
+                type: params.type,
+                editionId: params.editionId,
+                licenseKey: params.licenseKey,
+                licenseStatus: params.licenseStatus,
+                expiresAt: params.expiresAt,
+                daysRemaining: params.daysRemaining,
+                changedFieldsSummary: params.changedFieldsSummary,
+                provisionedSectorName: params.provisionedSectorName,
+                invoiceNumber: params.invoiceNumber,
+                amountIdr: params.amountIdr,
+                customNote: params.customNote,
+                customMessageOverride: params.customMessageOverride,
+                dedupeKey: params.dedupeKey,
+              },
+            ],
+            gatewayOverride: gatewayConfig,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { logs?: ClientWhatsappNotificationLog[] };
+          const entry = data.logs?.[0] ?? null;
+          if (entry) {
+            setNotificationLogs((prev) => {
+              const next = [entry, ...prev].slice(0, 200);
+              persistNotificationLogs(next);
+              return next;
+            });
+            if (
+              params.openDeeplinkIfNeeded &&
+              entry.deliveryStatus === "queued_deeplink" &&
+              typeof window !== "undefined"
+            ) {
+              window.open(entry.whatsappUrl, "_blank", "noopener,noreferrer");
+            }
+            if (!params.silent) {
+              showToast(
+                entry.deliveryStatus === "sent_api"
+                  ? `Pemberitahuan WA otomatis terkirim via ${entry.deliveryMode} ke ${params.companyName}!`
+                  : `Pesan WA resmi dari ${entry.agentName} siap dikirim ke ${params.companyName} (tercatat di Audit Log).`,
+              );
+            }
+            return entry;
+          }
+        }
+      } catch {
+        // Fallback local audit log if offline
+      }
+      const composed = composeClientRightsWhatsappMessage(params);
+      const fallbackEntry = buildNotificationLogEntry({
+        tenantId: params.tenantId,
+        clientName: params.clientName,
+        companyName: params.companyName,
+        email: params.email,
+        whatsapp: params.whatsapp,
+        type: params.type,
+        title: composed.title,
+        message: params.customMessageOverride?.trim() || composed.message,
+        agentId: composed.agentId,
+        agentName: composed.agentName,
+        deliveryMode: "whatsapp_deeplink",
+        deliveryStatus: "queued_deeplink",
+        dedupeKey: params.dedupeKey,
+      });
+      setNotificationLogs((prev) => {
+        const next = [fallbackEntry, ...prev].slice(0, 200);
+        persistNotificationLogs(next);
+        return next;
+      });
+      if (params.openDeeplinkIfNeeded && typeof window !== "undefined") {
+        window.open(fallbackEntry.whatsappUrl, "_blank", "noopener,noreferrer");
+      }
+      if (!params.silent) {
+        showToast(`Pemberitahuan WA (${composed.agentName}) dicatat & siap kirim ke ${params.companyName}.`);
+      }
+      return fallbackEntry;
+    },
+    [gatewayConfig, persistNotificationLogs, showToast],
+  );
+
+  const handleDispatchBatchExpiryAlerts = useCallback(async () => {
+    const alerts = scanClientExpiryAlerts(state.tenants, state.licenses, notificationLogs);
+    const withPhone = alerts.filter((a) => a.whatsapp && a.whatsapp.replace(/\D/g, "").length >= 8);
+    if (withPhone.length === 0) {
+      showToast("Tidak ada klien dengan nomor WA valid yang membutuhkan pengingat kadaluarsa hari ini.", "error");
+      return;
+    }
+    try {
+      const res = await fetch("/api/whatsapp/dispatch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: withPhone.map((a) => ({
+            tenantId: a.tenantId,
+            clientName: a.clientName,
+            companyName: a.companyName,
+            email: a.email,
+            whatsapp: a.whatsapp,
+            type: "license_expiry_warning",
+            editionId: a.editionId,
+            licenseKey: a.licenseKey,
+            licenseStatus: a.licenseStatus,
+            expiresAt: a.expiresAt,
+            daysRemaining: a.daysRemaining,
+            dedupeKey: a.dedupeKey,
+          })),
+          gatewayOverride: gatewayConfig,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          dispatchedCount: number;
+          sentApiCount: number;
+          queuedDeeplinkCount: number;
+          logs: ClientWhatsappNotificationLog[];
+        };
+        setNotificationLogs((prev) => {
+          const next = [...(data.logs ?? []), ...prev].slice(0, 200);
+          persistNotificationLogs(next);
+          return next;
+        });
+        showToast(
+          `Batch Damar AI selesai untuk ${data.dispatchedCount} klien (${data.sentApiCount} terkirim via API, ${data.queuedDeeplinkCount} siap klik di Log WA).`,
+        );
+      }
+    } catch {
+      showToast("Gagal memproses batch notifikasi WA.", "error");
+    }
+  }, [gatewayConfig, notificationLogs, persistNotificationLogs, showToast, state.licenses, state.tenants]);
+
+  const handleSendClientChat = useCallback(
+    async (params: {
+      mode: "client_sim" | "admin_reply" | "ai_regenerate";
+      threadKey: string;
+      tenantId?: string;
+      clientName: string;
+      companyName: string;
+      email: string;
+      whatsapp: string;
+      message: string;
+      sendToWhatsapp?: boolean;
+    }) => {
+      const now = new Date().toISOString();
+      const liveCtx = resolveClientLiveContextFromState(
+        state.tenants,
+        state.licenses,
+        state.invoices,
+        { tenantId: params.tenantId, email: params.email, whatsapp: params.whatsapp },
+      );
+
+      if (params.mode === "admin_reply") {
+        setClientThreads((prev) => {
+          const keyLower = (params.email || params.whatsapp || params.threadKey).toLowerCase();
+          const existing = prev.find(
+            (t) =>
+              t.id === params.threadKey ||
+              (t.email || t.whatsapp || t.id).toLowerCase() === keyLower,
+          );
+          const msgObj = {
+            id: `cmsg-${Date.now()}-adm`,
+            sender: "publisher_admin" as const,
+            agentName: "Admin Publisher HQ",
+            text: params.message,
+            timestamp: now,
+          };
+          const updated: ClientChatThread = existing
+            ? {
+                ...existing,
+                status: "ai_handled",
+                unreadCount: 0,
+                lastAgentName: "Admin Publisher HQ",
+                updatedAt: now,
+                messages: [...existing.messages, msgObj],
+              }
+            : {
+                id: params.threadKey,
+                tenantId: params.tenantId,
+                clientName: params.clientName,
+                companyName: params.companyName,
+                email: params.email,
+                whatsapp: params.whatsapp,
+                editionId: liveCtx?.editionId ?? "starter",
+                licenseStatus: liveCtx?.licenseStatus ?? "active",
+                licenseKey: liveCtx?.licenseKey ?? null,
+                expiresAt: liveCtx?.expiresAt ?? null,
+                channel: "publisher_hq",
+                autoReplyEnabled: true,
+                status: "ai_handled",
+                unreadCount: 0,
+                lastAgentName: "Admin Publisher HQ",
+                messages: [msgObj],
+                createdAt: now,
+                updatedAt: now,
+              };
+          const next = [updated, ...prev.filter((t) => t.id !== updated.id)];
+          persistClientThreads(next);
+          return next;
+        });
+        void fetch("/api/client-chat", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "admin_reply",
+            threadId: params.threadKey,
+            email: params.email,
+            message: params.message,
+            sendToWhatsapp: params.sendToWhatsapp,
+            gatewayOverride: gatewayConfig,
+          }),
+        }).catch(() => undefined);
+        showToast(`Balasan manual Admin dikirim ke ${params.companyName}.`);
+        return;
+      }
+
+      // Client inbound message -> Multi-Agent AI auto-reply (server + immediate local state)
+      try {
+        const res = await fetch("/api/client-chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            message: params.message,
+            channel: "publisher_hq",
+            tenantId: params.tenantId,
+            clientName: params.clientName,
+            companyName: params.companyName,
+            email: params.email,
+            whatsapp: params.whatsapp,
+            editionId: liveCtx?.editionId,
+            licenseStatus: liveCtx?.licenseStatus,
+            licenseKey: liveCtx?.licenseKey,
+            expiresAt: liveCtx?.expiresAt,
+            forceAutoReply: gatewayConfig.autoReplyInboundEnabled,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { thread?: ClientChatThread };
+          if (data.thread) {
+            setClientThreads((prev) => {
+              const k = (data.thread!.email || data.thread!.whatsapp || data.thread!.id).toLowerCase();
+              const next = [
+                data.thread!,
+                ...prev.filter(
+                  (t) =>
+                    t.id !== data.thread!.id &&
+                    (t.email || t.whatsapp || t.id).toLowerCase() !== k,
+                ),
+              ];
+              persistClientThreads(next);
+              return next;
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fallback to instant local Multi-Agent AI engine below
+      }
+
+      const ai = generateWacrmClientMultiAgentReply(params.message, liveCtx, aiAgents);
+      setClientThreads((prev) => {
+        const keyLower = (params.email || params.whatsapp || params.threadKey).toLowerCase();
+        const existing = prev.find(
+          (t) =>
+            t.id === params.threadKey ||
+            (t.email || t.whatsapp || t.id).toLowerCase() === keyLower,
+        );
+        const newMsgs = [
+          { id: `cmsg-${Date.now()}-u`, sender: "client" as const, text: params.message, timestamp: now },
+          ...(gatewayConfig.autoReplyInboundEnabled
+            ? [
+                {
+                  id: `cmsg-${Date.now()}-ai`,
+                  sender: "ai_agent" as const,
+                  agentId: ai.agentId,
+                  agentName: ai.agentName,
+                  intent: ai.intent,
+                  text: ai.reply,
+                  timestamp: new Date().toISOString(),
+                },
+              ]
+            : []),
+        ];
+        const updated: ClientChatThread = existing
+          ? {
+              ...existing,
+              status: ai.needsHumanEscalation ? "needs_human" : "ai_handled",
+              lastAgentName: ai.agentName,
+              updatedAt: now,
+              messages: [...existing.messages, ...newMsgs],
+            }
+          : {
+              id: params.threadKey,
+              tenantId: params.tenantId,
+              clientName: params.clientName,
+              companyName: params.companyName,
+              email: params.email,
+              whatsapp: params.whatsapp,
+              editionId: liveCtx?.editionId ?? "starter",
+              licenseStatus: liveCtx?.licenseStatus ?? "active",
+              licenseKey: liveCtx?.licenseKey ?? null,
+              expiresAt: liveCtx?.expiresAt ?? null,
+              channel: "publisher_hq",
+              autoReplyEnabled: true,
+              status: ai.needsHumanEscalation ? "needs_human" : "ai_handled",
+              unreadCount: 0,
+              lastAgentName: ai.agentName,
+              messages: newMsgs,
+              createdAt: now,
+              updatedAt: now,
+            };
+        const next = [updated, ...prev.filter((t) => t.id !== updated.id)];
+        persistClientThreads(next);
+        return next;
+      });
+    },
+    [
+      aiAgents,
+      gatewayConfig,
+      persistClientThreads,
+      showToast,
+      state.invoices,
+      state.licenses,
+      state.tenants,
+    ],
+  );
+
+  const handleToggleThreadAutoReply = useCallback(
+    (threadId: string, enabled: boolean) => {
+      setClientThreads((prev) => {
+        const next = prev.map((t) => (t.id === threadId ? { ...t, autoReplyEnabled: enabled } : t));
+        persistClientThreads(next);
+        return next;
+      });
+      void fetch("/api/client-chat", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "toggle_thread_auto_reply", threadId, enabled }),
+      }).catch(() => undefined);
+      showToast(`Auto-Reply AI untuk thread ini ${enabled ? "diaktifkan" : "dijeda"}.`);
+    },
+    [persistClientThreads, showToast],
+  );
 
   const selectModuleAndSub = useCallback((modId: PublisherTabId, subId?: string) => {
     setTab(modId);
@@ -752,6 +1261,21 @@ export function PublisherEmsApp() {
         const parsedA = JSON.parse(savedAgents) as PublisherAiAgentConfig[];
         if (Array.isArray(parsedA) && parsedA.length > 0) setAiAgents(parsedA);
       }
+      const savedThreads = window.localStorage.getItem(CLIENT_CHAT_STORAGE_KEY);
+      if (savedThreads) {
+        const parsedTh = JSON.parse(savedThreads) as ClientChatThread[];
+        if (Array.isArray(parsedTh)) setClientThreads(parsedTh);
+      }
+      const savedLogs = window.localStorage.getItem(WA_NOTIF_LOGS_STORAGE_KEY);
+      if (savedLogs) {
+        const parsedLogs = JSON.parse(savedLogs) as ClientWhatsappNotificationLog[];
+        if (Array.isArray(parsedLogs)) setNotificationLogs(parsedLogs);
+      }
+      const savedGw = window.localStorage.getItem(WA_GATEWAY_STORAGE_KEY);
+      if (savedGw) {
+        const parsedGw = JSON.parse(savedGw) as Partial<PublisherWhatsappGatewayConfig>;
+        setGatewayConfig({ ...DEFAULT_WA_GATEWAY_CONFIG, ...parsedGw });
+      }
     } catch {
       // ignore
     }
@@ -760,12 +1284,14 @@ export function PublisherEmsApp() {
     void syncWebsiteLeads(true);
     void syncIntelligenceReport(true);
     void syncCustomerChanges(true);
+    void syncClientChatAndNotifications(true);
 
-    // Real-time background polling every 30s across ALL live client streams (Tenants + Website Leads + Changes)
+    // Real-time background polling every 30s across ALL live client streams (Tenants + Website Leads + Changes + Client Chat)
     const runRealtimeSync = () => {
       void syncLiveRegistrations(true);
       void syncWebsiteLeads(true);
       void syncCustomerChanges(true);
+      void syncClientChatAndNotifications(true);
     };
     const pollId = window.setInterval(runRealtimeSync, 30_000);
     const onFocus = () => runRealtimeSync();
@@ -774,7 +1300,13 @@ export function PublisherEmsApp() {
       window.clearInterval(pollId);
       window.removeEventListener("focus", onFocus);
     };
-  }, [syncLiveRegistrations, syncWebsiteLeads, syncIntelligenceReport, syncCustomerChanges]);
+  }, [
+    syncLiveRegistrations,
+    syncWebsiteLeads,
+    syncIntelligenceReport,
+    syncCustomerChanges,
+    syncClientChatAndNotifications,
+  ]);
 
   // ── CUSTOMER DATA CHANGE REVIEW & RECONCILIATION HANDLERS ──
   const handleUpdateCustomerChangeStatus = useCallback(
@@ -834,8 +1366,36 @@ export function PublisherEmsApp() {
           ? `${appliedCount} field diterapkan ke Master Tenant & Lisensi (${matchedName}).`
           : "Diverifikasi dan diselaraskan oleh Super Admin.",
       );
+      if (gatewayConfig.autoNotifyProfileChanges) {
+        const matchedTenant = state.tenants.find(
+          (t) =>
+            t.picEmail.toLowerCase() === change.tenantEmail.toLowerCase() ||
+            t.id === change.tenantId,
+        );
+        if (matchedTenant?.picWhatsapp) {
+          const summary = change.changedFields
+            .map((d) => `• ${d.label}: "${d.before || "-"}" → "${d.after || "-"}"`)
+            .join("\n");
+          void handleDispatchWhatsappNotification({
+            tenantId: matchedTenant.id,
+            clientName: matchedTenant.picName || matchedTenant.companyName,
+            companyName: matchedTenant.companyName,
+            email: matchedTenant.picEmail,
+            whatsapp: matchedTenant.picWhatsapp,
+            type: "profile_data_change",
+            changedFieldsSummary: summary,
+            silent: true,
+          });
+        }
+      }
     },
-    [handleUpdateCustomerChangeStatus, updateState],
+    [
+      gatewayConfig.autoNotifyProfileChanges,
+      handleDispatchWhatsappNotification,
+      handleUpdateCustomerChangeStatus,
+      state.tenants,
+      updateState,
+    ],
   );
 
   const handleMarkAllCustomerChangesRead = useCallback(() => {
@@ -1052,6 +1612,24 @@ export function PublisherEmsApp() {
         const targetTenant = state.tenants.find((t) => t.id === input.tenantId);
         pushLicenseChangeToRemote(targetTenant, issuedLic);
 
+        if (gatewayConfig.autoNotifyLicenseChanges && targetTenant?.picWhatsapp) {
+          void handleDispatchWhatsappNotification({
+            tenantId: targetTenant.id,
+            clientName: targetTenant.picName || targetTenant.companyName,
+            companyName: targetTenant.companyName,
+            email: targetTenant.picEmail,
+            whatsapp: targetTenant.picWhatsapp,
+            type: "license_status_change",
+            editionId: issuedLic.editionId,
+            licenseKey: issuedLic.licenseKey,
+            licenseStatus: issuedLic.status,
+            expiresAt: issuedLic.expiresAt,
+            daysRemaining: computeDaysUntilExpiry(issuedLic.expiresAt),
+            customNote: `Lisensi resmi baru telah diterbitkan (${issuedLic.billingCycle}).`,
+            silent: true,
+          });
+        }
+
         // Auto-provision matching Industry Template & Piranti for paid subscriptions (never for Starter UMKM)
         if (targetTenant && input.editionId !== "starter") {
           const suggestedTpl = suggestIndustryTemplateForTenant(
@@ -1107,6 +1685,35 @@ export function PublisherEmsApp() {
     });
     if (updatedLic) {
       pushLicenseChangeToRemote(targetTenant, updatedLic);
+      if (gatewayConfig.autoNotifyLicenseChanges && targetTenant?.picWhatsapp) {
+        const actionHuman =
+          action === "renew_12m"
+            ? "Perpanjangan masa aktif lisensi berhasil diproses."
+            : action === "upgrade"
+              ? `Paket lisensi di-upgrade ke ${PUBLISHER_EDITIONS[updatedLic.editionId].name}.`
+              : action === "configure_plan"
+                ? `Durasi & masa berlaku lisensi diperbarui s/d ${updatedLic.expiresAt}.`
+                : action === "suspend"
+                  ? "Lisensi ditangguhkan sementara (suspended). Hubungi Publisher HQ untuk aktivasi ulang."
+                  : action === "revoke"
+                    ? "Lisensi dicabut (revoked) oleh Publisher HQ."
+                    : "Lisensi diaktifkan kembali (reactivated).";
+        void handleDispatchWhatsappNotification({
+          tenantId: targetTenant.id,
+          clientName: targetTenant.picName || targetTenant.companyName,
+          companyName: targetTenant.companyName,
+          email: targetTenant.picEmail,
+          whatsapp: targetTenant.picWhatsapp,
+          type: "license_status_change",
+          editionId: updatedLic.editionId,
+          licenseKey: updatedLic.licenseKey,
+          licenseStatus: updatedLic.status,
+          expiresAt: updatedLic.expiresAt,
+          daysRemaining: computeDaysUntilExpiry(updatedLic.expiresAt),
+          customNote: actionHuman,
+          silent: true,
+        });
+      }
       const actionLabel =
         action === "configure_plan"
           ? `Masa berlaku ${updatedLic.tenantName} diperbarui s/d ${updatedLic.expiresAt} (${updatedLic.billingCycle})`
@@ -1196,8 +1803,27 @@ export function PublisherEmsApp() {
   }
 
   function handleMarkInvoicePaid(invoiceId: string) {
+    const inv = state.invoices.find((i) => i.id === invoiceId);
+    const tenant = inv ? state.tenants.find((t) => t.id === inv.tenantId) : undefined;
+    const lic = inv ? state.licenses.find((l) => l.tenantId === inv.tenantId) : undefined;
     updateState((prev) => markInvoicePaidInState(prev, invoiceId));
-    showToast("Invoice dilunasi — Jurnal Double-Entry PSAK & lisensi otomatis diperbarui.");
+    if (inv && tenant?.picWhatsapp) {
+      void handleDispatchWhatsappNotification({
+        tenantId: tenant.id,
+        clientName: tenant.picName || tenant.companyName,
+        companyName: tenant.companyName,
+        email: tenant.picEmail,
+        whatsapp: tenant.picWhatsapp,
+        type: "billing_invoice_notice",
+        editionId: lic?.editionId ?? "pro",
+        invoiceNumber: inv.invoiceNumber,
+        amountIdr: inv.totalIdr,
+        expiresAt: lic?.expiresAt ?? null,
+        customNote: "Pembayaran telah diterima & LUNAS. Hak akses lisensi Anda aktif penuh.",
+        silent: true,
+      });
+    }
+    showToast("Invoice dilunasi — Jurnal Double-Entry PSAK, lisensi & notifikasi WA otomatis diperbarui.");
   }
 
   function handlePayVendorPo(poId: string) {
@@ -1251,10 +1877,10 @@ export function PublisherEmsApp() {
               </span>
               <button
                 type="button"
-                onClick={() => selectModuleAndSub("ai_hub", "inbox_chat")}
+                onClick={() => selectModuleAndSub("ai_hub", "client_chat")}
                 className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300 hover:bg-emerald-500/30"
               >
-                <Bot className="h-3 w-3" /> {activeAgentsCount} Agen AI Aktif ({leads.length} Lead)
+                <Bot className="h-3 w-3" /> {activeAgentsCount} Agen AI Auto-Reply 24/7
               </button>
             </div>
             <div className="text-[11px] text-slate-400">
@@ -1483,21 +2109,40 @@ export function PublisherEmsApp() {
             {tab === "ai_hub" && (
               <PublisherAiHubView
                 profile={state.profile}
+                state={state}
                 subModule={
-                  (["inbox_chat", "website_leads", "agent_config"].includes(activeSub)
+                  ([
+                    "client_chat",
+                    "wa_notifications",
+                    "inbox_chat",
+                    "website_leads",
+                    "agent_config",
+                  ].includes(activeSub)
                     ? activeSub
-                    : "inbox_chat") as AiHubSubModule
+                    : "client_chat") as AiHubSubModule
                 }
                 onSelectSubModule={(sub) => setActiveSub(sub)}
                 leads={leads}
                 agents={aiAgents}
+                clientThreads={clientThreads}
+                notificationLogs={notificationLogs}
+                gatewayConfig={gatewayConfig}
+                serverGatewayMode={serverGatewayMode}
                 syncingLeads={syncingLeads}
+                syncingClientChat={syncingClientChat}
                 onSyncLeads={() => void syncWebsiteLeads(false)}
+                onSyncClientChat={() => void syncClientChatAndNotifications(false)}
+                onUpdateGatewayConfig={handleUpdateGatewayConfig}
+                onSendClientChat={handleSendClientChat}
+                onToggleThreadAutoReply={handleToggleThreadAutoReply}
+                onDispatchWhatsappNotification={handleDispatchWhatsappNotification}
+                onDispatchBatchExpiryAlerts={handleDispatchBatchExpiryAlerts}
                 onInsertLead={handleInsertLead}
                 onUpdateLead={handleUpdateLead}
                 onDeleteLead={handleDeleteLead}
                 onConvertLeadToDeal={handleConvertLeadToDeal}
                 onUpdateAgent={handleUpdateAiAgent}
+                onToast={showToast}
               />
             )}
 

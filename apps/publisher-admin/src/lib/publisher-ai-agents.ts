@@ -59,10 +59,10 @@ export function buildDefaultPublisherAiAgents(): PublisherAiAgentConfig[] {
   return [
     {
       id: "ai_concierge",
-      name: "Nadia AI · Sales Concierge 24/7",
-      roleTitle: "Agen 1 — Penjawab Chat Website & WhatsApp",
+      name: "Nadia AI · WACRM Support & Form Guide 24/7",
+      roleTitle: "Agen 1 — Auto-Reply Chat Klien, Form Guide & Website",
       mission:
-        "Menjawab pertanyaan calon pembeli 24/7 terkait fitur WACRM v5.3, harga 4 edisi, demo, keamanan data, dan pendaftaran.",
+        "Membalas otomatis 24/7 chat klien & prospek: panduan pengisian formulir yang benar (pendaftaran, 12x54 bidang usaha, domisili 5 tingkat, produk SKU/FIFO, edit profil) dan navigasi WACRM v5.3.5.",
       tone: "eksekutif_ramah",
       isActive: true,
       autoReplyEnabled: true,
@@ -70,7 +70,7 @@ export function buildDefaultPublisherAiAgents(): PublisherAiAgentConfig[] {
       handledCount: 148,
       conversionRatePct: 38.5,
       systemPrompt:
-        "Jawab hangat, ringkas, profesional dalam Bahasa Indonesia. Arahkan prospek mengisi formulir pendaftaran resmi agar langsung diproses Publisher HQ.",
+        "Jawab hangat, akurat, terstruktur dalam Bahasa Indonesia. Pandu klien mengisi formulir WACRM dengan benar tanpa error dan pastikan seluruh pertanyaan dijawab berbasis fitur nyata WACRM v5.3.5.",
     },
     {
       id: "ai_qualifier",
@@ -104,10 +104,10 @@ export function buildDefaultPublisherAiAgents(): PublisherAiAgentConfig[] {
     },
     {
       id: "ai_onboarding",
-      name: "Sinta AI · Technical Onboarding Engineer",
-      roleTitle: "Agen 4 — Aktivasi Lisensi, APK Android & Installer Windows",
+      name: "Sinta AI · Technical Onboarding & Installation Engineer",
+      roleTitle: "Agen 4 — Instalasi APK v5.3.5, Windows, Printer & License Key",
       mission:
-        "Memandu aktivasi License Key kriptografi, pemasangan Offline Windows Installer, APK Android v5.3.1, izin kamera/mikrofon, dan printer thermal.",
+        "Memandu instalasi Android Native APK v5.3.5 (Chrome, Unknown Apps, izin Kamera QR/Mikrofon/Bluetooth), Offline Windows Installer, aktivasi License Key, koneksi WhatsApp API & Template Usaha.",
       tone: "teknis_solutif",
       isActive: true,
       autoReplyEnabled: true,
@@ -115,14 +115,14 @@ export function buildDefaultPublisherAiAgents(): PublisherAiAgentConfig[] {
       handledCount: 64,
       conversionRatePct: 96.4,
       systemPrompt:
-        "Berikan langkah teknis berurutan, jelas, dan langsung menyelesaikan kendala perangkat atau aktivasi tenant.",
+        "Berikan langkah teknis berurutan, jelas, dan langsung menyelesaikan kendala instalasi Android APK v5.3.5, Windows, izin perangkat, printer thermal, atau aktivasi lisensi.",
     },
     {
       id: "ai_retention",
-      name: "Damar AI · Upsell & Renewal Strategist",
-      roleTitle: "Agen 5 — Konversi Trial, Renewal & Upsell Sovereign",
+      name: "Damar AI · Client Rights, Expiry & WA Notification Guardian",
+      roleTitle: "Agen 5 — Notifikasi WA Kadaluarsa, Perubahan Data & Hak Klien",
       mission:
-        "Memantau tenant Trial yang akan berakhir, mendeteksi peluang upsell Starter→Pro→Enterprise→Sovereign, dan menjaga Net Revenue Retention >115%.",
+        "Memantau tanggal kadaluarsa lisensi (H-14, H-7, H-3, H-1, Grace Period), mengirim pemberitahuan resmi ke WhatsApp klien atas setiap perubahan status lisensi/profil/tagihan, serta menjaga hak klien.",
       tone: "konsultatif_b2b",
       isActive: true,
       autoReplyEnabled: true,
@@ -130,7 +130,7 @@ export function buildDefaultPublisherAiAgents(): PublisherAiAgentConfig[] {
       handledCount: 53,
       conversionRatePct: 41.8,
       systemPrompt:
-        "Soroti modul eksklusif yang relevan (QR FIFO di Pro, 4 Agen AI di Enterprise, HRD/PSAK/5-Agen Marketing di Sovereign).",
+        "Lindungi hak informasi klien secara proaktif: kirim pengingat kadaluarsa, konfirmasi perubahan data profil (Sebelum->Sesudah), aktivasi lisensi, dan rekomendasi upgrade yang menguntungkan.",
     },
   ];
 }
@@ -279,11 +279,50 @@ export function generateMultiAgentChatReply(
   const greeting = context?.prospectName ? `Halo Bapak/Ibu ${context.prospectName}, ` : "Halo! ";
 
   if (
+    q.includes("form") ||
+    q.includes("formulir") ||
+    q.includes("isi data") ||
+    q.includes("cara isi") ||
+    q.includes("pengisian") ||
+    q.includes("bidang usaha") ||
+    q.includes("domisili") ||
+    q.includes("npwp")
+  ) {
+    return {
+      agentId: "ai_concierge",
+      agentName: "Nadia AI · WACRM Support & Form Guide 24/7",
+      intent: "form_filling_guide",
+      reply: `${greeting}berikut panduan **pengisian formulir WACRM v5.3.5 yang benar** agar pendaftaran & ruang kerja langsung aktif tanpa error:\n\n1. **Nama & Perusahaan:** Isi nama lengkap PIC dan nama resmi usaha/toko Anda.\n2. **Email & WhatsApp Aktif:** Gunakan email valid (kunci login & lisensi) dan nomor WA berawalan \`08...\` atau \`628...\` tanpa spasi agar notifikasi lisensi & bantuan AI langsung masuk.\n3. **Domisili 5 Tingkat:** Lengkapi Provinsi → Kabupaten/Kota → Kecamatan → Desa/Kelurahan → Alamat/Dusun.\n4. **Bidang Usaha (12 Sektor × 54 Sub-Sektor):** Pilih Sektor Induk lalu Sub-Sektor spesifik (\`TPL-*\`) agar kategori produk, satuan, dan piranti kerja langsung disiapkan otomatis!`,
+      suggestedEdition: null,
+      quickReplies: ["Cara install Android APK v5.3.5", "Lihat Harga 4 Edisi", "Cek Hak Klien & Kadaluarsa"],
+    };
+  }
+
+  if (
+    q.includes("kadaluarsa") ||
+    q.includes("expired") ||
+    q.includes("hak klien") ||
+    q.includes("masa aktif") ||
+    q.includes("perpanjang")
+  ) {
+    return {
+      agentId: "ai_retention",
+      agentName: "Damar AI · Client Rights, Expiry & WA Notification Guardian",
+      intent: "client_rights_expiry",
+      reply: `${greeting}sebagai bentuk perlindungan **hak resmi klien WACRM**, Damar AI secara otomatis mengirimkan notifikasi ke WhatsApp masing-masing klien untuk:\n• Pengingat **tanggal kadaluarsa lisensi** (H-14, H-7, H-3, H-1 & Grace Period)\n• Konfirmasi **perubahan status lisensi/upgrade paket** & kode lisensi terbaru\n• Konfirmasi **perubahan data profil perusahaan** (*Sebelum → Sesudah*)\n• Info **tagihan, pelunasan & pembaruan sistem** — data bisnis 100% milik klien dan tetap aman.`,
+      suggestedEdition: "pro",
+      quickReplies: ["Cara perpanjang lisensi", "Lihat Harga 4 Edisi", "Panduan instalasi APK v5.3.5"],
+    };
+  }
+
+  if (
     q.includes("kamera") ||
     q.includes("mikrofon") ||
     q.includes("izin") ||
     q.includes("install") ||
+    q.includes("instal") ||
     q.includes("apk") ||
+    q.includes("android") ||
     q.includes("windows") ||
     q.includes("printer") ||
     q.includes("lisensi") ||
@@ -291,11 +330,11 @@ export function generateMultiAgentChatReply(
   ) {
     return {
       agentId: "ai_onboarding",
-      agentName: "Sinta AI · Technical Onboarding Engineer",
+      agentName: "Sinta AI · Technical Onboarding & Installation Engineer",
       intent: "technical_onboarding",
-      reply: `${greeting}untuk kemudahan instalasi tanpa kendala izin perangkat, WACRM v5.3.1 menyediakan **Bundle Offline Installer Resmi** untuk Windows 10/11 (otomatis mengaktifkan izin Kamera, Mikrofon & Notifikasi tanpa mencari ikon gembok) serta **Android Native APK v5.3.1** (otomatis meminta izin Kamera QR, Mikrofon AI & Printer Bluetooth/USB OTG saat pertama dibuka).\n\nSilakan isi formulir pendaftaran di halaman ini agar tautan akses aplikasi & panduan aktivasi langsung diterbitkan oleh Publisher HQ.`,
+      reply: `${greeting}untuk kemudahan instalasi tanpa kendala izin perangkat, WACRM v5.3.5 menyediakan **Bundle Offline Installer Resmi** untuk Windows 10/11 (otomatis mengaktifkan izin Kamera, Mikrofon & Notifikasi tanpa mencari ikon gembok) serta **Android Native APK v5.3.5** (unduh lewat **Google Chrome** di halaman \`/android\`, aktifkan *Install Unknown Apps*, lalu izinkan Kamera QR, Mikrofon AI & Printer Thermal Bluetooth saat pertama dibuka).\n\nSilakan isi formulir pendaftaran atau login ke aplikasi agar tautan akses & panduan aktivasi langsung diterbitkan oleh Publisher HQ.`,
       suggestedEdition: "pro",
-      quickReplies: ["Daftar & Dapatkan Akses", "Lihat Harga 4 Edisi", "Jadwalkan Demo"],
+      quickReplies: ["Panduan isi form yang benar", "Lihat Harga 4 Edisi", "Jadwalkan Demo"],
     };
   }
 

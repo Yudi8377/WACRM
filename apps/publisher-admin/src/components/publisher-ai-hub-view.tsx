@@ -13,7 +13,8 @@ import {
   UserPlus,
 } from "lucide-react";
 import { EmsActionToolbar } from "./ems-action-toolbar";
-import type { EditionId, PublisherCompanyProfile } from "@/lib/publisher-types";
+import { PublisherClientAutoReplyPanel } from "./publisher-client-auto-reply-panel";
+import type { EditionId, PublisherCompanyProfile, PublisherEmsState } from "@/lib/publisher-types";
 import {
   buildFollowUpScript,
   buildWhatsappDeepLink,
@@ -22,39 +23,106 @@ import {
   type PublisherAiAgentConfig,
   type PublisherWebsiteLead,
 } from "@/lib/publisher-ai-agents";
+import type {
+  ClientChatThread,
+  ClientNotificationType,
+  ClientWhatsappNotificationLog,
+  PublisherWhatsappGatewayConfig,
+} from "@/lib/publisher-client-ai-engine";
 import { exportEmsRowsToCsv } from "@/lib/publisher-crud";
 import { printEmsTableReport } from "@/lib/publisher-print";
 
-export type AiHubSubModule = "inbox_chat" | "website_leads" | "agent_config";
+export type AiHubSubModule =
+  | "client_chat"
+  | "wa_notifications"
+  | "inbox_chat"
+  | "website_leads"
+  | "agent_config";
 
 interface PublisherAiHubViewProps {
   profile: PublisherCompanyProfile;
+  state: PublisherEmsState;
   subModule: AiHubSubModule;
   onSelectSubModule: (sub: AiHubSubModule) => void;
   leads: PublisherWebsiteLead[];
   agents: PublisherAiAgentConfig[];
+  clientThreads: ClientChatThread[];
+  notificationLogs: ClientWhatsappNotificationLog[];
+  gatewayConfig: PublisherWhatsappGatewayConfig;
+  serverGatewayMode: "meta_cloud_api" | "evolution_api" | "whatsapp_deeplink";
   syncingLeads: boolean;
+  syncingClientChat: boolean;
   onSyncLeads: () => void;
+  onSyncClientChat: () => void;
+  onUpdateGatewayConfig: (patch: Partial<PublisherWhatsappGatewayConfig>) => void;
+  onSendClientChat: (params: {
+    mode: "client_sim" | "admin_reply" | "ai_regenerate";
+    threadKey: string;
+    tenantId?: string;
+    clientName: string;
+    companyName: string;
+    email: string;
+    whatsapp: string;
+    message: string;
+    sendToWhatsapp?: boolean;
+  }) => Promise<void>;
+  onToggleThreadAutoReply: (threadId: string, enabled: boolean) => void;
+  onDispatchWhatsappNotification: (params: {
+    tenantId: string;
+    clientName: string;
+    companyName: string;
+    email: string;
+    whatsapp: string;
+    type: ClientNotificationType;
+    editionId?: PublisherEmsState["licenses"][number]["editionId"];
+    licenseKey?: string | null;
+    licenseStatus?: string;
+    expiresAt?: string | null;
+    daysRemaining?: number | null;
+    changedFieldsSummary?: string;
+    provisionedSectorName?: string;
+    invoiceNumber?: string;
+    amountIdr?: number;
+    customNote?: string;
+    customMessageOverride?: string;
+    dedupeKey?: string;
+    openDeeplinkIfNeeded?: boolean;
+  }) => Promise<ClientWhatsappNotificationLog | null>;
+  onDispatchBatchExpiryAlerts: () => Promise<void>;
   onInsertLead: (lead: PublisherWebsiteLead) => void;
   onUpdateLead: (id: string, patch: Partial<PublisherWebsiteLead>) => void;
   onDeleteLead: (id: string) => void;
   onConvertLeadToDeal: (lead: PublisherWebsiteLead) => void;
   onUpdateAgent: (id: PublisherAiAgentConfig["id"], patch: Partial<PublisherAiAgentConfig>) => void;
+  onToast: (msg: string, tone?: "success" | "error") => void;
 }
 
 export function PublisherAiHubView({
   profile,
+  state,
   subModule,
   onSelectSubModule,
   leads,
   agents,
+  clientThreads,
+  notificationLogs,
+  gatewayConfig,
+  serverGatewayMode,
   syncingLeads,
+  syncingClientChat,
   onSyncLeads,
+  onSyncClientChat,
+  onUpdateGatewayConfig,
+  onSendClientChat,
+  onToggleThreadAutoReply,
+  onDispatchWhatsappNotification,
+  onDispatchBatchExpiryAlerts,
   onInsertLead,
   onUpdateLead,
   onDeleteLead,
   onConvertLeadToDeal,
   onUpdateAgent,
+  onToast,
 }: PublisherAiHubViewProps) {
   const [search, setSearch] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? "");
@@ -367,8 +435,10 @@ export function PublisherAiHubView({
       <EmsActionToolbar
         moduleName="Multi-Agent AI"
         subModules={[
-          { id: "inbox_chat", label: "Inbox Chat & Auto-Reply AI", count: leads.length },
-          { id: "website_leads", label: "Lead Website & Follow-Up Cadence", count: filteredLeads.length },
+          { id: "client_chat", label: "Auto-Reply Chat Klien 24/7", count: Math.max(clientThreads.length, state.tenants.length) },
+          { id: "wa_notifications", label: "Notif WA Hak & Kadaluarsa Klien", count: notificationLogs.length },
+          { id: "inbox_chat", label: "Inbox Prospek Website", count: leads.length },
+          { id: "website_leads", label: "Lead Website & Follow-Up WA", count: filteredLeads.length },
           { id: "agent_config", label: "Konfigurasi 5 Agen AI", count: agents.filter((a) => a.isActive).length },
         ]}
         activeSubModule={subModule}
@@ -393,10 +463,34 @@ export function PublisherAiHubView({
         onPrint={handlePrintLeads}
         printLabel="Cetak Laporan AI"
         onExportCsv={handleExportCsv}
-        onRefresh={onSyncLeads}
-        refreshing={syncingLeads}
+        onRefresh={() => {
+          onSyncLeads();
+          onSyncClientChat();
+        }}
+        refreshing={syncingLeads || syncingClientChat}
         selectedLabel={activeLead ? `${activeLead.registrationCode} · ${activeLead.companyName}` : null}
       />
+
+      {/* SUB-MODULE 0A & 0B: CLIENT AUTO-REPLY CHAT & WA RIGHTS NOTIFIER */}
+      {(subModule === "client_chat" || subModule === "wa_notifications") && (
+        <PublisherClientAutoReplyPanel
+          mode={subModule}
+          state={state}
+          agents={agents}
+          clientThreads={clientThreads}
+          notificationLogs={notificationLogs}
+          gatewayConfig={gatewayConfig}
+          serverGatewayMode={serverGatewayMode}
+          syncingChat={syncingClientChat}
+          onSyncChat={onSyncClientChat}
+          onUpdateGatewayConfig={onUpdateGatewayConfig}
+          onSendClientChat={onSendClientChat}
+          onToggleThreadAutoReply={onToggleThreadAutoReply}
+          onDispatchWhatsappNotification={onDispatchWhatsappNotification}
+          onDispatchBatchExpiryAlerts={onDispatchBatchExpiryAlerts}
+          onToast={onToast}
+        />
+      )}
 
       {/* SUB-MODULE 1: LIVE CHAT INBOX & MULTI-AGENT AUTO-REPLY */}
       {subModule === "inbox_chat" && (
