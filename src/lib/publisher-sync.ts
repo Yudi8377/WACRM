@@ -672,22 +672,10 @@ export async function authenticateRegisteredTenant(
               .catch(() => undefined);
             getMemoryPasswordRegistry().set(email, upgradedHash);
           }
-        } else if (password.length >= 8) {
-          // Legacy pre-v5.1 account registered before password_hash column existed:
-          // bind strong PBKDF2 hash cleanly on first verified return sign-in.
-          const migratedHash = hashTenantPassword(password);
-          await pool
-            .query(
-              `UPDATE publisher_tenant_registrations SET password_hash = $2, updated_at = now() WHERE lower(email) = $1`,
-              [email, migratedHash],
-            )
-            .catch(() => undefined);
-          getMemoryPasswordRegistry().set(email, migratedHash);
         } else {
-          return {
-            ok: false,
-            error: "Kata sandi minimal 8 karakter.",
-          };
+          // Possession of an email address is not proof of ownership. Legacy
+          // accounts without a password must complete verified recovery first.
+          return { ok: false, error: "Akun belum memiliki kata sandi. Gunakan pemulihan akun melalui email." };
         }
         const tenant = mapRow(row);
         getMemoryRegistry().set(email, tenant);
@@ -701,8 +689,10 @@ export async function authenticateRegisteredTenant(
         // Non-fatal on constrained edge runtimes
       }
     } catch {
-      // Fall through to memory registry
+      if (process.env.NODE_ENV === "production") return { ok: false, error: "Layanan autentikasi sementara tidak tersedia." };
     }
+  } else if (process.env.NODE_ENV === "production" && isDatabaseConfigured()) {
+    return { ok: false, error: "Layanan autentikasi sementara tidak tersedia." };
   }
 
   const memTenant = getMemoryRegistry().get(email);
@@ -710,6 +700,7 @@ export async function authenticateRegisteredTenant(
     return { ok: false, error: "Email belum terdaftar di server." };
   }
   const memHash = getMemoryPasswordRegistry().get(email);
+  if (!memHash) return { ok: false, error: "Akun belum memiliki kata sandi. Gunakan pemulihan akun melalui email." };
   if (memHash) {
     if (!verifyTenantPassword(password, memHash)) {
       return { ok: false, error: "Kata sandi tidak cocok. Klik 'Lupa Sandi' untuk mereset." };
@@ -739,9 +730,12 @@ export async function findRegisteredTenantByEmail(
         getMemoryRegistry().set(email, mapped);
         return mapped;
       }
-    } catch {
-      // Fallback below
+      return null;
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") throw error;
     }
+  } else if (process.env.NODE_ENV === "production" && isDatabaseConfigured()) {
+    throw new Error("Database akun tidak tersedia.");
   }
   return getMemoryRegistry().get(email) ?? null;
 }
