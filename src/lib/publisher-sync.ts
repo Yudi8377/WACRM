@@ -347,6 +347,7 @@ export async function recordTenantRegistration(input: {
   platform: "web" | "android";
   editionId?: "starter" | "pro" | "enterprise";
   password?: string;
+  createOnly?: boolean;
 }): Promise<RegisteredTenantRecord> {
   const email = input.email.trim().toLowerCase();
   const passwordHash =
@@ -407,6 +408,30 @@ export async function recordTenantRegistration(input: {
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
   };
+
+  // Public registration must be create-only, atomically. A preflight lookup
+  // alone cannot prevent two simultaneous signups from claiming the same email.
+  if (input.createOnly) {
+    const dbReady = await ensureRegistrationTable();
+    if (dbReady) {
+      const pool = getDbPool();
+      const result = await pool.query(
+        `INSERT INTO publisher_tenant_registrations
+          (id, full_name, business_name, email, phone, city, address, village_name, dusun, kecamatan, kabupaten, provinsi, business_sector, business_model, business_sub_sector_code, business_sub_sector_name, registration_source, platform, edition_id, license_status, trial_started_at, trial_ends_at, password_hash)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::timestamptz,$22::timestamptz,$23
+         WHERE NOT EXISTS (SELECT 1 FROM publisher_tenant_registrations WHERE lower(email) = $4)
+         ON CONFLICT DO NOTHING RETURNING *`,
+        [stableId, fallbackRecord.fullName, fallbackRecord.businessName, email, fallbackRecord.phone, fallbackRecord.city, fallbackRecord.address ?? "", fallbackRecord.villageName ?? "", fallbackRecord.dusun ?? "", fallbackRecord.kecamatan ?? "", fallbackRecord.kabupaten ?? "", fallbackRecord.provinsi ?? "", fallbackRecord.businessSector ?? "", fallbackRecord.businessModel ?? "", fallbackRecord.businessSubSectorCode ?? "", fallbackRecord.businessSubSectorName ?? "", fallbackRecord.registrationSource ?? "", fallbackRecord.platform, fallbackRecord.editionId, fallbackRecord.licenseStatus, fallbackRecord.trialStartedAt, fallbackRecord.trialEndsAt, passwordHash],
+      );
+      if (!result.rows[0]) throw new Error("REGISTRATION_CONFLICT");
+      const saved = mapRow(result.rows[0] as Record<string, unknown>);
+      getMemoryRegistry().set(email, saved);
+      if (passwordHash) getMemoryPasswordRegistry().set(email, passwordHash);
+      return saved;
+    }
+    if (process.env.NODE_ENV === "production") throw new Error("REGISTRATION_STORAGE_UNAVAILABLE");
+    if (getMemoryRegistry().has(email)) throw new Error("REGISTRATION_CONFLICT");
+  }
 
   // Always save to in-memory registry for immediate local availability
   const mem = getMemoryRegistry();
@@ -688,6 +713,7 @@ export async function authenticateRegisteredTenant(
       } catch {
         // Non-fatal on constrained edge runtimes
       }
+      return { ok: false, error: "Email belum terdaftar di server." };
     } catch {
       if (process.env.NODE_ENV === "production") return { ok: false, error: "Layanan autentikasi sementara tidak tersedia." };
     }

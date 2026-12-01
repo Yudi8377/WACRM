@@ -31,10 +31,10 @@ describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => 
     expect(mapBusinessModelToVillageSector(undefined)).toBe("perdagangan_warung");
   });
 
-  it("registers tenant with 12x54 industry, protects duplicate accounts with 409, and allows website-lead password binding", async () => {
+  it("registers tenant with 12x54 industry and prevents duplicate account claims", async () => {
     const email = `integrasi-${Date.now()}@perusahaan.id`;
 
-    // 1. Pre-register passwordless lead from Marketing Website
+    // 1. Register an account with a password
     const leadPreReg = await registerTenantPost(
       new Request("https://wacrm-seven-dusky.vercel.app/api/auth/register-tenant", {
         method: "POST",
@@ -51,6 +51,7 @@ describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => 
           registrationSource: "enterprise_website",
           platform: "web",
           editionId: "pro",
+          password: "PasswordAman#2026",
         }),
       }),
     );
@@ -72,7 +73,7 @@ describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => 
     expect(leadData.tenant.businessSubSectorName).toBe("Studio Arsitektur & Desain Interior");
     expect(leadData.tenant.registrationSource).toBe("enterprise_website");
 
-    // 2. Client activates workspace & binds password for the first time (should succeed 201!)
+    // 2. Re-registration cannot claim an existing account, even with its old password.
     const bindPassRes = await registerTenantPost(
       new Request("https://wacrm-seven-dusky.vercel.app/api/auth/register-tenant", {
         method: "POST",
@@ -93,7 +94,7 @@ describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => 
         }),
       }),
     );
-    expect(bindPassRes.status).toBe(201);
+    expect(bindPassRes.status).toBe(409);
 
     // 3. Another person tries to re-register the same email with a DIFFERENT password -> MUST 409!
     const conflictRes = await registerTenantPost(
@@ -106,6 +107,7 @@ describe("End-to-End Onboarding, Android APK & Publisher HQ Integration", () => 
           email,
           kabupaten: "Jakarta",
           password: "PasswordSalah#999",
+          allowExistingSync: true,
           platform: "web",
         }),
       }),

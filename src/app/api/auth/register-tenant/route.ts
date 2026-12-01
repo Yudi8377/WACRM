@@ -10,7 +10,6 @@ import {
 } from "@/lib/data-security";
 import { isDatabaseConfigured } from "@/lib/db";
 import {
-  checkRegistrationEmailConflict,
   ENTERPRISE_TRIAL_DAYS,
   findRegisteredTenantByEmail,
   getPublisherSyncSecret,
@@ -76,6 +75,8 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  if (process.env.NODE_ENV === "production" && !parsed.data.password) return NextResponse.json({ ok: false, error: "Kata sandi diperlukan untuk mendaftar." }, { status: 400 });
 
   const ua = request.headers.get("user-agent") || "";
   const detectedPlatform: "web" | "android" =
@@ -158,28 +159,18 @@ export async function POST(request: Request) {
     }
   }
 
-  // Prevent overwriting password of an already-registered password-protected account
-  if (!parsed.data.allowExistingSync && parsed.data.password) {
-    const conflictCheck = await checkRegistrationEmailConflict(
-      parsed.data.email,
-      parsed.data.password,
-    );
-    if (conflictCheck.conflict) {
-      return NextResponse.json(
-        {
-          ok: false,
-          code: "EMAIL_ALREADY_REGISTERED",
-          error:
-            "Email ini sudah terdaftar di WACRM. Silakan klik tab 'Sign In' untuk masuk dengan kata sandi Anda, atau klik 'Lupa Sandi'.",
-        },
-        { status: 409 },
-      );
+  // A public signup must never sign a user into an existing account, even if
+  // allowExistingSync was supplied. Claiming old accounts requires recovery.
+  let tenant;
+  try {
+    tenant = await recordTenantRegistration({ ...registrationPayload, createOnly: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === "REGISTRATION_CONFLICT") {
+      return NextResponse.json({ ok: false, code: "EMAIL_ALREADY_REGISTERED", error: "Email ini sudah terdaftar. Silakan masuk atau gunakan pemulihan akun." }, { status: 409, headers: { "Cache-Control": "no-store" } });
     }
+    return NextResponse.json({ ok: false, error: "Pendaftaran belum tersimpan. Silakan coba lagi." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
-
-  const existingBeforeRegister = await findRegisteredTenantByEmail(parsed.data.email);
-
-  const tenant = await recordTenantRegistration(registrationPayload);
+  const existingBeforeRegister = null;
 
   // Automatically sync business domicile into Publisher HQ village & UMKM census ecosystem
   await autoSyncTenantDomicileToVillage({
