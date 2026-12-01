@@ -94,3 +94,18 @@ describe("Publisher HQ Customer Data Change Detection, Reconciliation & Audit Re
     expect(html).toContain("PT Nusantara Baru Sejahtera");
   });
 });
+
+describe("industry request recognition", () => {
+  it("recognizes old customer requests without treating unrelated taglines as activation", async () => {
+    const { getRequestedIndustryCode } = await import("./tenant-change-engine");
+    const base = {
+      id: "change-1", tenantId: "t1", tenantEmail: "test@example.com", businessName: "Toko",
+      changeType: "profile_updated" as const, source: "client_settings" as const, summary: "test",
+      reviewStatus: "synced_to_crm" as const, reviewedBy: null, reviewedAt: null, reviewerNote: null,
+      createdAt: new Date().toISOString(),
+    };
+    expect(getRequestedIndustryCode({ ...base, changedFields: [{ field: "tagline", label: "Bidang", before: "", after: "Pengajuan Bidang Usaha: [RET-01] Toko (RET)" }] })).toBe("RET-01");
+    expect(getRequestedIndustryCode({ ...base, changedFields: [{ field: "tagline", label: "Tagline", before: "", after: "Toko [RET-01]" }] })).toBeNull();
+    expect(getRequestedIndustryCode({ ...base, changedFields: [{ field: "tagline", label: "Bidang", before: "", after: "Pengajuan Bidang Usaha: [TPL-RTL-12D] Online Shop, Reseller & E-Commerce Omnichannel (TPL-RTL-12)" }] })).toBe("TPL-RTL-12D");
+  });
+});

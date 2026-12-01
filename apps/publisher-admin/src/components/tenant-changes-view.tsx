@@ -21,6 +21,7 @@ import type { PublisherCompanyProfile, TenantCustomerRecord } from "@/lib/publis
 import {
   buildCustomerChangesCsv,
   buildCustomerChangesPrintHtml,
+  getRequestedIndustryCode,
   CHANGE_SOURCE_LABELS,
   CHANGE_TYPE_LABELS,
   REVIEW_STATUS_LABELS,
@@ -37,6 +38,8 @@ interface TenantChangesViewProps {
   initialEmailFilter?: string;
   onSyncNow: () => void;
   onApplyToMaster: (change: CustomerChangeLogRecord) => void;
+  onApplyIndustry: (change: CustomerChangeLogRecord) => Promise<void>;
+  onOpenIndustryTemplates: () => void;
   onUpdateStatus: (
     id: string,
     reviewStatus: CustomerChangeReviewStatus,
@@ -62,6 +65,8 @@ export function TenantChangesView({
   initialEmailFilter = "",
   onSyncNow,
   onApplyToMaster,
+  onApplyIndustry,
+  onOpenIndustryTemplates,
   onUpdateStatus,
   onMarkAllRead,
   onToast,
@@ -70,6 +75,7 @@ export function TenantChangesView({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [applyingIndustry, setApplyingIndustry] = useState<string | null>(null);
   const [openFlagId, setOpenFlagId] = useState<string | null>(null);
 
   const tenantByEmail = useMemo(
@@ -279,6 +285,7 @@ export function TenantChangesView({
                 f.field,
               ),
             );
+            const requestedIndustryCode = getRequestedIndustryCode(chg);
             const isUnread = chg.reviewStatus === "unread";
             const isFlagged = chg.reviewStatus === "flagged";
 
@@ -334,7 +341,15 @@ export function TenantChangesView({
 
                   {/* Quick Actions */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {hasMasterApplicableFields && chg.reviewStatus !== "synced_to_crm" && (
+                    {requestedIndustryCode && (
+                      <button type="button" disabled={!!applyingIndustry} onClick={async () => {
+                        setApplyingIndustry(chg.id);
+                        try { await onApplyIndustry(chg); } finally { setApplyingIndustry(null); }
+                      }} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-indigo-400 disabled:opacity-50">
+                        {applyingIndustry === chg.id ? "Memverifikasi..." : `Verifikasi & Aktivasi [${requestedIndustryCode}]`}
+                      </button>
+                    )}
+                    {hasMasterApplicableFields && !requestedIndustryCode && chg.reviewStatus !== "synced_to_crm" && (
                       <button
                         type="button"
                         onClick={() => onApplyToMaster(chg)}
@@ -374,6 +389,11 @@ export function TenantChangesView({
                   </div>
                 </div>
 
+                {requestedIndustryCode && (
+                  <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-100">
+                    Status log bukan bukti aktivasi bidang usaha. Tombol aktivasi memeriksa pengajuan terbaru dan lisensi aktif sebelum menyimpan template [{requestedIndustryCode}]. Pelanggan dapat menekan Sinkron Cloud setelah berhasil.
+                  </p>
+                )}
                 {/* Before -> After Diff Table */}
                 {chg.changedFields.length > 0 && (
                   <div className="mt-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/80">

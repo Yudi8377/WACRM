@@ -169,6 +169,7 @@ export async function recordTenantChangeLog(input: {
   source: TenantChangeSource;
   summary: string;
   changedFields: TenantChangeFieldDiff[];
+  requireDurable?: boolean;
 }): Promise<TenantChangeLogRecord> {
   const nowIso = new Date().toISOString();
   const id = `chg-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
@@ -198,8 +199,9 @@ export async function recordTenantChangeLog(input: {
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO publisher_tenant_change_logs
-          (id, tenant_id, tenant_email, business_name, change_type, source, summary, changed_fields, review_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'unread')
+          (id, tenant_id, tenant_email, business_name, change_type, source, summary, changed_fields, review_status, created_at)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'unread', clock_timestamp()
+         FROM (SELECT pg_advisory_xact_lock(hashtextextended($3::text, 0))) AS tenant_lock
          RETURNING *`,
         [
           record.id,
@@ -218,10 +220,16 @@ export async function recordTenantChangeLog(input: {
         return saved;
       }
     } catch {
-      // Fallback already persisted in memory
+      if (input.requireDurable) {
+        getMemoryChangeStore().delete(id);
+        throw new Error("Penyimpanan log perubahan tidak tersedia.");
+      }
     }
   }
-
+  if (input.requireDurable) {
+    getMemoryChangeStore().delete(id);
+    throw new Error("Penyimpanan log perubahan tidak tersedia.");
+  }
   return record;
 }
 
@@ -255,9 +263,11 @@ export async function listTenantChangeLogs(options?: {
         params,
       );
       return res.rows.map((r) => mapChangeRow(r as Record<string, unknown>));
-    } catch {
-      // Fallback to memory below
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") throw error;
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new Error("Penyimpanan log perubahan tidak tersedia.");
   }
 
   return Array.from(getMemoryChangeStore().values())
@@ -285,33 +295,27 @@ export async function updateTenantChangeReview(input: {
   const nowIso = new Date().toISOString();
 
   if (input.markAllRead) {
-    let count = 0;
-    for (const [k, rec] of getMemoryChangeStore().entries()) {
-      if (rec.reviewStatus === "unread") {
-        getMemoryChangeStore().set(k, {
-          ...rec,
-          reviewStatus: input.reviewStatus,
-          reviewedBy: actor,
-          reviewedAt: nowIso,
-        });
-        count += 1;
-      }
-    }
     const dbReady = await ensureChangeLogTable();
     if (dbReady) {
       try {
-        const pool = getDbPool();
-        const res = await pool.query(
+        const res = await getDbPool().query(
           `UPDATE publisher_tenant_change_logs
-              SET review_status = $1,
-                  reviewed_by = $2,
-                  reviewed_at = now()
+              SET review_status = $1, reviewed_by = $2, reviewed_at = now()
             WHERE review_status = 'unread'`,
           [input.reviewStatus, actor],
         );
-        return { updatedCount: res.rowCount ?? count };
-      } catch {
-        return { updatedCount: count };
+        return { updatedCount: res.rowCount ?? 0 };
+      } catch (error) {
+        if (process.env.NODE_ENV === "production") throw error;
+      }
+    } else if (process.env.NODE_ENV === "production") {
+      throw new Error("Penyimpanan log perubahan tidak tersedia.");
+    }
+    let count = 0;
+    for (const [k, rec] of getMemoryChangeStore().entries()) {
+      if (rec.reviewStatus === "unread") {
+        getMemoryChangeStore().set(k, { ...rec, reviewStatus: input.reviewStatus, reviewedBy: actor, reviewedAt: nowIso });
+        count += 1;
       }
     }
     return { updatedCount: count };
@@ -339,9 +343,12 @@ export async function updateTenantChangeReview(input: {
         getMemoryChangeStore().set(saved.id, saved);
         return { updatedCount: 1, change: saved };
       }
-    } catch {
-      // Fallback below
+      return { updatedCount: 0, change: null };
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") throw error;
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new Error("Penyimpanan log perubahan tidak tersedia.");
   }
 
   const existing = getMemoryChangeStore().get(targetId);

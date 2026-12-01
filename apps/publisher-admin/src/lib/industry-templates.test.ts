@@ -90,3 +90,20 @@ describe("Publisher HQ Industry Templates & Post-Payment Provisioning", () => {
     }
   });
 });
+
+describe("requested online shop provisioning", () => {
+  it("builds the exact requested sub-sector while preserving the existing edition", () => {
+    const template = PUBLISHER_INDUSTRY_TEMPLATES.find((item) => item.code === "TPL-RTL-12")!;
+    const result = buildProvisionRecordForTenant({
+      tenant: { id: "test-tenant", companyName: "Toko Contoh", picEmail: "owner@example.test" },
+      template, subSectorCode: "TPL-RTL-12D", editionId: "sovereign",
+      licenseKey: "test-license", paymentRef: "test-existing-ref", provisionedBy: "Publisher HQ",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.record).toMatchObject({
+      modelId: "retail_trade", templateCode: "TPL-RTL-12", subSectorCode: "TPL-RTL-12D",
+      subSectorName: "Online Shop, Reseller & E-Commerce Omnichannel", editionId: "sovereign", licenseKey: "test-license",
+    });
+  });
+});

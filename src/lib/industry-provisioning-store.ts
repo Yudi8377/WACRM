@@ -61,9 +61,11 @@ export async function upsertIndustryProvision(
     provisionedAt: pack.provisionedAt || new Date().toISOString(),
   };
 
-  getMemoryProvisionStore().set(normalized.id, normalized);
-
-  if (await ensureProvisionTable()) {
+  const dbReady = await ensureProvisionTable();
+  if (!dbReady && process.env.NODE_ENV === "production") {
+    throw new Error("Penyimpanan provisioning tidak tersedia.");
+  }
+  if (dbReady) {
     try {
       const pool = getDbPool();
       await pool.query(
@@ -71,9 +73,9 @@ export async function upsertIndustryProvision(
            id, tenant_id, tenant_email, company_name, template_id, template_code,
            template_name, model_id, edition_id, payment_status, payment_ref,
            license_key, payload_json, provisioned_by, provisioned_at, updated_at
-         ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15::timestamptz,NOW()
-         )
+         ) SELECT
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15::timestamptz,clock_timestamp()
+         FROM (SELECT pg_advisory_xact_lock(hashtextextended(COALESCE($3::text, $2::text), 0))) AS tenant_lock
          ON CONFLICT (id) DO UPDATE SET
            tenant_id = EXCLUDED.tenant_id,
            tenant_email = EXCLUDED.tenant_email,
@@ -89,7 +91,7 @@ export async function upsertIndustryProvision(
            payload_json = EXCLUDED.payload_json,
            provisioned_by = EXCLUDED.provisioned_by,
            provisioned_at = EXCLUDED.provisioned_at,
-           updated_at = NOW()`,
+           updated_at = clock_timestamp()`,
         [
           normalized.id,
           normalized.tenantId,
@@ -108,11 +110,13 @@ export async function upsertIndustryProvision(
           normalized.provisionedAt,
         ],
       );
-    } catch {
-      // memory store already updated
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") throw error;
+      // Development-only memory fallback.
     }
   }
 
+  getMemoryProvisionStore().set(normalized.id, normalized);
   return normalized;
 }
 
@@ -133,19 +137,19 @@ export async function findIndustryProvisionForTenant(query: {
       const res = await pool.query<{ payload_json: ProvisionedIndustryPack }>(
         `SELECT payload_json
          FROM publisher_industry_provisions
-         WHERE ($1::text IS NOT NULL AND license_key = $1)
-            OR ($2::text IS NOT NULL AND LOWER(tenant_email) = $2)
-            OR ($3::text IS NOT NULL AND tenant_id = $3)
+         WHERE ($1::text IS NULL OR license_key = $1)
+           AND ($2::text IS NULL OR LOWER(tenant_email) = $2)
+           AND ($3::text IS NULL OR tenant_id = $3)
          ORDER BY updated_at DESC
          LIMIT 1`,
         [cleanLicense, cleanEmail, cleanTenant],
       );
-      if (res.rows[0]?.payload_json) {
-        return res.rows[0].payload_json;
-      }
-    } catch {
-      // fall through to memory store
+      return res.rows[0]?.payload_json ?? null;
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") throw error;
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new Error("Penyimpanan provisioning tidak tersedia.");
   }
 
   const all = Array.from(getMemoryProvisionStore().values()).sort((a, b) =>
@@ -154,9 +158,9 @@ export async function findIndustryProvisionForTenant(query: {
   return (
     all.find(
       (p) =>
-        (cleanLicense && p.licenseKey === cleanLicense) ||
-        (cleanEmail && p.tenantEmail?.toLowerCase() === cleanEmail) ||
-        (cleanTenant && p.tenantId === cleanTenant),
+        (!cleanLicense || p.licenseKey === cleanLicense) &&
+        (!cleanEmail || p.tenantEmail?.toLowerCase() === cleanEmail) &&
+        (!cleanTenant || p.tenantId === cleanTenant),
     ) ?? null
   );
 }
@@ -173,9 +177,11 @@ export async function listAllIndustryProvisions(limit = 200): Promise<Provisione
         [Math.min(500, Math.max(1, limit))],
       );
       return res.rows.map((r) => r.payload_json);
-    } catch {
-      // fall through
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") throw error;
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new Error("Penyimpanan provisioning tidak tersedia.");
   }
   return Array.from(getMemoryProvisionStore().values())
     .sort((a, b) => b.provisionedAt.localeCompare(a.provisionedAt))

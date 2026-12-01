@@ -10,6 +10,7 @@ import {
   sanitizePlainTextInput,
 } from "@/lib/data-security";
 import { isDatabaseConfigured } from "@/lib/db";
+import { getSubSectorByCode } from "@/lib/industry-subsectors";
 import {
   findRegisteredTenantByEmail,
   updateRegisteredTenantProfile,
@@ -63,6 +64,7 @@ export async function GET(request: Request) {
   if (!isDatabaseConfigured()) {
     const federated = await federateApiRequest(request, `${url.pathname}${url.search}`, {
       method: "GET",
+      forwardHeaders: ["cookie", "x-wacrm-session", "x-publisher-sync-secret"],
     });
     if (federated) return federated;
   }
@@ -76,6 +78,7 @@ export async function GET(request: Request) {
       {
         ok: true,
         profile: {
+          id: isVerifiedOwner ? tenant.id : undefined,
           email: tenant.email,
           businessName: tenant.businessName,
           fullName: tenant.fullName,
@@ -244,8 +247,38 @@ export async function POST(request: Request) {
     const federated = await federateApiRequest(request, "/api/tenant/profile-sync", {
       method: "POST",
       body: d,
+      forwardHeaders: ["cookie", "x-wacrm-session", "x-publisher-sync-secret"],
     });
     if (federated) return federated;
+    if (d.tagline?.startsWith("Pengajuan Bidang Usaha:")) {
+      return NextResponse.json({ ok: false, error: "Backend pengajuan tidak tersedia." }, { status: 503 });
+    }
+  }
+  if (d.tagline?.startsWith("Pengajuan Bidang Usaha:") && !isPublisherCaller && (!callerSession || callerSession.email !== targetEmail)) {
+    return NextResponse.json({ ok: false, error: "Masuk kembali untuk mengajukan bidang usaha." }, { status: 401 });
+  }
+
+  // Industry requests are an audit event, not an immediate change to the
+  // customer's profile or to the currently activated pack.
+  if (d.tagline?.startsWith("Pengajuan Bidang Usaha:")) {
+    const code = d.tagline.match(/\[([^\]]+)\]/)?.[1];
+    const sub = getSubSectorByCode(code);
+    if (!sub) return NextResponse.json({ ok: false, error: "Kode sub-bidang usaha tidak valid." }, { status: 400 });
+    const tenant = await findRegisteredTenantByEmail(targetEmail);
+    if (!tenant) return NextResponse.json({ ok: false, error: "Akun usaha tidak ditemukan." }, { status: 404 });
+    try {
+      const change = await recordTenantChangeLog({
+        tenantId: tenant.id, tenantEmail: tenant.email, businessName: tenant.businessName,
+        changeType: "profile_updated", source: "client_settings",
+        summary: `Pengajuan bidang usaha [${sub.code}] ${sub.name}.`,
+        changedFields: [{ field: "tagline", label: "Pengajuan Bidang Usaha", before: "(menunggu verifikasi)", after: `Pengajuan Bidang Usaha: [${sub.code}] ${sub.name} (${sub.parentTemplateCode})` }],
+        requireDurable: process.env.NODE_ENV === "production",
+      });
+      const pushedToPublisherHq = await pushChangeLogToPublisherHq(change);
+      return NextResponse.json({ ok: true, change, changedCount: 1, pushedToPublisherHq });
+    } catch {
+      return NextResponse.json({ ok: false, error: "Pengajuan belum tersimpan. Silakan coba lagi." }, { status: 503 });
+    }
   }
 
   const cleanPhone = d.phone !== undefined ? sanitizePhoneDigits(d.phone) : undefined;

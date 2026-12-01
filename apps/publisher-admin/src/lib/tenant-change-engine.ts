@@ -112,6 +112,12 @@ export function mergeCustomerChanges(
     .slice(0, 300);
 }
 
+/** Old client versions encode an industry request in the tagline diff. */
+export function getRequestedIndustryCode(change: CustomerChangeLogRecord): string | null {
+  const text = change.changedFields.find((field) => field.field === "tagline" && field.after.startsWith("Pengajuan Bidang Usaha:"))?.after;
+  return text?.match(/\[([^\]]+)\]/)?.[1] ?? null;
+}
+
 export interface IncomingSyncTenantSnapshot {
   id: string;
   fullName: string;

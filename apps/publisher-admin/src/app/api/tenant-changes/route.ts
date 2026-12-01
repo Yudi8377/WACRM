@@ -19,10 +19,10 @@ function getCache(): Map<string, CustomerChangeLogRecord> {
 }
 
 function getSyncSecret(): string {
-  return (
-    process.env.PUBLISHER_SYNC_SECRET?.trim() ||
-    "wacrm-publisher-sync-v42-default-key"
-  );
+  const configured = process.env.PUBLISHER_SYNC_SECRET?.trim() || "";
+  const insecureDefault = "wacrm-publisher-sync-v42-default-key";
+  if (process.env.NODE_ENV === "production") return configured && configured !== insecureDefault ? configured : "";
+  return configured || insecureDefault;
 }
 
 function getClientApiBaseUrl(): string {
@@ -199,6 +199,23 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: false, error: "Payload tinjauan perubahan tidak valid." }, { status: 400 });
   }
 
+  let remoteSynced = false;
+  try {
+    const res = await fetch(`${getClientApiBaseUrl()}/api/publisher/tenant-changes`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "x-publisher-sync-secret": getSyncSecret(),
+      },
+      body: JSON.stringify(parsed.data),
+    });
+    remoteSynced = res.ok;
+  } catch {
+    remoteSynced = false;
+  }
+
+  if (!remoteSynced) return NextResponse.json({ ok: false, error: "Status belum tersimpan di WACRM. Silakan coba lagi." }, { status: 502 });
+
   const cache = getCache();
   const nowIso = new Date().toISOString();
   const actor = parsed.data.reviewedBy || "Super Admin Publisher HQ";
@@ -228,20 +245,6 @@ export async function PATCH(request: Request) {
     }
   }
 
-  let remoteSynced = false;
-  try {
-    const res = await fetch(`${getClientApiBaseUrl()}/api/publisher/tenant-changes`, {
-      method: "PATCH",
-      headers: {
-        "content-type": "application/json",
-        "x-publisher-sync-secret": getSyncSecret(),
-      },
-      body: JSON.stringify(parsed.data),
-    });
-    remoteSynced = res.ok;
-  } catch {
-    remoteSynced = false;
-  }
 
   let autonomousWhatsapp = null;
   if (

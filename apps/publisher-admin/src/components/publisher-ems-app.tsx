@@ -109,6 +109,7 @@ import { TenantChangesView } from "./tenant-changes-view";
 import type { VillageMenuTabId } from "@/lib/village-economy-types";
 import {
   applyCustomerChangeToPublisherState,
+  getRequestedIndustryCode,
   detectTenantSyncDiffs,
   loadLocalCustomerChanges,
   mergeCustomerChanges,
@@ -1319,8 +1320,10 @@ export function PublisherEmsApp() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const payload = (await res.json()) as {
           ok?: boolean;
+          remoteReachable?: boolean;
           changes?: CustomerChangeLogRecord[];
         };
+        if (!payload.ok || !payload.remoteReachable) throw new Error("Backend unavailable");
         const remoteList = Array.isArray(payload.changes) ? payload.changes : [];
         let nextUnread = 0;
         setCustomerChanges((prev) => {
@@ -1433,61 +1436,52 @@ export function PublisherEmsApp() {
 
   // ── CUSTOMER DATA CHANGE REVIEW & RECONCILIATION HANDLERS ──
   const handleUpdateCustomerChangeStatus = useCallback(
-    (id: string, reviewStatus: CustomerChangeReviewStatus, note?: string) => {
-      const nowIso = new Date().toISOString();
-      setCustomerChanges((prev) => {
-        const next = prev.map((c) =>
-          c.id === id
-            ? {
-                ...c,
-                reviewStatus,
-                reviewedBy: "Super Admin Publisher HQ",
-                reviewedAt: nowIso,
-                reviewerNote: note !== undefined ? note : c.reviewerNote,
-              }
-            : c,
-        );
-        saveLocalCustomerChanges(next);
-        prevUnreadChangesRef.current = next.filter((c) => c.reviewStatus === "unread").length;
-        return next;
-      });
-      void fetch("/api/tenant-changes", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          id,
-          reviewStatus,
-          reviewedBy: "Super Admin Publisher HQ",
-          reviewerNote: note,
-        }),
-      }).catch(() => undefined);
-      showToast(
-        reviewStatus === "flagged"
-          ? "Perubahan ditandai Perlu Verifikasi dengan catatan admin."
-          : reviewStatus === "synced_to_crm"
-            ? "Perubahan telah diterapkan & ditandai sinkron ke Master Data!"
-            : "Perubahan pelanggan ditandai sudah dicek.",
-      );
+    async (id: string, reviewStatus: CustomerChangeReviewStatus, note?: string) => {
+      try {
+        const res = await fetch("/api/tenant-changes", {
+          method: "PATCH", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, reviewStatus, reviewedBy: "Super Admin Publisher HQ", reviewerNote: note }),
+        });
+        if (!res.ok) throw new Error("Review not saved");
+        const nowIso = new Date().toISOString();
+        setCustomerChanges((prev) => {
+          const next = prev.map((c) => c.id === id ? { ...c, reviewStatus, reviewedBy: "Super Admin Publisher HQ", reviewedAt: nowIso, reviewerNote: note !== undefined ? note : c.reviewerNote } : c);
+          saveLocalCustomerChanges(next);
+          prevUnreadChangesRef.current = next.filter((c) => c.reviewStatus === "unread").length;
+          return next;
+        });
+        showToast(reviewStatus === "flagged" ? "Perubahan ditandai perlu verifikasi." : "Status tinjauan tersimpan di WACRM.");
+      } catch { showToast("Status belum tersimpan di WACRM. Coba lagi.", "error"); }
     },
     [showToast],
   );
 
+  const handleApplyIndustryRequest = useCallback(async (change: CustomerChangeLogRecord) => {
+    try {
+      const res = await fetch("/api/industry-requests/apply", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: change.id, email: change.tenantEmail }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) { showToast(data.error || "Aktivasi belum terkonfirmasi.", "error"); return; }
+      showToast(data.message || "Bidang usaha telah diperbarui di WACRM.");
+      await syncCustomerChanges(true);
+    } catch { showToast("Koneksi terganggu. Aktivasi belum terkonfirmasi.", "error"); }
+  }, [showToast, syncCustomerChanges]);
+
   const handleApplyCustomerChange = useCallback(
     (change: CustomerChangeLogRecord) => {
-      let appliedCount = 0;
-      let matchedName: string | null = null;
-      updateState((prev) => {
-        const res = applyCustomerChangeToPublisherState(prev, change);
-        appliedCount = res.appliedFieldCount;
-        matchedName = res.matchedTenantName;
-        return res.state;
-      });
+      if (getRequestedIndustryCode(change)) {
+        showToast("Pengajuan bidang usaha harus diaktifkan melalui Template Bidang Usaha, bukan sekadar Master & Lisensi.", "error");
+        return;
+      }
+      const result = applyCustomerChangeToPublisherState(state, change);
+      if (!result.appliedFieldCount) {
+        showToast("Tidak ada field master yang dapat diterapkan atau pelanggan tidak ditemukan.", "error");
+        return;
+      }
+      updateState(() => result.state);
       handleUpdateCustomerChangeStatus(
         change.id,
         "synced_to_crm",
-        appliedCount > 0
-          ? `${appliedCount} field diterapkan ke Master Tenant & Lisensi (${matchedName}).`
-          : "Diverifikasi dan diselaraskan oleh Super Admin.",
+        `${result.appliedFieldCount} field diterapkan ke Master Tenant & Lisensi (${result.matchedTenantName}).`,
       );
       if (gatewayConfig.autoNotifyProfileChanges) {
         const matchedTenant = state.tenants.find(
@@ -1516,7 +1510,7 @@ export function PublisherEmsApp() {
       gatewayConfig.autoNotifyProfileChanges,
       handleDispatchWhatsappNotification,
       handleUpdateCustomerChangeStatus,
-      state.tenants,
+      state,
       updateState,
     ],
   );
@@ -2309,6 +2303,8 @@ export function PublisherEmsApp() {
                     void syncLiveRegistrations(true);
                   }}
                   onApplyToMaster={handleApplyCustomerChange}
+                  onApplyIndustry={handleApplyIndustryRequest}
+                  onOpenIndustryTemplates={() => setTab("industry_templates")}
                   onUpdateStatus={handleUpdateCustomerChangeStatus}
                   onMarkAllRead={handleMarkAllCustomerChangesRead}
                   onToast={showToast}

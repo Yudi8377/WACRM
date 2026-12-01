@@ -26,7 +26,10 @@ function getLeadCache(): Map<string, PublisherWebsiteLead> {
 }
 
 function getSyncSecret(): string {
-  return process.env.PUBLISHER_SYNC_SECRET?.trim() || "wacrm-publisher-sync-v42-default-key";
+  const configured = process.env.PUBLISHER_SYNC_SECRET?.trim() || "";
+  const insecureDefault = "wacrm-publisher-sync-v42-default-key";
+  if (process.env.NODE_ENV === "production") return configured && configured !== insecureDefault ? configured : "";
+  return configured || insecureDefault;
 }
 
 function getClientApiBaseUrl(): string {

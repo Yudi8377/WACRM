@@ -18,10 +18,10 @@ export function getPublisherProvisionCache(): Map<string, TenantIndustryProvisio
 }
 
 function getSyncSecret(): string {
-  return (
-    process.env.PUBLISHER_SYNC_SECRET?.trim() ||
-    "wacrm-publisher-sync-v42-default-key"
-  );
+  const configured = process.env.PUBLISHER_SYNC_SECRET?.trim() || "";
+  const insecureDefault = "wacrm-publisher-sync-v42-default-key";
+  if (process.env.NODE_ENV === "production") return configured && configured !== insecureDefault ? configured : "";
+  return configured || insecureDefault;
 }
 
 function getClientApiBaseUrl(): string {
@@ -181,6 +181,10 @@ export async function POST(request: Request) {
     }
   } catch (err) {
     syncMessage = `Disimpan lokal Publisher HQ (${err instanceof Error ? err.message : "offline"}).`;
+  }
+
+  if (syncStatus !== "synced_to_wacrm") {
+    return NextResponse.json({ ok: false, syncStatus, error: "Provisioning belum tersimpan di WACRM. Periksa koneksi dan coba lagi.", syncMessage }, { status: 502 });
   }
 
   const finalRecord: TenantIndustryProvisionRecord = {

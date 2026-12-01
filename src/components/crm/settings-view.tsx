@@ -1072,32 +1072,25 @@ export function SettingsView({
                           try {
                             const targetEmail =
                               (commercialUser?.email || email || storeProfile.email || "").trim();
-                            if (targetEmail) {
-                              await fetch("/api/tenant/profile-sync", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  email: targetEmail,
-                                  businessName:
-                                    businessName.trim() || storeProfile.businessName || workspaceName,
-                                  tagline: reqTagline,
-                                  previousSnapshot: {
-                                    tagline: storeProfile.businessTagline,
-                                  },
-                                }),
-                              });
-                            }
-                            setBusinessModel(requestedGroupModel);
-                            onSaveStoreProfile({
-                              ...storeProfile,
-                              businessSubSectorCode: sub?.code,
-                              businessSubSectorName: sub?.name,
+                            if (!targetEmail) throw new Error("Email akun tidak tersedia. Masuk kembali sebelum mengajukan perubahan.");
+                            const response = await fetch("/api/tenant/profile-sync", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                email: targetEmail,
+                                businessName: businessName.trim() || storeProfile.businessName || workspaceName,
+                                tagline: reqTagline,
+                                previousSnapshot: { tagline: storeProfile.businessTagline },
+                              }),
                             });
+                            const result = await response.json().catch(() => ({}));
+                            if (!response.ok || !result.ok) throw new Error(result.error || "Pengajuan gagal disimpan.");
+                            if (!result.change) throw new Error("Pengajuan tidak tercatat sebagai perubahan baru. Hubungi Publisher HQ untuk memeriksa permintaan sebelumnya.");
                             onToast(
-                              `Pengajuan bidang usaha "${sub ? `[${sub.code}] ${sub.name}` : grp.shortGroupLabel}" berhasil dikirim ke Publisher HQ! Fitur Android & Desktop akan otomatis menyesuaikan setelah verifikasi.`,
+                              `Pengajuan bidang usaha "${sub ? `[${sub.code}] ${sub.name}` : grp.shortGroupLabel}" tercatat untuk ditinjau Publisher HQ. Bidang aktif baru berubah setelah template diprovision dan sinkronisasi berhasil.`,
                             );
-                          } catch {
-                            onToast("Gagal mengirim pengajuan ke Publisher HQ.", "error");
+                          } catch (error) {
+                            onToast(error instanceof Error ? error.message : "Gagal mengirim pengajuan ke Publisher HQ.", "error");
                           } finally {
                             setSubmittingIndustryReq(false);
                           }

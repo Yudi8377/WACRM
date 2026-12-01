@@ -432,36 +432,20 @@ export function IndustryTemplatesView({
         error?: string;
       };
 
-      const savedRecord = data.provision ?? built.record;
+      if (!res.ok || !data.ok || !data.provision || data.provision.syncStatus !== "synced_to_wacrm") {
+        onToast(data.error || "Provisioning belum tersinkron ke WACRM. Silakan coba lagi.", "error");
+        return;
+      }
+      const savedRecord = data.provision;
       setLastActivatedRecord(savedRecord);
       setProvisions((prev) => {
         const next = [savedRecord, ...prev.filter((p) => p.id !== savedRecord.id)];
         savePublisherProvisions(next);
         return next;
       });
-
-      if (res.ok && data.ok) {
-        onToast(
-          `Template "${savedRecord.templateName}" v${savedRecord.blueprintVersion} (${savedRecord.editionId.toUpperCase()}) aktif untuk ${savedRecord.companyName}! Sistem WACRM (Menu, Master Data, Akuntansi COA & AI) otomatis diperbarui.`,
-          "success",
-        );
-      } else {
-        onToast(
-          data.error ||
-            `Provisioning tersimpan lokal Publisher HQ untuk ${savedRecord.companyName}.`,
-          "error",
-        );
-      }
+      onToast(`Template "${savedRecord.templateName}" berhasil disimpan di WACRM untuk ${savedRecord.companyName}. Pelanggan perlu melakukan Sinkron Cloud.`, "success");
     } catch {
-      setProvisions((prev) => {
-        const next = [built.record, ...prev];
-        savePublisherProvisions(next);
-        return next;
-      });
-      onToast(
-        "Disimpan di Publisher HQ lokal — sinkronisasi ke WACRM akan dicoba ulang saat online.",
-        "error",
-      );
+      onToast("Server belum dapat dijangkau. Aktivasi belum terkonfirmasi; silakan coba lagi.", "error");
     } finally {
       setProvisioning(false);
     }

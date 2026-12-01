@@ -41,9 +41,8 @@ export async function POST(request: Request) {
   const provisionedPack = result.valid
     ? (cache.find(
         (p) =>
-          (parsed.data.licenseKey && p.licenseKey === parsed.data.licenseKey.trim()) ||
-          (cleanEmail && p.tenantEmail.toLowerCase() === cleanEmail) ||
-          (parsed.data.tenantId && p.tenantId === parsed.data.tenantId.trim()),
+          p.licenseKey === parsed.data.licenseKey.trim() &&
+          (!cleanEmail || p.tenantEmail.toLowerCase() === cleanEmail),
       ) ?? null)
     : null;
 

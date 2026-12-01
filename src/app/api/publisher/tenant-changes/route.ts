@@ -31,6 +31,7 @@ export async function GET(request: Request) {
   const limitParam = Number.parseInt(url.searchParams.get("limit") || "150", 10);
   const limit = Number.isFinite(limitParam) ? limitParam : 150;
 
+  try {
   const changes = await listTenantChangeLogs({ status, email, limit });
   const allRecent = status ? await listTenantChangeLogs({ email, limit: 300 }) : changes;
 
@@ -46,7 +47,10 @@ export async function GET(request: Request) {
       acknowledged: allRecent.filter((c) => c.reviewStatus === "acknowledged").length,
     },
     changes,
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Penyimpanan log perubahan tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
 }
 
 export async function PATCH(request: Request) {
@@ -73,7 +77,9 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const result = await updateTenantChangeReview(parsed.data);
+  let result;
+  try { result = await updateTenantChangeReview(parsed.data); }
+  catch { return NextResponse.json({ ok: false, error: "Penyimpanan log perubahan tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } }); }
   if (!parsed.data.markAllRead && result.updatedCount === 0) {
     return NextResponse.json(
       { ok: false, error: "Catatan perubahan pelanggan tidak ditemukan." },

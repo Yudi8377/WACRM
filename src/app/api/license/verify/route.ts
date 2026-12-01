@@ -45,7 +45,6 @@ export async function POST(request: Request) {
     const fetchProvisionedPack = async () => {
       const localPack = await findIndustryProvisionForTenant({
         licenseKey: parsed.data.licenseKey,
-        tenantId: parsed.data.tenantId,
         email: parsed.data.email,
       });
       if (localPack || isDatabaseConfigured()) return localPack;
