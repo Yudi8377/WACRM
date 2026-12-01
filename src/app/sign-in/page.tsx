@@ -492,6 +492,11 @@ export default function SignInPage() {
                   </p>
                 )}
 
+                <p className="rounded-lg bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-700">
+                  Tidak menerima kode? Periksa folder Spam, pastikan alamat email benar, lalu coba lagi setelah satu menit.
+                  Jika layanan bermasalah, hubungi dukungan resmi WACRM melalui kanal yang sudah Anda kenal untuk verifikasi identitas.
+                  Jangan pernah berikan kode OTP atau kata sandi kepada siapa pun, termasuk admin.
+                </p>
                 {forgotStep === "request" ? (
                   <form onSubmit={handleForgotRequest} className="space-y-4">
                     <label className="block text-xs font-semibold text-[#333333]">

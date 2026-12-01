@@ -1621,6 +1621,11 @@ export function CommercialAuthGate({
                     </p>
                   </div>
 
+                  <p className="rounded-lg bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-700">
+                    Tidak menerima kode? Periksa folder Spam dan alamat email, lalu coba lagi setelah satu menit.
+                    Jika layanan bermasalah, hubungi dukungan resmi WACRM melalui kanal yang sudah Anda kenal untuk verifikasi identitas.
+                    Jangan berikan OTP atau kata sandi kepada siapa pun, termasuk admin.
+                  </p>
                   {forgotStep === 1 ? (
                     <form onSubmit={(e) => void handleForgotStep1(e)} className="space-y-3.5">
                       <label className="block text-xs font-semibold text-[#333333]">

@@ -1,0 +1,12 @@
+# Operasional pemulihan akun WACRM
+
+Reset mandiri memerlukan layanan email transaksional yang aktif, alamat pengirim yang telah diverifikasi pada penyedia, `AUTH_SECRET` yang kuat dan konsisten, serta PostgreSQL yang dapat diakses. Tanpa itu, produksi menolak reset; OTP tidak ditampilkan di layar. Jangan meminta pelanggan mengirim OTP atau kata sandi kepada petugas.
+
+## Aktivasi dan pemulihan saat gangguan
+
+1. Konfigurasikan `RESEND_API_KEY` atau `BREVO_API_KEY`, dan `EMAIL_FROM_ADDRESS` dengan domain/alamat pengirim yang diverifikasi di penyedia. Gunakan pengelola rahasia platform atau konfigurasi komersial yang dilindungi; jangan memasukkan kunci ke Git atau percakapan. Konfigurasikan keduanya bila ingin cadangan; Resend digunakan terlebih dahulu, kemudian Brevo jika Resend secara eksplisit menolak permintaan. Webhook dapat menjadi cadangan berikutnya. Gangguan jaringan dengan status pengiriman tidak pasti tidak dicoba ulang otomatis agar tidak mengirim duplikat.
+2. Pastikan variabel tersedia di backend yang benar-benar menangani `/api/auth/forgot-password`. Jika Workers menggunakan federasi, periksa backend tujuan federasi juga. Uji pengiriman ke alamat uji yang Anda kuasai; penerimaan provider bukan bukti email masuk ke inbox. Periksa Spam dan status/domain pengirim di dashboard penyedia.
+3. Jalur produksi menyimpan hash OTP dan akun di tabel `wacrm_password_reset_tokens`, bukan memori instance. Identitas aplikasi database memerlukan izin membuat tabel tersebut dan membaca/menulisnya. Uji lintas instance; tanpa database atau secret yang diperlukan, sistem gagal tertutup (503). Permintaan kode untuk akun yang sama dibatasi satu per menit dan kode kedaluwarsa dalam 15 menit dengan maksimal lima percobaan.
+4. Jika layanan belum dapat dipulihkan, arahkan pelanggan ke kanal dukungan resmi yang sudah dikenal. Verifikasi identitas melalui prosedur internal terpisah; jangan membagikan OTP, membuat kata sandi sementara melalui chat, atau mengubah sandi hanya berdasarkan email yang diklaim. Belum ada fitur reset manual oleh admin dalam perubahan ini.
+
+Catatan: kegagalan pembaruan sandi setelah OTP dikonsumsi memerlukan kode baru; penyimpanan dan pembaruan kata sandi belum menjadi satu transaksi database. Jaga `AUTH_SECRET` konsisten antar-instance; rotasi akan membatalkan OTP yang masih aktif. Cadangan tidak berfungsi sebelum masing-masing penyedia dikonfigurasi dan diuji.

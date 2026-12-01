@@ -58,11 +58,25 @@ function getSenderAddress(
   return { name: fromName, email: fromEmail };
 }
 
-export async function sendTransactionalEmail(
-  input: EmailSendInput,
-): Promise<EmailSendResult> {
+export async function sendTransactionalEmail(input: EmailSendInput): Promise<EmailSendResult> {
   const cfg = input.configOverride;
-  const provider = detectConfiguredEmailProvider(cfg);
+  const providers: EmailProviderName[] = [];
+  if ((cfg?.resendApiKey ?? process.env.RESEND_API_KEY)?.trim()) providers.push("resend");
+  if ((cfg?.brevoApiKey ?? process.env.BREVO_API_KEY)?.trim()) providers.push("brevo");
+  // A timeout or network failure has an unknown delivery outcome. Do not send a
+  // second copy in that case; fallback only after a definite provider rejection.
+  if ((cfg?.emailWebhookUrl ?? process.env.EMAIL_WEBHOOK_URL)?.trim()) providers.push("webhook");
+  if (!providers.length) return { ok: false, provider: "none", error: "Layanan email belum dikonfigurasi." };
+  let result: EmailSendResult = { ok: false, provider: "none" };
+  for (const provider of providers) {
+    result = await sendWithProvider(input, provider);
+    if (result.ok || result.error === "EMAIL_OUTCOME_UNKNOWN") return result;
+  }
+  return result;
+}
+
+async function sendWithProvider(input: EmailSendInput, provider: EmailProviderName): Promise<EmailSendResult> {
+  const cfg = input.configOverride;
   const sender = getSenderAddress(cfg);
 
   if (provider === "none") {
@@ -160,11 +174,11 @@ export async function sendTransactionalEmail(
       };
     }
     return { ok: true, provider: "webhook" };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       provider,
-      error: err instanceof Error ? err.message : "Gagal menghubungi layanan email.",
+      error: "EMAIL_OUTCOME_UNKNOWN",
     };
   }
 }

@@ -1,4 +1,4 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAuthConfigured } from "@/lib/auth";
@@ -52,9 +52,26 @@ function hashToken(email: string, code: string): string {
     process.env.AUTH_SECRET ||
     process.env.BETTER_AUTH_SECRET ||
     "wacrm-reset-token-pepper-v1";
-  return createHash("sha256")
-    .update(`${secret}:${email.trim().toLowerCase()}:${code.trim()}`)
+  return createHmac("sha256", secret)
+    .update(`${email.trim().toLowerCase()}:${code.trim()}`)
     .digest("hex");
+}
+
+// Production codes must survive serverless instance changes and be consumed atomically.
+// Only keyed hashes are stored; a leaked table alone cannot be used to enumerate
+// email addresses or brute-force the six-digit codes offline.
+function resetKey(email: string): string {
+  const secret = process.env.AUTH_SECRET || process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error("Missing reset secret");
+  return createHmac("sha256", secret).update(`reset-account:${email}`).digest("hex");
+}
+
+async function ensureResetTable() {
+  await getDbPool().query(`CREATE TABLE IF NOT EXISTS wacrm_password_reset_tokens (
+    account_key text PRIMARY KEY, token_hash text NOT NULL,
+    expires_at timestamptz NOT NULL, attempts integer NOT NULL DEFAULT 0,
+    requested_at timestamptz NOT NULL DEFAULT now()
+  )`);
 }
 
 function secureCompareHex(a: string, b: string): boolean {
@@ -141,7 +158,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const otpCode = String(randomInt(100000, 999999));
+    const otpCode = String(randomInt(100000, 1000000));
+
+    if (isProd) {
+      if (!isDatabaseConfigured() || !(process.env.AUTH_SECRET || process.env.BETTER_AUTH_SECRET)) {
+        return NextResponse.json({ ok: false, code: "RESET_STORAGE_UNAVAILABLE", error: "Layanan pemulihan sementara tidak tersedia. Silakan hubungi dukungan resmi WACRM." }, { status: 503 });
+      }
+      try {
+        await ensureResetTable();
+        const saved = await getDbPool().query(`INSERT INTO wacrm_password_reset_tokens (account_key, token_hash, expires_at)
+          VALUES ($1, $2, now() + interval '15 minutes')
+          ON CONFLICT (account_key) DO UPDATE SET token_hash = EXCLUDED.token_hash,
+            expires_at = EXCLUDED.expires_at, attempts = 0, requested_at = now()
+          WHERE wacrm_password_reset_tokens.requested_at < now() - interval '1 minute'
+          RETURNING account_key`, [resetKey(emailKey), hashToken(emailKey, otpCode)]);
+        if (!saved.rowCount) return NextResponse.json({ ok: false, error: "Tunggu satu menit sebelum meminta kode baru." }, { status: 429, headers: { "Retry-After": "60" } });
+      } catch {
+        return NextResponse.json({ ok: false, code: "RESET_STORAGE_UNAVAILABLE", error: "Layanan pemulihan sementara tidak tersedia. Silakan hubungi dukungan resmi WACRM." }, { status: 503 });
+      }
+    }
 
     if (provider !== "none") {
       const emailPayload = buildPasswordResetOtpEmail({
@@ -166,7 +201,7 @@ export async function POST(request: Request) {
         );
       }
 
-      store.set(emailKey, {
+      if (!isProd) store.set(emailKey, {
         email: emailKey,
         tokenHash: hashToken(emailKey, otpCode),
         expiresAt: now + TOKEN_TTL_MS,
@@ -230,43 +265,37 @@ export async function POST(request: Request) {
     );
   }
 
-  const record = store.get(emailKey);
-  if (!record || record.used || record.expiresAt <= now) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "Kode verifikasi sudah kedaluwarsa atau tidak ditemukan. Silakan minta kode baru.",
-      },
-      { status: 400 },
-    );
-  }
-
-  record.attempts += 1;
-  if (record.attempts > MAX_VERIFY_ATTEMPTS) {
+  if (isProductionRuntime()) {
+    if (!isDatabaseConfigured() || !(process.env.AUTH_SECRET || process.env.BETTER_AUTH_SECRET)) {
+      return NextResponse.json({ ok: false, code: "RESET_STORAGE_UNAVAILABLE", error: "Layanan pemulihan sementara tidak tersedia. Silakan hubungi dukungan resmi WACRM." }, { status: 503 });
+    }
+    try {
+      await ensureResetTable();
+      // Atomic update makes both the attempt limit and one-time use shared across instances.
+      const result = await getDbPool().query(`UPDATE wacrm_password_reset_tokens
+        SET attempts = attempts + 1,
+            expires_at = CASE WHEN token_hash = $2 THEN now() ELSE expires_at END
+        WHERE account_key = $1 AND expires_at > now() AND attempts < $3
+        RETURNING (token_hash = $2) AS matched`, [resetKey(emailKey), hashToken(emailKey, data.code), MAX_VERIFY_ATTEMPTS]);
+      if (!result.rows[0]?.matched) return NextResponse.json({ ok: false, error: "Kode tidak valid, kedaluwarsa, atau batas percobaan tercapai. Silakan minta kode baru." }, { status: 400 });
+    } catch {
+      return NextResponse.json({ ok: false, code: "RESET_STORAGE_UNAVAILABLE", error: "Layanan pemulihan sementara tidak tersedia. Silakan hubungi dukungan resmi WACRM." }, { status: 503 });
+    }
+  } else {
+    const record = store.get(emailKey);
+    if (!record || record.used || record.expiresAt <= now) {
+      return NextResponse.json({ ok: false, error: "Kode verifikasi sudah kedaluwarsa atau tidak ditemukan. Silakan minta kode baru." }, { status: 400 });
+    }
+    record.attempts += 1;
+    if (record.attempts > MAX_VERIFY_ATTEMPTS) {
+      store.delete(emailKey);
+      return NextResponse.json({ ok: false, error: "Batas percobaan kode terlampaui. Silakan minta kode baru." }, { status: 429 });
+    }
+    if (!secureCompareHex(hashToken(emailKey, data.code), record.tokenHash)) {
+      return NextResponse.json({ ok: false, error: "Kode verifikasi tidak cocok." }, { status: 400 });
+    }
     store.delete(emailKey);
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "Batas percobaan kode terlampaui. Kode dibatalkan demi keamanan — silakan minta kode baru.",
-      },
-      { status: 429 },
-    );
   }
-
-  const expectedHash = hashToken(emailKey, data.code);
-  if (!secureCompareHex(expectedHash, record.tokenHash)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `Kode verifikasi 6 digit tidak cocok (sisa ${MAX_VERIFY_ATTEMPTS - record.attempts} percobaan).`,
-      },
-      { status: 400 },
-    );
-  }
-
-  // Mark token single-use immediately
-  record.used = true;
-  store.delete(emailKey);
 
   // If Better Auth / Neon PostgreSQL is configured, sync password update for existing user if present
   let syncedWithCloudDb = false;
@@ -279,13 +308,13 @@ export async function POST(request: Request) {
       if (userRes.rows[0]?.id) {
         const { hashPassword } = await import("better-auth/crypto");
         const hashed = await hashPassword(data.newPassword);
-        await pool.query(
+        const updateResult = await pool.query(
           `UPDATE "account"
               SET password = $2, "updatedAt" = now()
             WHERE "userId" = $1 AND "providerId" = 'credential'`,
           [String(userRes.rows[0].id), hashed],
         );
-        syncedWithCloudDb = true;
+        syncedWithCloudDb = (updateResult.rowCount ?? 0) > 0;
       }
     } catch {
       // Non-fatal: client-side commercial accounts still complete reset cleanly
@@ -293,7 +322,10 @@ export async function POST(request: Request) {
   }
 
   // Sync new password into Neon commercial tenant registry too
-  await updateRegisteredTenantPassword(emailKey, data.newPassword).catch(() => false);
+  const commercialUpdated = await updateRegisteredTenantPassword(emailKey, data.newPassword).catch(() => false);
+  if (isProductionRuntime() && !commercialUpdated && !syncedWithCloudDb) {
+    return NextResponse.json({ ok: false, error: "Kata sandi belum dapat diperbarui. Silakan minta kode baru atau hubungi dukungan resmi WACRM." }, { status: 503 });
+  }
 
   // Record security audit event for Publisher HQ
   const matchedTenant = await findRegisteredTenantByEmail(emailKey).catch(() => null);
