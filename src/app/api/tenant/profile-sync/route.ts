@@ -68,6 +68,9 @@ export async function GET(request: Request) {
     });
     if (federated) return federated;
   }
+  if (!isPublisherCaller && !callerSession) {
+    return NextResponse.json({ ok: false, error: "Masuk untuk mengakses profil usaha." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
   try {
     const tenant = await findRegisteredTenantByEmail(email);
     if (!tenant) {
@@ -254,8 +257,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Backend pengajuan tidak tersedia." }, { status: 503 });
     }
   }
-  if (d.tagline?.startsWith("Pengajuan Bidang Usaha:") && !isPublisherCaller && (!callerSession || callerSession.email !== targetEmail)) {
-    return NextResponse.json({ ok: false, error: "Masuk kembali untuk mengajukan bidang usaha." }, { status: 401 });
+  if (!isPublisherCaller && (!callerSession || callerSession.email !== targetEmail)) {
+    return NextResponse.json({ ok: false, error: "Masuk kembali untuk mengubah profil usaha." }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
 
   // Industry requests are an audit event, not an immediate change to the

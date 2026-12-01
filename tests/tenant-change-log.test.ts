@@ -34,7 +34,7 @@ describe("Customer Data Change Tracking & Publisher HQ Notification API", () => 
     const res = await postProfileSync(
       new Request("http://localhost/api/tenant/profile-sync", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": "10.22.1.1" },
+        headers: { "content-type": "application/json", "x-forwarded-for": "10.22.1.1", "x-publisher-sync-secret": getPublisherSyncSecret() },
         body: JSON.stringify({
           email: "budi@tokomaju.id",
           businessName: "PT Maju Bersama Nusantara",
@@ -72,7 +72,7 @@ describe("Customer Data Change Tracking & Publisher HQ Notification API", () => 
     const noopRes = await postProfileSync(
       new Request("http://localhost/api/tenant/profile-sync", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": "10.22.1.2" },
+        headers: { "content-type": "application/json", "x-forwarded-for": "10.22.1.2", "x-publisher-sync-secret": getPublisherSyncSecret() },
         body: JSON.stringify({
           email: "budi@tokomaju.id",
           businessName: "PT Maju Bersama Nusantara",

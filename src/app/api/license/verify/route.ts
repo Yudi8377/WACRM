@@ -42,6 +42,12 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isDatabaseConfigured()) {
+      const federated = await federateApiRequest(request, "/api/license/verify", { method: "POST", body: parsed.data, forwardHeaders: ["cookie", "x-wacrm-session"] });
+      if (federated) return federated;
+      if (process.env.NODE_ENV === "production") return NextResponse.json({ valid: false, error: "Layanan verifikasi lisensi tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+
     const fetchProvisionedPack = async () => {
       const localPack = await findIndustryProvisionForTenant({
         licenseKey: parsed.data.licenseKey,

@@ -442,7 +442,7 @@ describe("Suite 4 — IDOR Cross-Tenant Isolation, UU PDP Masking & Authorizatio
     expect(regA.status).toBe(201);
     const cookieA = (regA.headers.get("set-cookie") || "").split(";")[0];
 
-    await postRegisterTenant(
+    const regB = await postRegisterTenant(
       new Request("http://localhost/api/auth/register-tenant", {
         method: "POST",
         headers: { "content-type": "application/json", "x-forwarded-for": "103.20.1.2" },
@@ -455,11 +455,12 @@ describe("Suite 4 — IDOR Cross-Tenant Isolation, UU PDP Masking & Authorizatio
       }),
     );
 
+    const cookieB = (regB.headers.get("set-cookie") || "").split(";")[0];
     // Tenant B saves NPWP via its own profile
     await postProfileSync(
       new Request("http://localhost/api/tenant/profile-sync", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": "103.20.1.2" },
+        headers: { "content-type": "application/json", "x-forwarded-for": "103.20.1.2", cookie: cookieB },
         body: JSON.stringify({
           email: "beta@usaha-b.id",
           businessName: "PT. Beta Rahasia",
@@ -494,17 +495,11 @@ describe("Suite 4 — IDOR Cross-Tenant Isolation, UU PDP Masking & Authorizatio
     );
     expect(idorWrite.status).toBe(403);
 
-    // Unauthenticated GET masks NPWP per UU PDP No. 27/2022
-    const anonGet = await getProfileSync(
-      new Request("http://localhost/api/tenant/profile-sync?email=beta@usaha-b.id", {
-        method: "GET",
-        headers: { "x-forwarded-for": "103.20.1.5" },
-      }),
-    );
-    expect(anonGet.status).toBe(200);
-    const anonJson = (await anonGet.json()) as { profile: { npwp: string } };
-    expect(anonJson.profile.npwp).not.toBe("01.999.888.7-654.000");
-    expect(anonJson.profile.npwp).toContain("***");
+    // Anonymous requests must not expose any personal profile fields.
+    const anonGet = await getProfileSync(new Request("http://localhost/api/tenant/profile-sync?email=beta@usaha-b.id"));
+    expect(anonGet.status).toBe(401);
+    const anonWrite = await postProfileSync(new Request("http://localhost/api/tenant/profile-sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "beta@usaha-b.id", businessName: "Changed" }) }));
+    expect(anonWrite.status).toBe(401);
   });
 
   it("rejects unauthorized calls to Publisher HQ sync and blocks SSRF webhook config writes", async () => {
