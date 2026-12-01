@@ -25,20 +25,21 @@ const signInSchema = z.object({
 function buildSignedInResponse(
   tenant: { id: string; email: string; editionId: string; [key: string]: unknown },
   extra: Record<string, unknown> = {},
+  federatedToken?: string,
 ) {
   const res = NextResponse.json(
     { ok: true, tenant, ...extra },
     { headers: { "Cache-Control": "no-store, private" } },
   );
   try {
-    const sessionToken = signCommercialSessionToken({
+    const sessionToken = federatedToken || signCommercialSessionToken({
       email: tenant.email,
       tenantId: tenant.id,
       editionId: tenant.editionId,
     });
     res.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(sessionToken));
   } catch {
-    // Non-fatal if signing secret is unconfigured in minimal preview environments
+    if (process.env.NODE_ENV === "production") return NextResponse.json({ ok: false, error: "Sesi masuk tidak tersedia. Coba lagi nanti." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
   return res;
 }
@@ -141,6 +142,7 @@ export async function POST(request: Request) {
       return buildSignedInResponse(
         federated.tenant as unknown as { id: string; email: string; editionId: string; [key: string]: unknown },
         { federated: true },
+        federated.sessionToken,
       );
     }
     if (federated.attempted && federated.error) {

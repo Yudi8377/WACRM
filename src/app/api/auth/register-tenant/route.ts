@@ -140,7 +140,7 @@ export async function POST(request: Request) {
             : tenant.editionId === "pro"
               ? GROWTH_PRO_TRIAL_DAYS
               : 0;
-        return NextResponse.json(
+        const response = NextResponse.json(
           {
             ok: true,
             tenant,
@@ -150,8 +150,10 @@ export async function POST(request: Request) {
             syncedToPublisherHq: Boolean(federated.syncedToPublisherHq),
             federated: true,
           },
-          { status: 201 },
+          { status: 201, headers: { "Cache-Control": "no-store, private" } },
         );
+        if (federated.sessionToken) response.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(federated.sessionToken));
+        return response;
       }
     }
   }

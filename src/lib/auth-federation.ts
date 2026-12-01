@@ -38,6 +38,7 @@ export async function federateCommercialSignIn(
   ok: boolean;
   status: number;
   tenant?: RegisteredTenantRecord;
+  sessionToken?: string;
   error?: string;
 }> {
   const origin = getNeonAuthBackendUrl();
@@ -70,7 +71,8 @@ export async function federateCommercialSignIn(
     } | null;
 
     if (res.ok && data?.ok && data.tenant) {
-      return { attempted: true, ok: true, status: 200, tenant: data.tenant };
+      const token = res.headers.get("set-cookie")?.match(/(?:^|,\s*)wacrm_csess=([A-Za-z0-9._%-]+)/)?.[1];
+      return { attempted: true, ok: true, status: 200, tenant: data.tenant, sessionToken: token ? decodeURIComponent(token) : undefined };
     }
     if (data?.error) {
       primaryError = data.error;
@@ -254,6 +256,7 @@ export async function federateTenantRegistration(
   status: number;
   tenant: RegisteredTenantRecord | null;
   syncedToPublisherHq?: boolean;
+  sessionToken?: string;
   error?: string;
   code?: string;
 }> {
@@ -296,6 +299,7 @@ export async function federateTenantRegistration(
       status: res.status,
       tenant: data?.ok && data.tenant ? data.tenant : null,
       syncedToPublisherHq: Boolean(data?.syncedToPublisherHq),
+      sessionToken: (() => { const token = res.headers.get("set-cookie")?.match(/(?:^|,\s*)wacrm_csess=([A-Za-z0-9._%-]+)/)?.[1]; return token ? decodeURIComponent(token) : undefined; })(),
     };
   } catch {
     return { attempted: true, status: 502, tenant: null };
