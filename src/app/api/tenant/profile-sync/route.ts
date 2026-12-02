@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { federateApiRequest } from "@/lib/auth-federation";
+import { isCommercialSessionAccountActive } from "@/lib/publisher-sync";
 import {
   appendSecurityAuditEvent,
   getCommercialSessionFromRequest,
@@ -70,6 +71,15 @@ export async function GET(request: Request) {
   }
   if (!isPublisherCaller && !callerSession) {
     return NextResponse.json({ ok: false, error: "Masuk untuk mengakses profil usaha." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
+  if (callerSession && !isPublisherCaller) {
+    try {
+      if (!(await isCommercialSessionAccountActive(callerSession))) {
+        return NextResponse.json({ ok: false, error: "Akun ini sudah tidak aktif. Silakan masuk kembali." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+    } catch {
+      return NextResponse.json({ ok: false, error: "Layanan profil sementara tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
   }
   try {
     const tenant = await findRegisteredTenantByEmail(email);
@@ -219,6 +229,15 @@ export async function POST(request: Request) {
       { ok: false, error: "Akses ditolak: Anda tidak diizinkan mengubah profil akun lain." },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
+  }
+  if (callerSession && !isPublisherCaller) {
+    try {
+      if (!(await isCommercialSessionAccountActive(callerSession))) {
+        return NextResponse.json({ ok: false, error: "Akun ini sudah tidak aktif. Silakan masuk kembali." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+    } catch {
+      return NextResponse.json({ ok: false, error: "Layanan profil sementara tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
   }
 
   const d = {

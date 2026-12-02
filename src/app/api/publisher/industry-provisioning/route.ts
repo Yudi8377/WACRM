@@ -9,7 +9,7 @@ import {
   listAllIndustryProvisions,
   upsertIndustryProvision,
 } from "@/lib/industry-provisioning-store";
-import { verifyPublisherSyncSecret } from "@/lib/publisher-sync";
+import { isCommercialSessionAccountActive, verifyPublisherSyncSecret } from "@/lib/publisher-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +51,13 @@ export async function GET(request: Request) {
     const session = getCommercialSessionFromRequest(request);
     if (!session) return NextResponse.json({ ok: false, error: "Silakan masuk untuk memuat bidang usaha." }, { status: 401, headers: { "Cache-Control": "no-store" } });
     if (email && email !== session.email) return NextResponse.json({ ok: false, error: "Akses ditolak." }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    try {
+      if (!(await isCommercialSessionAccountActive(session))) {
+        return NextResponse.json({ ok: false, error: "Akun ini sudah tidak aktif. Silakan masuk kembali." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+    } catch {
+      return NextResponse.json({ ok: false, error: "Penyimpanan provisioning tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
     // A workspace id and license supplied by a caller are not proof of ownership.
     // Resolve strictly by the verified session's account, not any OR'ed identifier.
     try { pack = await findIndustryProvisionForTenant({ email: session.email }); }

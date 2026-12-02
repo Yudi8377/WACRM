@@ -1009,3 +1009,17 @@ export async function deleteRegisteredTenant(input: {
 
   return { deleted, deletedId, deletedEmail };
 }
+
+/**
+ * Stateless commercial cookies stay cryptographically valid after an account is
+ * deleted, so stateful endpoints must confirm the account still exists and still
+ * belongs to the same tenant. Throws on authoritative-store failure in production.
+ */
+export async function isCommercialSessionAccountActive(session: {
+  email: string;
+  tenantId: string;
+}): Promise<boolean> {
+  if (!isDatabaseConfigured()) return true; // enforced by the federated backend
+  const tenant = await findRegisteredTenantByEmail(session.email);
+  return Boolean(tenant && tenant.id === session.tenantId);
+}
