@@ -16,7 +16,7 @@ vi.mock("@/lib/db", () => ({
     }),
   }),
 }));
-import { recordIndustryRequestWithQuota, recordTenantChangeLog } from "@/lib/tenant-change-log";
+import { getIndustryRequestStatus, recordIndustryRequestWithQuota, recordTenantChangeLog } from "@/lib/tenant-change-log";
 
 const email = "quota@example.com";
 const build = () =>
@@ -66,5 +66,14 @@ describe("industry request quota", () => {
     const result = await recordIndustryRequestWithQuota({ tenantEmail: email, build });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.used).toBe(1);
+  });
+
+  it("reports the newest request as pending with quota usage", async () => {
+    await recordIndustryRequestWithQuota({ tenantEmail: email, build });
+    const status = await getIndustryRequestStatus(email);
+    expect(status.used).toBe(1);
+    expect(status.limit).toBe(2);
+    expect(status.latest?.isPending).toBe(true);
+    expect(status.latest?.requestedLabel).toContain("[TPL-RTL-12D]");
   });
 });

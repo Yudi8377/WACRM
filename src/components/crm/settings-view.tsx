@@ -147,6 +147,27 @@ export function SettingsView({
     );
   });
   const [submittingIndustryReq, setSubmittingIndustryReq] = useState(false);
+  const [industryReqStatus, setIndustryReqStatus] = useState<{
+    latest: { requestedLabel: string; isPending: boolean; createdAt: string } | null;
+    used: number;
+    limit: number;
+    windowDays: number;
+  } | null>(null);
+  const industryStatusEmail = (commercialUser?.email || email || storeProfile.email || "").trim().toLowerCase();
+  const loadIndustryReqStatus = async () => {
+    if (!industryStatusEmail) return;
+    try {
+      const res = await fetch(`/api/tenant/industry-request-status?email=${encodeURIComponent(industryStatusEmail)}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) setIndustryReqStatus(data);
+    } catch {
+      /* informational only */
+    }
+  };
+  useEffect(() => {
+    void loadIndustryReqStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [industryStatusEmail]);
 
   // Form state is initialized once; re-align it whenever the official pack
   // changes (e.g. a newly activated industry pulled from Publisher HQ).
@@ -929,6 +950,18 @@ export function SettingsView({
                     <option value="bumdes_koperasi">BUMDes / Koperasi</option>
                   </select>
                 </label>
+                <div className="sm:col-span-2 space-y-2">
+                  {industryReqStatus?.latest?.isPending ? (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11px] font-semibold text-amber-900">
+                      Pengajuan <span className="font-extrabold">{industryReqStatus.latest.requestedLabel}</span> sedang ditinjau Publisher HQ. Bidang usaha di bawah ini belum berubah sampai HQ memverifikasi dan mengaktifkannya; setelah itu WACRM diperbarui otomatis.
+                    </div>
+                  ) : null}
+                  {industryReqStatus ? (
+                    <p className="text-[10px] font-semibold text-slate-500">
+                      Pengajuan bidang usaha: {industryReqStatus.used}/{industryReqStatus.limit} dipakai dalam {industryReqStatus.windowDays} hari terakhir.
+                    </p>
+                  ) : null}
+                </div>
                 <div className="sm:col-span-2">
                   <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1106,6 +1139,7 @@ export function SettingsView({
                             onToast(
                               `Pengajuan bidang usaha "${sub ? `[${sub.code}] ${sub.name}` : grp.shortGroupLabel}" tercatat untuk ditinjau Publisher HQ. Bidang aktif baru berubah setelah template diprovision dan sinkronisasi berhasil.`,
                             );
+                            void loadIndustryReqStatus();
                           } catch (error) {
                             onToast(error instanceof Error ? error.message : "Gagal mengirim pengajuan ke Publisher HQ.", "error");
                           } finally {

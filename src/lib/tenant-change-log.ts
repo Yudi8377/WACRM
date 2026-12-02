@@ -462,3 +462,42 @@ export async function recordIndustryRequestWithQuota(input: {
   const change = await input.build();
   return { ok: true, change, used: used + 1 };
 }
+
+export interface IndustryRequestStatus {
+  latest: {
+    id: string;
+    requestedLabel: string;
+    reviewStatus: TenantChangeReviewStatus;
+    createdAt: string;
+    isPending: boolean;
+  } | null;
+  used: number;
+  limit: number;
+  windowDays: number;
+}
+
+/**
+ * Read-only status of the account's business-sector requests: the newest
+ * request, whether HQ has not yet processed it, and quota usage in the window.
+ */
+export async function getIndustryRequestStatus(tenantEmail: string): Promise<IndustryRequestStatus> {
+  const email = tenantEmail.trim().toLowerCase();
+  const records = (await listTenantChangeLogs({ email, limit: 300 }))
+    .filter((r) => r.tenantEmail.trim().toLowerCase() === email && isIndustryRequestRecord(r))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const cutoff = Date.now() - INDUSTRY_REQUEST_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  const used = records.filter((r) => Date.parse(r.createdAt) >= cutoff).length;
+  const newest = records[0];
+  let latest: IndustryRequestStatus["latest"] = null;
+  if (newest) {
+    const tagline = newest.changedFields.find((f) => f.field === "tagline")?.after ?? "";
+    latest = {
+      id: newest.id,
+      requestedLabel: tagline.slice(INDUSTRY_REQUEST_MARKER.length).trim(),
+      reviewStatus: newest.reviewStatus,
+      createdAt: newest.createdAt,
+      isPending: newest.reviewStatus !== "synced_to_crm",
+    };
+  }
+  return { latest, used, limit: INDUSTRY_REQUEST_LIMIT, windowDays: INDUSTRY_REQUEST_WINDOW_DAYS };
+}
