@@ -388,3 +388,77 @@ export async function pushChangeLogToPublisherHq(record: TenantChangeLogRecord):
     return false;
   }
 }
+
+export const INDUSTRY_REQUEST_MARKER = "Pengajuan Bidang Usaha:";
+export const INDUSTRY_REQUEST_LIMIT = 2;
+export const INDUSTRY_REQUEST_WINDOW_DAYS = 30;
+
+export type IndustryRequestQuotaResult =
+  | { ok: true; change: TenantChangeLogRecord; used: number }
+  | { ok: false; used: number; limit: number };
+
+function isIndustryRequestRecord(record: TenantChangeLogRecord): boolean {
+  return record.changedFields.some(
+    (f) => f.field === "tagline" && f.after.startsWith(INDUSTRY_REQUEST_MARKER),
+  );
+}
+
+/**
+ * Records an industry-sector request only if the account has not already used
+ * its quota for the rolling window. The per-account advisory lock is taken
+ * first and the count is read after it, so concurrent submissions cannot both
+ * pass the check. Quota denials are not recorded.
+ */
+export async function recordIndustryRequestWithQuota(input: {
+  tenantEmail: string;
+  build: () => Promise<TenantChangeLogRecord>;
+}): Promise<IndustryRequestQuotaResult> {
+  const email = input.tenantEmail.trim().toLowerCase();
+  const dbReady = await ensureChangeLogTable();
+
+  if (dbReady) {
+    const pool = getDbPool();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1))", [email]);
+      const countRes = await client.query(
+        `SELECT count(*)::int AS n
+           FROM publisher_tenant_change_logs
+          WHERE lower(tenant_email) = $1
+            AND created_at >= now() - ($2::int * interval '1 day')
+            AND changed_fields::text LIKE $3`,
+        [email, INDUSTRY_REQUEST_WINDOW_DAYS, `%${INDUSTRY_REQUEST_MARKER}%`],
+      );
+      const used = Number((countRes.rows[0] as { n?: number } | undefined)?.n ?? 0);
+      if (used >= INDUSTRY_REQUEST_LIMIT) {
+        await client.query("ROLLBACK");
+        return { ok: false, used, limit: INDUSTRY_REQUEST_LIMIT };
+      }
+      const change = await input.build();
+      await client.query("COMMIT");
+      return { ok: true, change, used: used + 1 };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Penyimpanan log perubahan tidak tersedia.");
+  }
+  const cutoff = Date.now() - INDUSTRY_REQUEST_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  const used = Array.from(getMemoryChangeStore().values()).filter(
+    (r) =>
+      r.tenantEmail === email &&
+      Date.parse(r.createdAt) >= cutoff &&
+      isIndustryRequestRecord(r),
+  ).length;
+  if (used >= INDUSTRY_REQUEST_LIMIT) {
+    return { ok: false, used, limit: INDUSTRY_REQUEST_LIMIT };
+  }
+  const change = await input.build();
+  return { ok: true, change, used: used + 1 };
+}

@@ -21,6 +21,9 @@ import { checkRateLimit, getClientIpFromRequest, sanitizePhoneDigits } from "@/l
 import {
   computeTenantFieldDiffs,
   pushChangeLogToPublisherHq,
+  INDUSTRY_REQUEST_LIMIT,
+  INDUSTRY_REQUEST_WINDOW_DAYS,
+  recordIndustryRequestWithQuota,
   recordTenantChangeLog,
 } from "@/lib/tenant-change-log";
 import { autoSyncTenantDomicileToVillage } from "@/lib/village-sync";
@@ -289,15 +292,32 @@ export async function POST(request: Request) {
     const tenant = await findRegisteredTenantByEmail(targetEmail);
     if (!tenant) return NextResponse.json({ ok: false, error: "Akun usaha tidak ditemukan." }, { status: 404 });
     try {
-      const change = await recordTenantChangeLog({
-        tenantId: tenant.id, tenantEmail: tenant.email, businessName: tenant.businessName,
-        changeType: "profile_updated", source: "client_settings",
-        summary: `Pengajuan bidang usaha [${sub.code}] ${sub.name}.`,
-        changedFields: [{ field: "tagline", label: "Pengajuan Bidang Usaha", before: "(menunggu verifikasi)", after: `Pengajuan Bidang Usaha: [${sub.code}] ${sub.name} (${sub.parentTemplateCode})` }],
-        requireDurable: process.env.NODE_ENV === "production",
+      const quota = await recordIndustryRequestWithQuota({
+        tenantEmail: tenant.email,
+        build: () =>
+          recordTenantChangeLog({
+            tenantId: tenant.id, tenantEmail: tenant.email, businessName: tenant.businessName,
+            changeType: "profile_updated", source: "client_settings",
+            summary: `Pengajuan bidang usaha [${sub.code}] ${sub.name}.`,
+            changedFields: [{ field: "tagline", label: "Pengajuan Bidang Usaha", before: "(menunggu verifikasi)", after: `Pengajuan Bidang Usaha: [${sub.code}] ${sub.name} (${sub.parentTemplateCode})` }],
+            requireDurable: process.env.NODE_ENV === "production",
+          }),
       });
+      if (!quota.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "INDUSTRY_REQUEST_LIMIT",
+            used: quota.used,
+            limit: quota.limit,
+            error: `Batas pengajuan bidang usaha tercapai: maksimal ${quota.limit} kali dalam ${INDUSTRY_REQUEST_WINDOW_DAYS} hari. Coba lagi nanti atau hubungi Publisher HQ.`,
+          },
+          { status: 429, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      const change = quota.change;
       const pushedToPublisherHq = await pushChangeLogToPublisherHq(change);
-      return NextResponse.json({ ok: true, change, changedCount: 1, pushedToPublisherHq });
+      return NextResponse.json({ ok: true, change, changedCount: 1, pushedToPublisherHq, quota: { used: quota.used, limit: INDUSTRY_REQUEST_LIMIT } });
     } catch {
       return NextResponse.json({ ok: false, error: "Pengajuan belum tersimpan. Silakan coba lagi." }, { status: 503 });
     }
