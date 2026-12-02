@@ -4,6 +4,8 @@ import { federateApiRequest } from "@/lib/auth-federation";
 import { isDatabaseConfigured } from "@/lib/db";
 import { findIndustryProvisionForTenant } from "@/lib/industry-provisioning-store";
 import { verifySignedLicenseKey } from "@/lib/license-crypto";
+import { getCommercialSessionFromRequest } from "@/lib/data-security";
+import { findRegisteredTenantByEmail } from "@/lib/publisher-sync";
 import { checkRateLimit, getClientIpFromRequest } from "@/lib/security";
 
 const VerifySchema = z.object({
@@ -46,6 +48,25 @@ export async function POST(request: Request) {
       const federated = await federateApiRequest(request, "/api/license/verify", { method: "POST", body: parsed.data, forwardHeaders: ["cookie", "x-wacrm-session"] });
       if (federated) return federated;
       if (process.env.NODE_ENV === "production") return NextResponse.json({ valid: false, error: "Layanan verifikasi lisensi tidak tersedia." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+
+    // Legacy keys contain only a public checksum, not a secret signature. In
+    // production they are never evidence of entitlement by themselves: require
+    // the authenticated owner and matching, active server-side records.
+    if (process.env.NODE_ENV === "production") {
+      const session = getCommercialSessionFromRequest(request);
+      const email = parsed.data.email?.trim().toLowerCase();
+      if (!session || !email || email !== session.email) return NextResponse.json({ valid: false, error: "Masuk dengan akun pemilik lisensi." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      const tenant = await findRegisteredTenantByEmail(email);
+      const verified = verifySignedLicenseKey(parsed.data.licenseKey);
+      if (!tenant || tenant.id !== session.tenantId || tenant.licenseStatus !== "active" || tenant.licenseKey !== parsed.data.licenseKey.trim() || !verified.valid || tenant.editionId !== verified.editionId) {
+        return NextResponse.json({ valid: false, error: "Lisensi aktif tidak cocok dengan akun ini." }, { status: 422, headers: { "Cache-Control": "no-store" } });
+      }
+      const pack = await findIndustryProvisionForTenant({ email, licenseKey: tenant.licenseKey });
+      if (!pack || pack.tenantId !== tenant.id || pack.paymentStatus !== "verified_paid" || pack.editionId !== tenant.editionId) {
+        return NextResponse.json({ valid: false, error: "Provisioning lisensi belum terverifikasi." }, { status: 422, headers: { "Cache-Control": "no-store" } });
+      }
+      return NextResponse.json({ ...verified, provisionedPack: pack, verificationMode: "publisher_live" }, { headers: { "Cache-Control": "no-store" } });
     }
 
     const fetchProvisionedPack = async () => {
