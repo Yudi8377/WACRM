@@ -328,17 +328,19 @@ export async function DELETE(request: Request) {
       body: JSON.stringify({ tenantId: tenantId || undefined, email: email || undefined }),
       signal: AbortSignal.timeout(7000),
     });
-    const remote = await res.json().catch(() => ({}));
-    return NextResponse.json({
-      ok: true,
-      remoteDeleted: res.ok,
-      remote,
-    });
+    const remote = (await res.json().catch(() => null)) as { ok?: boolean; deleted?: boolean } | null;
+    if (!res.ok || remote?.ok !== true) {
+      // Never report a permanent deletion that the authoritative WACRM database did not confirm.
+      return NextResponse.json(
+        { ok: false, remoteDeleted: false, error: "Penghapusan di server WACRM belum dikonfirmasi. Akun belum dihapus permanen; coba ulang." },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.json({ ok: true, remoteDeleted: true, remote }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return NextResponse.json({
-      ok: true,
-      remoteDeleted: false,
-      note: "Dihapus dari cache lokal; server WACRM sedang tidak terjangkau.",
-    });
+    return NextResponse.json(
+      { ok: false, remoteDeleted: false, error: "Server WACRM tidak terjangkau. Akun belum dihapus permanen; coba ulang." },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }

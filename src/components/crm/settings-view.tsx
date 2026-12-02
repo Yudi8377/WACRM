@@ -147,6 +147,23 @@ export function SettingsView({
     );
   });
   const [submittingIndustryReq, setSubmittingIndustryReq] = useState(false);
+
+  // Form state is initialized once; re-align it whenever the official pack
+  // changes (e.g. a newly activated industry pulled from Publisher HQ).
+  const officialPackKey = provisionedPack
+    ? `${provisionedPack.id}|${provisionedPack.modelId}|${provisionedPack.subSectorCode ?? ""}|${provisionedPack.provisionedAt}`
+    : "";
+  useEffect(() => {
+    if (!provisionedPack) return;
+    setBusinessModel(provisionedPack.modelId);
+    setRequestedGroupModel(provisionedPack.modelId);
+    setRequestedSubSectorCode(
+      provisionedPack.subSectorCode ??
+        getSubSectorsByModelId(provisionedPack.modelId)[0]?.code ??
+        "",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officialPackKey]);
   const [taxId, setTaxId] = useState(storeProfile.taxId);
   const [defaultCourier, setDefaultCourier] = useState(storeProfile.defaultCourier);
   const [invoiceFooter, setInvoiceFooter] = useState(storeProfile.invoiceFooter);

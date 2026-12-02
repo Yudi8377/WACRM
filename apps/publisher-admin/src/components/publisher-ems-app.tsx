@@ -1864,7 +1864,19 @@ export function PublisherEmsApp() {
         method: "DELETE",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ tenantId: target.id, email: target.picEmail }),
-      }).catch(() => undefined);
+      })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+          if (!res.ok || !data?.ok) {
+            showToast(data?.error || `Penghapusan "${target.companyName}" di server WACRM gagal. Coba ulang.`, "error");
+            return;
+          }
+          showToast(
+            `Tenant "${target.companyName}" beserta seluruh lisensi, tagihan & tiket terkait berhasil dihapus permanen.`,
+          );
+        })
+        .catch(() => showToast(`Penghapusan "${target.companyName}" gagal dikirim ke server WACRM. Coba ulang.`, "error"));
+      return;
     }
 
     showToast(

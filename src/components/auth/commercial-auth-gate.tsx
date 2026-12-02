@@ -121,6 +121,27 @@ export function CommercialAuthGate({
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [dbReady, setDbReady] = useState<boolean>(false);
 
+  // A browser-cached session is only a hint. If the authoritative account was
+  // deleted (or the session no longer matches it), end the local session now.
+  useEffect(() => {
+    const cached = loadCommercialSession();
+    if (!cached?.email) return;
+    let active = true;
+    fetch(`/api/auth/commercial-session?email=${encodeURIComponent(cached.email)}`, {
+      cache: "no-store",
+    })
+      .then((res) => {
+        if (!active || (res.status !== 404 && res.status !== 401)) return;
+        clearCommercialSession();
+        setSession(null);
+        setNotice("Akun ini sudah tidak aktif. Silakan masuk kembali atau hubungi admin.");
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Sign In fields
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");

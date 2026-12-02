@@ -721,6 +721,11 @@ export async function authenticateRegisteredTenant(
     return { ok: false, error: "Layanan autentikasi sementara tidak tersedia." };
   }
 
+  if (dbReady || (process.env.NODE_ENV === "production" && isDatabaseConfigured())) {
+    // The database is authoritative. Never fall back to per-instance memory,
+    // which can still hold accounts deleted on another instance.
+    return { ok: false, error: "Email atau kata sandi tidak valid." };
+  }
   const memTenant = getMemoryRegistry().get(email);
   if (!memTenant) {
     return { ok: false, error: "Email belum terdaftar di server." };
@@ -995,8 +1000,10 @@ export async function deleteRegisteredTenant(input: {
       } catch {
         // Table may not exist yet — safe to ignore
       }
-    } catch {
-      // Non-fatal fallback
+    } catch (error) {
+      // A failed durable delete must never look successful: the account would
+      // remain able to sign in from the authoritative database.
+      throw error instanceof Error ? error : new Error("Penghapusan akun gagal.");
     }
   }
 

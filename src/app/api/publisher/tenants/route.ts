@@ -109,6 +109,13 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const result = await deleteRegisteredTenant({ tenantId, email });
-  return NextResponse.json({ ok: true, ...result });
+  try {
+    const result = await deleteRegisteredTenant({ tenantId, email });
+    return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Penghapusan akun di database gagal. Akun belum dihapus; coba ulang." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }
