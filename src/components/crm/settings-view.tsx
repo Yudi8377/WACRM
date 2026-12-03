@@ -153,6 +153,7 @@ export function SettingsView({
     limit: number;
     windowDays: number;
     quotaEnabled: boolean;
+    serverPack?: { subSectorCode: string | null; subSectorName: string | null; templateName: string | null; provisionedAt: string | null } | null;
   } | null>(null);
   const industryStatusEmail = (commercialUser?.email || email || storeProfile.email || "").trim().toLowerCase();
   const loadIndustryReqStatus = async () => {
@@ -955,6 +956,11 @@ export function SettingsView({
                   {industryReqStatus?.latest?.isPending ? (
                     <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11px] font-semibold text-amber-900">
                       Pengajuan <span className="font-extrabold">{industryReqStatus.latest.requestedLabel}</span> sedang ditinjau Publisher HQ. Bidang usaha di bawah ini belum berubah sampai HQ memverifikasi dan mengaktifkannya; setelah itu WACRM diperbarui otomatis.
+                    </div>
+                  ) : null}
+                  {industryReqStatus && provisionedPack && industryReqStatus.serverPack?.subSectorCode && industryReqStatus.serverPack.subSectorCode !== provisionedPack.subSectorCode ? (
+                    <div className="rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2.5 text-[11px] font-semibold text-sky-900">
+                      Server WACRM sudah memiliki bidang usaha <span className="font-extrabold">[{industryReqStatus.serverPack.subSectorCode}] {industryReqStatus.serverPack.subSectorName}</span>, tetapi tampilan ini masih menampilkan [{provisionedPack.subSectorCode}]. Muat ulang halaman untuk menyegarkan.
                     </div>
                   ) : null}
                   {industryReqStatus?.quotaEnabled ? (
