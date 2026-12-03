@@ -390,6 +390,8 @@ export async function pushChangeLogToPublisherHq(record: TenantChangeLogRecord):
 }
 
 export const INDUSTRY_REQUEST_MARKER = "Pengajuan Bidang Usaha:";
+// Kuota pengajuan bidang usaha dinonaktifkan sementara. Set ke true untuk mengaktifkan kembali.
+export const INDUSTRY_REQUEST_QUOTA_ENABLED = false;
 export const INDUSTRY_REQUEST_LIMIT = 2;
 export const INDUSTRY_REQUEST_WINDOW_DAYS = 30;
 
@@ -431,7 +433,7 @@ export async function recordIndustryRequestWithQuota(input: {
         [email, INDUSTRY_REQUEST_WINDOW_DAYS, `%${INDUSTRY_REQUEST_MARKER}%`],
       );
       const used = Number((countRes.rows[0] as { n?: number } | undefined)?.n ?? 0);
-      if (used >= INDUSTRY_REQUEST_LIMIT) {
+      if (INDUSTRY_REQUEST_QUOTA_ENABLED && used >= INDUSTRY_REQUEST_LIMIT) {
         await client.query("ROLLBACK");
         return { ok: false, used, limit: INDUSTRY_REQUEST_LIMIT };
       }
@@ -456,7 +458,7 @@ export async function recordIndustryRequestWithQuota(input: {
       Date.parse(r.createdAt) >= cutoff &&
       isIndustryRequestRecord(r),
   ).length;
-  if (used >= INDUSTRY_REQUEST_LIMIT) {
+  if (INDUSTRY_REQUEST_QUOTA_ENABLED && used >= INDUSTRY_REQUEST_LIMIT) {
     return { ok: false, used, limit: INDUSTRY_REQUEST_LIMIT };
   }
   const change = await input.build();
@@ -474,6 +476,7 @@ export interface IndustryRequestStatus {
   used: number;
   limit: number;
   windowDays: number;
+  quotaEnabled: boolean;
 }
 
 /**
@@ -499,5 +502,5 @@ export async function getIndustryRequestStatus(tenantEmail: string): Promise<Ind
       isPending: newest.reviewStatus !== "synced_to_crm",
     };
   }
-  return { latest, used, limit: INDUSTRY_REQUEST_LIMIT, windowDays: INDUSTRY_REQUEST_WINDOW_DAYS };
+  return { latest, used, limit: INDUSTRY_REQUEST_LIMIT, windowDays: INDUSTRY_REQUEST_WINDOW_DAYS, quotaEnabled: INDUSTRY_REQUEST_QUOTA_ENABLED };
 }

@@ -152,6 +152,7 @@ export function SettingsView({
     used: number;
     limit: number;
     windowDays: number;
+    quotaEnabled: boolean;
   } | null>(null);
   const industryStatusEmail = (commercialUser?.email || email || storeProfile.email || "").trim().toLowerCase();
   const loadIndustryReqStatus = async () => {
@@ -956,7 +957,7 @@ export function SettingsView({
                       Pengajuan <span className="font-extrabold">{industryReqStatus.latest.requestedLabel}</span> sedang ditinjau Publisher HQ. Bidang usaha di bawah ini belum berubah sampai HQ memverifikasi dan mengaktifkannya; setelah itu WACRM diperbarui otomatis.
                     </div>
                   ) : null}
-                  {industryReqStatus ? (
+                  {industryReqStatus?.quotaEnabled ? (
                     <p className="text-[10px] font-semibold text-slate-500">
                       Pengajuan bidang usaha: {industryReqStatus.used}/{industryReqStatus.limit} dipakai dalam {industryReqStatus.windowDays} hari terakhir.
                     </p>
