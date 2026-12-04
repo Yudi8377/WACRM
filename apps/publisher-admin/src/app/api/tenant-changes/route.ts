@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { CustomerChangeLogRecord } from "@/lib/tenant-change-engine";
 import { handleAutonomousCustomerDataChanged } from "@/lib/publisher-autonomous-engine";
+import { activateIndustryRequest, AUTONOMOUS_INDUSTRY_ACTOR } from "@/lib/industry-request-activation";
+import { getRequestedIndustryCode } from "@/lib/tenant-change-engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -182,8 +184,17 @@ export async function POST(request: Request) {
     () => null,
   );
 
+  // Autonomous industry agent: a business-sector request is verified and activated at once.
+  const industryAgent = getRequestedIndustryCode(parsed.data.change)
+    ? await activateIndustryRequest({
+        changeId: parsed.data.change.id,
+        email: parsed.data.change.tenantEmail,
+        actor: AUTONOMOUS_INDUSTRY_ACTOR,
+      }).catch(() => null)
+    : null;
+
   return NextResponse.json(
-    { ok: true, id: parsed.data.change.id, autonomousWhatsapp },
+    { ok: true, id: parsed.data.change.id, autonomousWhatsapp, industryAgent },
     { status: 201 },
   );
 }

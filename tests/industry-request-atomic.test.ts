@@ -35,6 +35,12 @@ describe("atomic industry activation", () => {
     const profile = await state.db!.query<{ business_model: string; business_sector: string; business_sub_sector_code: string; business_sub_sector_name: string }>("SELECT business_model, business_sector, business_sub_sector_code, business_sub_sector_name FROM publisher_tenant_registrations WHERE id='tenant-a'");
     expect(profile.rows[0]).toEqual({ business_model: "retail_trade", business_sector: "perdagangan_warung", business_sub_sector_code: "TPL-RTL-12D", business_sub_sector_name: getSubSectorByCode("TPL-RTL-12D")?.name });
   });
+  it("accepts a prior pack whose HQ tenant id differs from the registration id (same email and paid license)", async () => {
+    await state.db!.query("UPDATE publisher_industry_provisions SET payload_json = jsonb_set(payload_json, '{tenantId}', '\"hq-generated-id\"') WHERE id='prior'");
+    expect((await POST(req())).status).toBe(200);
+    const newest = await state.db!.query<{ tenant_id: string }>("SELECT tenant_id FROM publisher_industry_provisions WHERE id='request-chg-001'");
+    expect(newest.rows[0].tenant_id).toBe("tenant-a");
+  });
   it("rejects a superseded request without changing the pack or review", async () => {
     await state.db!.query("INSERT INTO publisher_tenant_change_logs (id,tenant_id,tenant_email,changed_fields,created_at,review_status) VALUES ('chg-new','tenant-a',$1,$2::jsonb,now() + interval '1 second','unread')", [email, JSON.stringify([{field:"tagline", after:"Pengajuan Bidang Usaha: [TPL-RTL-12A] New"}])]);
     expect((await POST(req())).status).toBe(409);

@@ -18,7 +18,8 @@ import {
   setGlobalClientAutoReplyEnabled,
 } from "./publisher-whatsapp-server";
 import type { EditionId } from "./publisher-types";
-import type { CustomerChangeLogRecord } from "./tenant-change-engine";
+import { getRequestedIndustryCode, type CustomerChangeLogRecord } from "./tenant-change-engine";
+import { activateIndustryRequest, AUTONOMOUS_INDUSTRY_ACTOR } from "./industry-request-activation";
 import type { TenantIndustryProvisionRecord } from "./industry-templates";
 
 export interface AutonomousAiPolicy {
@@ -42,6 +43,8 @@ export interface AutonomousPatrolReport {
   changeAlertsDispatched: number;
   welcomeDispatched: number;
   chatRepliesDispatched: number;
+  industryActivated?: number;
+  industryBlocked?: number;
   totalDispatched: number;
   sentApiCount: number;
   queuedDeeplinkCount: number;
@@ -673,6 +676,8 @@ export async function runAutonomousMultiAgentPatrol(options?: {
       changeAlertsDispatched: 0,
       welcomeDispatched: 0,
       chatRepliesDispatched: 0,
+      industryActivated: 0,
+      industryBlocked: 0,
       totalDispatched: 0,
       sentApiCount: 0,
       queuedDeeplinkCount: 0,
@@ -702,6 +707,8 @@ export async function runAutonomousMultiAgentPatrol(options?: {
   let changeAlertsDispatched = 0;
   let welcomeDispatched = 0;
   let chatRepliesDispatched = 0;
+  let industryActivated = 0;
+  let industryBlocked = 0;
   let skippedAlreadySent = 0;
   let skippedNoPhone = 0;
 
@@ -771,6 +778,20 @@ export async function runAutonomousMultiAgentPatrol(options?: {
         skippedNoPhone += 1;
       }
     }
+  }
+
+  // --- PILLAR 2b: Autonomous Industry (Bidang Usaha) Activation Agent ---
+  // Verified requests are activated by the agent itself; blocked ones are reported with reasons.
+  for (const change of unreadChanges) {
+    if (!getRequestedIndustryCode(change)) continue;
+    const result = await activateIndustryRequest({
+      changeId: change.id,
+      email: change.tenantEmail,
+      actor: AUTONOMOUS_INDUSTRY_ACTOR,
+      fetcher,
+    });
+    if (result.ok) industryActivated += 1;
+    else if (result.status !== 409 || !result.reasons.includes("already_activated")) industryBlocked += 1;
   }
 
   // --- PILLAR 3: Autonomous New Client Welcome & Rights Guide (Last 48h) ---
@@ -863,6 +884,8 @@ export async function runAutonomousMultiAgentPatrol(options?: {
     changeAlertsDispatched,
     welcomeDispatched,
     chatRepliesDispatched,
+    industryActivated,
+    industryBlocked,
     totalDispatched: dispatchedLogs.length + chatRepliesDispatched,
     sentApiCount: dispatchedLogs.filter((l) => l.deliveryStatus === "sent_api").length,
     queuedDeeplinkCount: dispatchedLogs.filter((l) => l.deliveryStatus === "queued_deeplink").length,
