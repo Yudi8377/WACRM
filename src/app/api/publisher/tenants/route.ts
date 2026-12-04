@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const tenants = await listRegisteredTenants(300);
+  const tenants = await listRegisteredTenants(1000);
   const now = Date.now();
   const summary = {
     total: tenants.length,

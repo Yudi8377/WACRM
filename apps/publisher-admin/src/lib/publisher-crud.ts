@@ -517,3 +517,59 @@ export function buildDefaultWebsiteLeads(): PublisherWebsiteLead[] {
     },
   ];
 }
+
+/**
+ * Removes live-registered tenants that no longer exist in the authoritative WACRM list,
+ * together with their licenses, invoices, tickets and deals. Unlike a manual delete this
+ * does NOT tombstone the email, so an account that registers again later can appear.
+ * Demo/seeded tenants (not from live sync) are never touched.
+ */
+export function pruneVanishedLiveTenantsInState(
+  state: PublisherEmsState,
+  liveEmails: Set<string>,
+): PublisherEmsState {
+  const vanished = state.tenants.filter((t) => {
+    const isLive = Boolean(t.syncedFromLive) || t.id.startsWith("ten-live-");
+    if (!isLive) return false;
+    const email = t.picEmail?.trim().toLowerCase() || "";
+    return !email || !liveEmails.has(email);
+  });
+  if (vanished.length === 0) return state;
+
+  const vanishedIds = new Set(vanished.map((t) => t.id));
+  const vanishedCompanies = new Set(
+    vanished.map((t) => t.companyName?.trim().toLowerCase()).filter(Boolean) as string[],
+  );
+  const vanishedDomains = new Set(
+    vanished
+      .map((t) => t.domain?.trim().toLowerCase())
+      .filter((d): d is string => Boolean(d) && d !== "wacrm-seven-dusky.vercel.app"),
+  );
+  const removedLicenseIds = new Set(
+    state.licenses
+      .filter(
+        (l) =>
+          vanishedIds.has(l.tenantId) ||
+          vanishedDomains.has(l.domain.trim().toLowerCase()) ||
+          vanishedCompanies.has(l.tenantName.trim().toLowerCase()),
+      )
+      .map((l) => l.id),
+  );
+
+  return {
+    ...state,
+    tenants: state.tenants.filter((t) => !vanishedIds.has(t.id)),
+    licenses: state.licenses.filter((l) => !removedLicenseIds.has(l.id)),
+    invoices: state.invoices.filter(
+      (i) =>
+        !vanishedIds.has(i.tenantId) &&
+        !(i.licenseId && removedLicenseIds.has(i.licenseId)) &&
+        !vanishedCompanies.has(i.tenantName.trim().toLowerCase()),
+    ),
+    tickets: state.tickets.filter(
+      (tk) =>
+        !vanishedIds.has(tk.tenantId) && !vanishedCompanies.has(tk.tenantName.trim().toLowerCase()),
+    ),
+    deals: state.deals.filter((d) => !vanishedCompanies.has(d.companyName.trim().toLowerCase())),
+  };
+}

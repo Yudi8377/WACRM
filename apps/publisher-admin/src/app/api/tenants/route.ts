@@ -9,6 +9,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const REMOTE_TENANT_LIMIT = 1000;
+
 export interface LiveRegisteredTenant {
   id: string;
   fullName: string;
@@ -127,6 +129,7 @@ export async function GET() {
   const cache = getLiveCache();
   let remoteReachable = false;
   let remoteError: string | null = null;
+  let remoteCount = 0;
   const clientUrl = getClientApiBaseUrl();
 
   try {
@@ -145,9 +148,13 @@ export async function GET() {
       const payload = (await res.json()) as { ok?: boolean; tenants?: LiveRegisteredTenant[] };
       if (Array.isArray(payload.tenants)) {
         remoteReachable = true;
+        // WACRM is the authority: replace, don't merge. Merging kept accounts that were
+        // deleted in WACRM (or on another instance) alive in this cache indefinitely.
+        cache.clear();
         for (const t of payload.tenants) {
           cache.set(t.email.toLowerCase(), t);
         }
+        remoteCount = payload.tenants.length;
       }
     } else {
       remoteError = `Remote HTTP ${res.status}`;
@@ -165,6 +172,9 @@ export async function GET() {
     remoteReachable,
     remoteUrl: clientUrl,
     remoteError,
+    // The list is complete only when WACRM answered below its page limit; clients must
+    // not prune tenants from a truncated list.
+    complete: remoteReachable && remoteCount < REMOTE_TENANT_LIMIT,
     syncedAt: new Date().toISOString(),
     count: tenants.length,
     tenants,

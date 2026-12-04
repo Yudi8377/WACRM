@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import {
   deleteLicenseInState,
-  deleteTenantInState,
+  deleteTenantInState, pruneVanishedLiveTenantsInState,
   purgeDemoSampleTenantsInState,
 } from "@/lib/publisher-crud";
 import {
@@ -1061,9 +1061,18 @@ export function PublisherEmsApp() {
           lastSyncedAt: payload.syncedAt ?? new Date().toISOString(),
         });
 
-        if (liveList.length > 0) {
+        const listIsComplete = (payload as { complete?: boolean }).complete === true;
+        if (liveList.length > 0 || listIsComplete) {
           let detectedDiffs: CustomerChangeLogRecord[] = [];
-          updateState((prev) => {
+          updateState((prevRaw) => {
+            // WACRM is authoritative: live-origin tenants missing from a complete list were
+            // deleted there, so drop them (and their licenses) instead of showing them forever.
+            const prev = listIsComplete
+              ? pruneVanishedLiveTenantsInState(
+                  prevRaw,
+                  new Set(liveList.map((r) => r.email.trim().toLowerCase())),
+                )
+              : prevRaw;
             const deletedIds = new Set(prev.deletedTenantIds ?? []);
             const deletedEmails = new Set(
               (prev.deletedTenantEmails ?? []).map((e) => e.toLowerCase()),
