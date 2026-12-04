@@ -3,6 +3,23 @@ import type { RegisteredTenantRecord } from "@/lib/publisher-sync";
 
 const FEDERATION_HEADER = "x-wacrm-federated";
 
+/**
+ * The federated backend sees only the edge worker's address, so every end user
+ * would share one rate-limit bucket. Forward the real client address instead.
+ */
+export function federatedClientIpHeaders(request: Request): Record<string, string> {
+  const candidates = [
+    request.headers.get("cf-connecting-ip"),
+    request.headers.get("x-forwarded-for")?.split(",")[0],
+    request.headers.get("x-real-ip"),
+  ];
+  for (const raw of candidates) {
+    const ip = raw?.trim();
+    if (ip && ip !== "unknown" && ip.length <= 64) return { "x-forwarded-for": ip };
+  }
+  return {};
+}
+
 export function isFederatedRequest(request: Request): boolean {
   return request.headers.get(FEDERATION_HEADER) === "1";
 }
@@ -58,6 +75,7 @@ export async function federateCommercialSignIn(
       headers: {
         "content-type": "application/json",
         [FEDERATION_HEADER]: "1",
+        ...federatedClientIpHeaders(request),
       },
       body: JSON.stringify({ email, password }),
       signal: controller.signal,
@@ -92,6 +110,7 @@ export async function federateCommercialSignIn(
         "content-type": "application/json",
         origin,
         [FEDERATION_HEADER]: "1",
+        ...federatedClientIpHeaders(request),
       },
       body: JSON.stringify({ email, password }),
       signal: controller.signal,
@@ -115,6 +134,7 @@ export async function federateCommercialSignIn(
         headers: {
           "content-type": "application/json",
           [FEDERATION_HEADER]: "1",
+          ...federatedClientIpHeaders(request),
         },
         body: JSON.stringify({
           fullName: displayName,
@@ -185,6 +205,7 @@ export async function federateApiRequest(
   const normalizedPath = pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`;
   const headers: Record<string, string> = {
     [FEDERATION_HEADER]: "1",
+    ...federatedClientIpHeaders(request),
   };
   if (method !== "GET") {
     headers["content-type"] = "application/json";
@@ -273,6 +294,7 @@ export async function federateTenantRegistration(
       headers: {
         "content-type": "application/json",
         [FEDERATION_HEADER]: "1",
+        ...federatedClientIpHeaders(request),
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -323,6 +345,7 @@ export async function federateForgotPassword(
       headers: {
         "content-type": "application/json",
         [FEDERATION_HEADER]: "1",
+        ...federatedClientIpHeaders(request),
       },
       body: JSON.stringify(payload),
       signal: controller.signal,

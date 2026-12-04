@@ -46,20 +46,13 @@ function buildSignedInResponse(
 
 export async function POST(request: Request) {
   const ip = getClientIpFromRequest(request);
-  const rate = checkRateLimit(`commercial_signin:${ip}`, 20, 10 * 60 * 1000);
-  if (!rate.allowed) {
+  // Per-IP ceiling is generous because many legitimate users share one NAT/carrier IP.
+  // Password guessing is limited per account+IP and per account (lockout below).
+  const ipRate = checkRateLimit(`commercial_signin_ip:${ip}`, 100, 10 * 60 * 1000);
+  if (!ipRate.allowed) {
     return NextResponse.json(
-      {
-        ok: false,
-        error: `Terlalu banyak percobaan masuk. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,
-      },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(rate.retryAfterSeconds),
-          "Cache-Control": "no-store",
-        },
-      },
+      { ok: false, error: `Terlalu banyak percobaan masuk. Coba lagi dalam ${ipRate.retryAfterSeconds} detik.` },
+      { status: 429, headers: { "Retry-After": String(ipRate.retryAfterSeconds), "Cache-Control": "no-store" } },
     );
   }
 
@@ -77,6 +70,14 @@ export async function POST(request: Request) {
   }
 
   const normalizedEmail = parsed.data.email.trim().toLowerCase();
+
+  const accountRate = checkRateLimit(`commercial_signin_acct:${ip}:${normalizedEmail}`, 15, 10 * 60 * 1000);
+  if (!accountRate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Terlalu banyak percobaan masuk untuk akun ini. Coba lagi dalam ${accountRate.retryAfterSeconds} detik.` },
+      { status: 429, headers: { "Retry-After": String(accountRate.retryAfterSeconds), "Cache-Control": "no-store" } },
+    );
+  }
 
   // Distributed per-account brute-force lockout (blocks credential stuffing across rotating IPs)
   const lockout = checkAccountBruteForceLockout(normalizedEmail);
