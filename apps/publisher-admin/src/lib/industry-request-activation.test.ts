@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activateIndustryRequest, INDUSTRY_CHANGE_RULE } from "@/lib/industry-request-activation";
+import { activateIndustryRequest, INDUSTRY_CHANGE_RULE, INDUSTRY_MSG_ADMIN, INDUSTRY_MSG_SUBSCRIPTION } from "@/lib/industry-request-activation";
 
 const email = "klien@example.id";
 const change = {
@@ -41,14 +41,25 @@ describe("activateIndustryRequest", () => {
     const res = await activateIndustryRequest({ changeId: "chg-9", email, actor: "AI Agent", fetcher: fakeFetch({ profile: { ...profile, licenseKey: "KEY-2" } }) });
     expect(res.ok).toBe(false);
     if (!res.ok) {
+      expect(res.outcome).toBe("needs_admin");
+      expect(res.message).toBe(INDUSTRY_MSG_ADMIN);
       expect(res.reasons).toContain("license_key_differs_from_pack");
-      expect(res.error).toContain("license_key_differs_from_pack");
     }
   });
 
   it("blocks when the license is not active", async () => {
     const res = await activateIndustryRequest({ changeId: "chg-9", email, actor: "AI Agent", fetcher: fakeFetch({ profile: { ...profile, licenseStatus: "free_umkm" } }) });
+    expect(!res.ok && res.outcome).toBe("needs_subscription");
+    expect(!res.ok && res.message).toBe(INDUSTRY_MSG_SUBSCRIPTION);
     expect(!res.ok && res.reasons).toEqual(["license_not_active:free_umkm"]);
+  });
+
+  it("the trial account from the report gets one subscription message, never a raw reason list", async () => {
+    const trialProfile = { ...profile, licenseStatus: "trial", licenseKey: null };
+    const res = await activateIndustryRequest({ changeId: "chg-9", email, actor: "AI Agent", fetcher: fakeFetch({ profile: trialProfile, pack: null }) });
+    expect(!res.ok && res.outcome).toBe("needs_subscription");
+    expect(!res.ok && res.message).toBe(INDUSTRY_MSG_SUBSCRIPTION);
+    expect(!res.ok && res.message).not.toMatch(/license_|no_existing_pack|;/);
   });
 
   it("does not enforce the 3-per-month rule yet, but the rule is defined", () => {

@@ -17,10 +17,11 @@ export async function POST(request: Request) {
     actor: "Publisher HQ (admin)",
   });
   if (!result.ok) {
-    return NextResponse.json({ ok: false, error: result.error, reasons: result.reasons }, { status: result.status });
+    return NextResponse.json({ ok: false, outcome: result.outcome, error: result.message }, { status: result.status });
   }
   return NextResponse.json({
     ok: true,
+    outcome: result.outcome,
     code: result.code,
     message: result.message,
     usedInWindow: result.usedInWindow,

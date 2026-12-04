@@ -291,6 +291,18 @@ export async function POST(request: Request) {
     if (!sub) return NextResponse.json({ ok: false, error: "Kode sub-bidang usaha tidak valid." }, { status: 400 });
     const tenant = await findRegisteredTenantByEmail(targetEmail);
     if (!tenant) return NextResponse.json({ ok: false, error: "Akun usaha tidak ditemukan." }, { status: 404 });
+    // Sector changes are activated only for a paid, active license. Tell the customer now
+    // instead of recording a request that can never be activated.
+    if (tenant.licenseStatus !== "active" || !tenant.licenseKey) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "SUBSCRIPTION_REQUIRED",
+          error: "Perubahan bidang usaha hanya dapat diaktifkan pada paket berbayar yang aktif. Akun ini belum memiliki lisensi berbayar aktif. Silakan berlangganan Growth Pro, Enterprise AI, atau Sovereign Corporate.",
+        },
+        { status: 402, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     try {
       const quota = await recordIndustryRequestWithQuota({
         tenantEmail: tenant.email,

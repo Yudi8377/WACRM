@@ -29,7 +29,13 @@ describe("industry request activation", () => {
   });
   it("does not write when the active license does not match", async () => {
     const fetcher = vi.fn(async (url: string) => { const path = new URL(url).pathname; return Response.json(path.endsWith("tenant-changes") ? { changes: [change] } : path.endsWith("profile-sync") ? { profile: { ...profile, licenseKey: "different" } } : { provisionedPack: prior }); });
-    vi.stubGlobal("fetch", fetcher); expect((await POST(request())).status).toBe(409); expect(fetcher).toHaveBeenCalledTimes(3);
+    vi.stubGlobal("fetch", fetcher); const res = await POST(request()); expect(res.status).toBe(409);
+    // Three reads, then exactly one readable decision written back to WACRM (no raw reasons).
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    const patch = fetcher.mock.calls.at(-1) as unknown as [string, RequestInit];
+    expect(patch[1].method).toBe("PATCH");
+    expect(JSON.parse(String(patch[1].body)).reviewerNote).toMatch(/^Lisensi akun tidak sesuai/);
+    expect((await res.json()).error).not.toMatch(/license_|;/);
   });
   it("never marks the log if the persisted pack cannot be verified", async () => {
     const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {

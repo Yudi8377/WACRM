@@ -470,6 +470,7 @@ export interface IndustryRequestStatus {
     id: string;
     requestedLabel: string;
     reviewStatus: TenantChangeReviewStatus;
+    reviewerNote: string | null;
     createdAt: string;
     isPending: boolean;
   } | null;
@@ -498,6 +499,7 @@ export async function getIndustryRequestStatus(tenantEmail: string): Promise<Ind
       id: newest.id,
       requestedLabel: tagline.slice(INDUSTRY_REQUEST_MARKER.length).trim(),
       reviewStatus: newest.reviewStatus,
+      reviewerNote: newest.reviewerNote ?? null,
       createdAt: newest.createdAt,
       isPending: newest.reviewStatus !== "synced_to_crm",
     };

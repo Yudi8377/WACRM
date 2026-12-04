@@ -149,7 +149,7 @@ export function SettingsView({
   });
   const [submittingIndustryReq, setSubmittingIndustryReq] = useState(false);
   const [industryReqStatus, setIndustryReqStatus] = useState<{
-    latest: { requestedLabel: string; isPending: boolean; createdAt: string } | null;
+    latest: { requestedLabel: string; reviewStatus?: string; reviewerNote?: string | null; isPending: boolean; createdAt: string } | null;
     used: number;
     limit: number;
     windowDays: number;
@@ -955,7 +955,11 @@ export function SettingsView({
                   </select>
                 </label>
                 <div className="sm:col-span-2 space-y-2">
-                  {industryReqStatus?.latest?.isPending ? (
+                  {industryReqStatus?.latest?.reviewStatus === "flagged" && industryReqStatus.latest.reviewerNote ? (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-[11px] font-semibold text-rose-900">
+                      {industryReqStatus.latest.reviewerNote}
+                    </div>
+                  ) : industryReqStatus?.latest?.isPending ? (
                     <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11px] font-semibold text-amber-900">
                       Pengajuan <span className="font-extrabold">{industryReqStatus.latest.requestedLabel}</span> sedang ditinjau Publisher HQ. Bidang usaha di bawah ini belum berubah sampai HQ memverifikasi dan mengaktifkannya; setelah itu WACRM diperbarui otomatis.
                     </div>

@@ -16,9 +16,24 @@ export const INDUSTRY_CHANGE_RULE = { maxPerWindow: 3, windowDays: 30, enforced:
 
 export const AUTONOMOUS_INDUSTRY_ACTOR = "AI Agent Publisher HQ (otonom)";
 
+/** One outcome per request. Customers and admins see only `message`; raw reasons stay in logs. */
+export type IndustryActivationOutcome =
+  | "activated"
+  | "needs_subscription"
+  | "needs_admin"
+  | "superseded"
+  | "already_activated"
+  | "not_found"
+  | "unavailable";
+
+export const INDUSTRY_MSG_SUBSCRIPTION =
+  "Perubahan bidang usaha hanya dapat diaktifkan pada paket berbayar yang aktif. Akun ini belum memiliki lisensi berbayar aktif. Silakan berlangganan Growth Pro, Enterprise AI, atau Sovereign Corporate.";
+export const INDUSTRY_MSG_ADMIN =
+  "Lisensi akun tidak sesuai dengan paket yang tercatat. Publisher HQ perlu memeriksa sebelum bidang usaha diaktifkan.";
+
 export type IndustryActivationResult =
-  | { ok: true; code: string; message: string; reasons: []; usedInWindow: number }
-  | { ok: false; status: number; error: string; reasons: string[]; usedInWindow: number };
+  | { ok: true; outcome: "activated"; code: string; message: string; reasons: []; usedInWindow: number }
+  | { ok: false; outcome: IndustryActivationOutcome; status: number; message: string; reasons: string[]; usedInWindow: number };
 
 interface WacrmProfile {
   id?: string;
@@ -48,7 +63,7 @@ function getSecret(): string | null {
  * id), so the new record always uses the WACRM registration id.
  * Every blocking condition is returned as an explicit reason instead of one generic message.
  */
-export async function activateIndustryRequest(input: {
+async function attemptActivation(input: {
   changeId: string;
   email: string;
   actor: string;
@@ -58,11 +73,11 @@ export async function activateIndustryRequest(input: {
   const email = input.email.trim().toLowerCase();
   const secret = getSecret();
   if (!secret) {
-    return { ok: false, status: 503, error: "Sinkronisasi Publisher belum dikonfigurasi.", reasons: ["sync_secret_missing"], usedInWindow: 0 };
+    return { ok: false, status: 503, outcome: "unavailable", message: "Sinkronisasi Publisher belum dikonfigurasi.", reasons: ["sync_secret_missing"], usedInWindow: 0 };
   }
   const base = getWacrmBase();
   if (!base.startsWith("https://")) {
-    return { ok: false, status: 503, error: "Alamat backend tidak valid.", reasons: ["backend_url_invalid"], usedInWindow: 0 };
+    return { ok: false, status: 503, outcome: "unavailable", message: "Alamat backend tidak valid.", reasons: ["backend_url_invalid"], usedInWindow: 0 };
   }
   const headers = { "x-publisher-sync-secret": secret, "content-type": "application/json" };
 
@@ -86,17 +101,17 @@ export async function activateIndustryRequest(input: {
 
     const reasons: string[] = [];
     if (!change || !sub) {
-      return fail(404, "Pengajuan bidang usaha tidak ditemukan atau kodenya tidak valid.", ["request_not_found_or_invalid_code"], usedInWindow);
+      return fail(404, "Pengajuan bidang usaha tidak ditemukan atau kodenya tidak valid.", "not_found", ["request_not_found_or_invalid_code"], usedInWindow);
     }
     if (change.reviewStatus === "synced_to_crm") {
-      return fail(409, "Pengajuan ini sudah pernah diaktifkan.", ["already_activated"], usedInWindow);
+      return fail(409, "Pengajuan ini sudah pernah diaktifkan.", "already_activated", ["already_activated"], usedInWindow);
     }
     const newer = changes.some((item) => item.id !== change.id && item.createdAt > change.createdAt && !!getRequestedIndustryCode(item));
     if (newer) {
-      return fail(409, "Ada pengajuan bidang usaha yang lebih baru. Tinjau pengajuan terbaru.", ["superseded_by_newer_request"], usedInWindow);
+      return fail(409, "Ada pengajuan bidang usaha yang lebih baru. Pengajuan ini digantikan oleh pengajuan terbaru.", "superseded", ["superseded_by_newer_request"], usedInWindow);
     }
     if (INDUSTRY_CHANGE_RULE.enforced && usedInWindow >= INDUSTRY_CHANGE_RULE.maxPerWindow) {
-      return fail(429, `Batas perubahan bidang usaha tercapai (${INDUSTRY_CHANGE_RULE.maxPerWindow} kali dalam ${INDUSTRY_CHANGE_RULE.windowDays} hari).`, ["monthly_limit_reached"], usedInWindow);
+      return fail(429, `Batas perubahan bidang usaha tercapai (${INDUSTRY_CHANGE_RULE.maxPerWindow} kali dalam ${INDUSTRY_CHANGE_RULE.windowDays} hari).`, "needs_admin", ["monthly_limit_reached"], usedInWindow);
     }
 
     const profile = (profileData.profile ?? null) as WacrmProfile | null;
@@ -112,11 +127,14 @@ export async function activateIndustryRequest(input: {
     if (prior && prior.tenantEmail && prior.tenantEmail.toLowerCase() !== email) reasons.push("pack_email_differs");
 
     if (reasons.length > 0 || !prior || !profile?.id || !profile.licenseKey || !profile.editionId) {
-      return fail(409, `Aktivasi ditolak: ${reasons.join("; ") || "data profil atau provisioning tidak lengkap"}.`, reasons, usedInWindow);
+      const adminReasons = reasons.filter((r) => ADMIN_REASON.test(r));
+      return adminReasons.length > 0
+        ? fail(409, INDUSTRY_MSG_ADMIN, "needs_admin", reasons, usedInWindow)
+        : fail(409, INDUSTRY_MSG_SUBSCRIPTION, "needs_subscription", reasons, usedInWindow);
     }
 
     const template = PUBLISHER_INDUSTRY_TEMPLATES.find((item) => item.code === sub.parentTemplateCode && item.modelId === sub.parentModelId);
-    if (!template) return fail(400, "Template resmi tidak ditemukan.", ["template_not_found"], usedInWindow);
+    if (!template) return fail(400, "Template resmi tidak ditemukan.", "needs_admin", ["template_not_found"], usedInWindow);
 
     const built = buildProvisionRecordForTenant({
       tenant: { id: profile.id, companyName: profile.businessName || prior.companyName || email, picEmail: email },
@@ -127,7 +145,7 @@ export async function activateIndustryRequest(input: {
       licenseKey: profile.licenseKey,
       provisionedBy: input.actor,
     });
-    if (!built.ok) return fail(400, built.error, ["record_build_failed"], usedInWindow);
+    if (!built.ok) return fail(400, "Paket bidang usaha tidak dapat dibuat. Publisher HQ perlu memeriksa.", "needs_admin", ["record_build_failed", built.error], usedInWindow);
 
     const record = { ...built.record, id: `request-${change.id}`, provisionedAt: new Date().toISOString() };
     const applied = await fetcher(`${base}/api/publisher/industry-requests/apply`, {
@@ -138,22 +156,81 @@ export async function activateIndustryRequest(input: {
     });
     const reply = (await applied.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     if (!applied.ok || !reply?.ok) {
-      return fail(applied.status === 409 ? 409 : 503, reply?.error || "Aktivasi belum terkonfirmasi.", ["wacrm_apply_rejected"], usedInWindow);
+      return fail(applied.status === 409 ? 409 : 503, applied.status === 409 ? INDUSTRY_MSG_ADMIN : "Aktivasi belum terkonfirmasi. Coba lagi.", applied.status === 409 ? "needs_admin" : "unavailable", ["wacrm_apply_rejected", reply?.error ?? ""], usedInWindow);
     }
     return {
       ok: true,
+      outcome: "activated",
       code: sub.code,
-      message: `Bidang usaha [${sub.code}] ${sub.name} diaktifkan dan tersimpan di WACRM oleh ${input.actor}.`,
+      message: `Bidang usaha [${sub.code}] ${sub.name} diaktifkan dan tersimpan di WACRM.`,
       reasons: [],
       usedInWindow: usedInWindow + 1,
     };
   } catch {
-    return fail(503, "Aktivasi belum terkonfirmasi. Periksa koneksi lalu coba lagi.", ["network_or_backend_error"], 0);
+    return fail(503, "Aktivasi belum terkonfirmasi. Periksa koneksi lalu coba lagi.", "unavailable", ["network_or_backend_error"], 0);
   }
 }
 
-function fail(status: number, error: string, reasons: string[], usedInWindow: number): IndustryActivationResult {
-  return { ok: false, status, error, reasons, usedInWindow };
+const ADMIN_REASON = /^(license_key_differs_from_pack|edition_differs|pack_email_differs|profile_not_found|template_not_found|record_build_failed|wacrm_apply_rejected)/;
+
+/**
+ * Public entry point used by the manual button, the webhook and the patrol.
+ * Every blocking decision is written back to WACRM as one readable note.
+ */
+export async function activateIndustryRequest(input: {
+  changeId: string;
+  email: string;
+  actor: string;
+  fetcher?: typeof fetch;
+}): Promise<IndustryActivationResult> {
+  const result = await attemptActivation(input);
+  if (!result.ok && (result.outcome === "needs_subscription" || result.outcome === "needs_admin")) {
+    await recordIndustryDecisionOnWacrm({
+      changeId: input.changeId,
+      outcome: result.outcome,
+      message: result.message,
+      actor: input.actor,
+      fetcher: input.fetcher,
+    });
+  }
+  return result;
+}
+
+function fail(
+  status: number,
+  message: string,
+  outcome: IndustryActivationOutcome,
+  reasons: string[],
+  usedInWindow: number,
+): IndustryActivationResult {
+  return { ok: false, outcome, status, message, reasons, usedInWindow };
+}
+
+/**
+ * Writes the single customer-facing decision back to WACRM so the customer sees the same
+ * message that Publisher HQ logs (instead of a pending "sedang ditinjau" banner).
+ */
+export async function recordIndustryDecisionOnWacrm(input: {
+  changeId: string;
+  outcome: IndustryActivationOutcome;
+  message: string;
+  actor: string;
+  fetcher?: typeof fetch;
+}): Promise<boolean> {
+  const secret = getSecret();
+  if (!secret) return false;
+  const fetcher = input.fetcher ?? fetch;
+  try {
+    const res = await fetcher(`${getWacrmBase()}/api/publisher/tenant-changes`, {
+      method: "PATCH",
+      headers: { "x-publisher-sync-secret": secret, "content-type": "application/json" },
+      body: JSON.stringify({ id: input.changeId, reviewStatus: "flagged", reviewedBy: input.actor, reviewerNote: input.message.slice(0, 320) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 function countRecentSyncedRequests(changes: CustomerChangeLogRecord[], email: string): number {
