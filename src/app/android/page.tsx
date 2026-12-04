@@ -35,6 +35,7 @@ export default function AndroidPage() {
   useEffect(() => {
     const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
     if (/WhatsApp|FBAN|FBAV|Instagram|Line\/|TikTok|wv\)/i.test(ua) && !/WACRM-Android/i.test(ua)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time browser-only user-agent check after mount (navigator is unavailable during SSR)
       setIsInAppBrowser(true);
     }
     fetch("/api/download/android-apk?check=1", { cache: "no-store" })

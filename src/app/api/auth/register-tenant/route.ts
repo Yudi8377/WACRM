@@ -11,7 +11,6 @@ import {
 import { isDatabaseConfigured } from "@/lib/db";
 import {
   ENTERPRISE_TRIAL_DAYS,
-  findRegisteredTenantByEmail,
   getPublisherSyncSecret,
   GROWTH_PRO_TRIAL_DAYS,
   mapBusinessModelToVillageSector,

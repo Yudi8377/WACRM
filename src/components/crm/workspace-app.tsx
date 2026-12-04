@@ -325,7 +325,7 @@ export function WorkspaceApp({
     [
       adapter.tenantId,
       activeAccountEmail,
-      resolvedEntitlement.activeLicense?.licenseKey,
+      resolvedEntitlement.activeLicense,
       commercialUser,
       onCommercialSessionUpdate,
     ],
@@ -334,6 +334,7 @@ export function WorkspaceApp({
   // ALWAYS auto-pull Publisher HQ post-payment provisioning & cloud profile on BOTH Android & Desktop
   // (never blocked by local `starter` state!), on mount, focus, visibility return, and every 30s.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- subscribes to server state (mount, focus, visibility, interval); updates arrive asynchronously
     void pullCloudStateFromServer(false);
     if (typeof window === "undefined") return;
     const onFocus = () => void pullCloudStateFromServer(false);
@@ -403,19 +404,15 @@ export function WorkspaceApp({
     };
   }, [businessContext, showAllModules]);
 
-  // If business context hides the currently selected tab while in Focus Mode, navigate safely
-  useEffect(() => {
-    if (showAllModules || businessContext.adaptationLocked) return;
-    if (businessContext.nav.hiddenTabs.includes(tab)) {
-      setTab(adaptedNavItems.core[0]?.id ?? "inbox");
-    }
-  }, [
-    businessContext.adaptationLocked,
-    businessContext.nav.hiddenTabs,
-    showAllModules,
-    tab,
-    adaptedNavItems.core,
-  ]);
+  // If business context hides the currently selected tab while in Focus Mode, navigate safely.
+  // Adjusting state during render (not in an effect): the fallback tab is never hidden, so this settles in one pass.
+  if (
+    !showAllModules &&
+    !businessContext.adaptationLocked &&
+    businessContext.nav.hiddenTabs.includes(tab)
+  ) {
+    setTab(adaptedNavItems.core[0]?.id ?? "inbox");
+  }
 
   useEffect(() => {
     // Scrub legacy unscoped v4 license/edition keys so old Sovereign/Enterprise keys
@@ -547,6 +544,7 @@ export function WorkspaceApp({
       pack: provisionedPack,
     });
     if (synced.changed) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- subscribes to server state (mount, focus, visibility, interval); updates arrive asynchronously
       setStoreProfile(synced.updatedStoreProfile);
       setBlueprintRevision((r) => r + 1);
       const ver = synced.syncRecord?.blueprintVersion ?? 1;
@@ -626,6 +624,7 @@ export function WorkspaceApp({
       active = false;
       clearInterval(interval);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- scrub runs once per adapter by design; commercial profile fields are an intentional mount-time snapshot
   }, [adapter]);
 
   function handleSaveStoreProfile(next: StoreBusinessProfile) {

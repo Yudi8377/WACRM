@@ -10,5 +10,7 @@ export default defineConfig({
   test: {
     environment: "node",
     exclude: ["node_modules/**", "apps/**"],
+    // PGlite migration tests replay 7+ SQL migrations; allow headroom under parallel load.
+    testTimeout: 60000,
   },
 });

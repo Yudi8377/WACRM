@@ -59,6 +59,7 @@ export default function SignInPage() {
     if (typeof window !== "undefined") {
       const qEmail = new URLSearchParams(window.location.search).get("email")?.trim();
       if (qEmail) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time prefill from the URL query after mount; avoids an SSR hydration mismatch
         setEmail(qEmail);
         setForgotEmail(qEmail);
       }

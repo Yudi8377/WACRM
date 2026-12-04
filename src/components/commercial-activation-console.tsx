@@ -77,6 +77,7 @@ export function CommercialActivationConsole() {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- value is set after an awaited config fetch, not synchronously in the effect
     void loadConfig();
   }, []);
 

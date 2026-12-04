@@ -164,7 +164,7 @@ export function MasterDataView({
     [effectiveStore, editionId, provisionedPack],
   );
   const md = businessContext.masterData;
-  const [subTab, setSubTab] = useState<MasterSubTab>("products");
+  const [subTabState, setSubTab] = useState<MasterSubTab>("products");
   const [showPrintStudio, setShowPrintStudio] = useState(false);
   const [printScope, setPrintScope] = useState<MasterDataPrintScope>("products");
   const [productLayout, setProductLayout] = useState<"cards" | "table">("cards");
@@ -194,6 +194,7 @@ export function MasterDataView({
           ? provisionedPack.customCouriers
           : loaded.couriers,
       };
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reloads tenant-scoped local storage when the pack or blueprint revision changes (external store sync)
       setLocalMaster(merged);
     } else {
       setLocalMaster(loaded);
@@ -209,11 +210,8 @@ export function MasterDataView({
 
   const showCouriersTab = md.showCouriersTab || localMaster.couriers.length > 0;
 
-  useEffect(() => {
-    if (subTab === "couriers" && !showCouriersTab) {
-      setSubTab("products");
-    }
-  }, [subTab, showCouriersTab]);
+  // The couriers tab is only valid while it is shown (derived, no effect).
+  const subTab: MasterSubTab = subTabState === "couriers" && !showCouriersTab ? "products" : subTabState;
 
   function handleSyncSectorPreset() {
     const next = applyBusinessModelPresetToMasterData(

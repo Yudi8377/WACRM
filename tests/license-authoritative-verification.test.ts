@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ session: null as null | { email: string; tenantId: string }, tenant: null as any, pack: null as any }));
+const state = vi.hoisted(() => ({
+  session: null as null | { email: string; tenantId: string },
+  tenant: null as Record<string, unknown> | null,
+  pack: null as Record<string, unknown> | null,
+}));
 vi.mock("@/lib/db", () => ({ isDatabaseConfigured: () => true }));
 vi.mock("@/lib/data-security", () => ({ getCommercialSessionFromRequest: () => state.session }));
 vi.mock("@/lib/publisher-sync", () => ({ findRegisteredTenantByEmail: async () => state.tenant }));

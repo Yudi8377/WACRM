@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookOpenCheck,
   Briefcase,
@@ -129,21 +129,22 @@ export function VerticalOperationsView({
   const svcUi = sectorProfile.serviceTab;
   const mediaUi = sectorProfile.mediaTab;
 
-  const [subTab, setSubTab] = useState<SubTab>(sectorProfile.defaultSubTab);
+  const [subTabState, setSubTab] = useState<SubTab>(sectorProfile.defaultSubTab);
+  // A tab that the current sector does not expose falls back to the sector default (derived, no effect).
+  const subTab: SubTab = sectorProfile.visibleTabs.includes(subTabState)
+    ? subTabState
+    : sectorProfile.defaultSubTab;
   const [opsState, setOpsState] = useState<VerticalOperationsState>(() =>
     loadVerticalOperationsState(tenantId),
   );
+  const [opsTenantId, setOpsTenantId] = useState(tenantId);
   const [toast, setToast] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Reload operations state when the tenant changes (adjusting state during render, not in an effect).
+  if (opsTenantId !== tenantId) {
+    setOpsTenantId(tenantId);
     setOpsState(loadVerticalOperationsState(tenantId));
-  }, [tenantId]);
-
-  useEffect(() => {
-    setSubTab((current) =>
-      sectorProfile.visibleTabs.includes(current) ? current : sectorProfile.defaultSubTab,
-    );
-  }, [sectorProfile.modelId, sectorProfile.defaultSubTab, sectorProfile.visibleTabs]);
+  }
 
   const showToast = (msg: string) => {
     setToast(msg);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ backend: "https://backend.example" }));
+vi.hoisted(() => ({ backend: "https://backend.example" }));
 vi.mock("@/lib/db", () => ({ isDatabaseConfigured: () => false }));
 vi.mock("@/lib/publisher-sync", async (importOriginal) => { const original = await importOriginal<typeof import("@/lib/publisher-sync")>(); return { ...original, authenticateRegisteredTenant: vi.fn().mockResolvedValue({ ok: false, error: "belum terdaftar" }) }; });
 // Federation is tested separately in real server runtime; here ensure the edge

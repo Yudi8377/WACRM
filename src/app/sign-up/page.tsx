@@ -88,6 +88,7 @@ export default function SignUpPage() {
       const qEd = params.get("edition")?.trim().toLowerCase() || "";
       const qModel = params.get("model")?.trim() as BusinessModelId | undefined;
       const qSub = params.get("sub")?.trim() || "";
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time prefill from the URL query after mount; avoids an SSR hydration mismatch
       if (qEmail) setEmail(qEmail);
       if (qName) setName(qName);
       if (qBiz) setBusinessName(qBiz);

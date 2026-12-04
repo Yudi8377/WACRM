@@ -553,6 +553,8 @@ export function buildSeedFifoBatches(products: ErpProductRecord[]): FifoBatchRec
   return list;
 }
 
+// _products is accepted for caller API compatibility; batches are read from tenant-scoped storage.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function loadFifoBatches(tenantId: string, _products?: ErpProductRecord[]): FifoBatchRecord[] {
   if (typeof window !== "undefined") {
     try {

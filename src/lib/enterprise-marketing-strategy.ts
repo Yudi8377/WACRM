@@ -472,6 +472,7 @@ export function buildEnterpriseMarketingBlueprint(params: {
 const MARKETING_INITIATIVES_KEY_PREFIX = "wacrm_sovereign_mkt_initiatives_v53_";
 
 export function getDefaultMarketingInitiatives(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for caller API compatibility
   _blueprint?: EnterpriseMarketingBlueprint,
 ): MarketingCampaignInitiative[] {
   return [];
@@ -479,6 +480,7 @@ export function getDefaultMarketingInitiatives(
 
 export function loadMarketingInitiatives(
   tenantId: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for caller API compatibility
   _fallbackBlueprint?: EnterpriseMarketingBlueprint,
 ): MarketingCampaignInitiative[] {
   if (typeof window === "undefined") return [];

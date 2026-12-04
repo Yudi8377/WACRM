@@ -168,6 +168,7 @@ export function SettingsView({
     }
   };
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- value is set after an awaited fetch, not synchronously in the effect
     void loadIndustryReqStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [industryStatusEmail]);
@@ -177,18 +178,21 @@ export function SettingsView({
   const officialPackKey = provisionedPack
     ? `${provisionedPack.id}|${provisionedPack.modelId}|${provisionedPack.subSectorCode ?? ""}|${provisionedPack.provisionedAt}`
     : "";
-  useEffect(() => {
-    if (!provisionedPack) return;
-    setBusinessModel(provisionedPack.modelId);
-    setBusinessSector(mapBusinessModelToVillageSector(provisionedPack.modelId, provisionedPack.subSectorCode));
-    setRequestedGroupModel(provisionedPack.modelId);
-    setRequestedSubSectorCode(
-      provisionedPack.subSectorCode ??
-        getSubSectorsByModelId(provisionedPack.modelId)[0]?.code ??
-        "",
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [officialPackKey]);
+  // Adopt the official pack whenever its identity changes (adjusting state during render, not in an effect).
+  const [adoptedPackKey, setAdoptedPackKey] = useState("");
+  if (officialPackKey !== adoptedPackKey) {
+    setAdoptedPackKey(officialPackKey);
+    if (provisionedPack) {
+      setBusinessModel(provisionedPack.modelId);
+      setBusinessSector(mapBusinessModelToVillageSector(provisionedPack.modelId, provisionedPack.subSectorCode));
+      setRequestedGroupModel(provisionedPack.modelId);
+      setRequestedSubSectorCode(
+        provisionedPack.subSectorCode ??
+          getSubSectorsByModelId(provisionedPack.modelId)[0]?.code ??
+          "",
+      );
+    }
+  }
   const [taxId, setTaxId] = useState(storeProfile.taxId);
   const [defaultCourier, setDefaultCourier] = useState(storeProfile.defaultCourier);
   const [invoiceFooter, setInvoiceFooter] = useState(storeProfile.invoiceFooter);
