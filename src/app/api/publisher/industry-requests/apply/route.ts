@@ -4,6 +4,7 @@ import { getDbPool, isDatabaseConfigured } from "@/lib/db";
 import { verifyPublisherSyncSecret } from "@/lib/publisher-sync";
 import { ProvisionPayloadSchema } from "@/lib/industry-provision-schema";
 import { getSubSectorByCode } from "@/lib/industry-subsectors";
+import { mapBusinessModelToVillageSector } from "@/lib/village-sector-map";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,6 +53,15 @@ export async function POST(request: Request) {
       const verify = await client.query("SELECT id, payload_json FROM publisher_industry_provisions WHERE lower(tenant_email) = $1 ORDER BY updated_at DESC, id DESC LIMIT 1", [email]);
       if (verify.rows[0]?.id !== normalized.id || verify.rows[0]?.payload_json?.subSectorCode !== sub.code) throw new Conflict("Provisioning belum dapat diverifikasi.");
     } else if (prior.subSectorCode !== sub.code) throw new Conflict("Provisioning sebelumnya tidak cocok.");
+    // The activated sub-sector is the tenant's official business sector too. Persist it in the
+    // same transaction so the profile the customer reloads (and HQ master data) match the pack.
+    const profileUpdate = await client.query(
+      `UPDATE publisher_tenant_registrations
+         SET business_model = $2, business_sector = $3, business_sub_sector_code = $4, business_sub_sector_name = $5, updated_at = now()
+       WHERE id = $1`,
+      [tenant.id, sub.parentModelId, mapBusinessModelToVillageSector(sub.parentModelId, sub.code), sub.code, sub.name],
+    );
+    if (profileUpdate.rowCount !== 1) throw new Conflict("Profil usaha tidak dapat diperbarui. Aktivasi dibatalkan.");
     await client.query("UPDATE publisher_tenant_change_logs SET review_status='synced_to_crm', reviewed_by='Publisher HQ', reviewed_at=clock_timestamp(), reviewer_note=$2 WHERE id=$1", [changeId, `Aktivasi ${sub.code} tersimpan dan terverifikasi di WACRM.`]);
     await client.query("COMMIT");
     return NextResponse.json({ ok: true, code: sub.code }, { headers: { "Cache-Control": "no-store" } });

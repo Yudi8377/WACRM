@@ -63,6 +63,7 @@ import {
 } from "@/lib/usage-telemetry";
 import { playWarmActivationChime, primeMobileSpeechEngine } from "@/lib/warm-voice";
 import { loadStoreProfile, saveStoreProfile } from "@/lib/store-profile";
+import { mapBusinessModelToVillageSector } from "@/lib/village-sector-map";
 import {
   loadProvisionedIndustryPack,
   resolveBusinessContext,
@@ -216,6 +217,21 @@ export function WorkspaceApp({
           if (data?.provisionedPack) {
             const incoming = data.provisionedPack;
             saveProvisionedIndustryPack(adapter.tenantId, incoming);
+            // The activated pack is the official sector: keep the displayed profile in line with it,
+            // otherwise the "Sektor Usaha" and sub-sector fields keep showing the old value.
+            const packSector = mapBusinessModelToVillageSector(incoming.modelId, incoming.subSectorCode);
+            setStoreProfile((prev) => {
+              const next: StoreBusinessProfile = {
+                ...prev,
+                businessSector: packSector,
+                businessModel: incoming.modelId,
+                businessSubSectorCode: incoming.subSectorCode ?? prev.businessSubSectorCode,
+                businessSubSectorName: incoming.subSectorName ?? prev.businessSubSectorName,
+              };
+              if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
+              saveStoreProfile(adapter.tenantId, next);
+              return next;
+            });
             setProvisionedPack((prev) => {
               const prevSig = prev ? `${prev.id}|${prev.subSectorCode ?? ""}|v${prev.blueprintVersion ?? 1}|${prev.provisionedAt}` : "";
               const nextSig = `${incoming.id}|${incoming.subSectorCode ?? ""}|v${incoming.blueprintVersion ?? 1}|${incoming.provisionedAt}`;
@@ -264,6 +280,10 @@ export function WorkspaceApp({
                 provinsi?: string;
                 npwp?: string;
                 tagline?: string;
+                businessSector?: string;
+                businessModel?: string;
+                businessSubSectorCode?: string;
+                businessSubSectorName?: string;
               } | null;
             };
             const p = profData?.profile;
@@ -282,6 +302,10 @@ export function WorkspaceApp({
                   provinsi: p.provinsi || prev.provinsi,
                   taxId: p.npwp || prev.taxId,
                   businessTagline: p.tagline || prev.businessTagline,
+                  businessSector: (p.businessSector as StoreBusinessProfile["businessSector"]) || prev.businessSector,
+                  businessModel: (p.businessModel as StoreBusinessProfile["businessModel"]) || prev.businessModel,
+                  businessSubSectorCode: p.businessSubSectorCode || prev.businessSubSectorCode,
+                  businessSubSectorName: p.businessSubSectorName || prev.businessSubSectorName,
                 };
                 if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
                 saveStoreProfile(adapter.tenantId, next);

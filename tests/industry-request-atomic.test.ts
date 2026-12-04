@@ -9,7 +9,7 @@ const req = () => new Request("https://example.test/api/publisher/industry-reque
 describe("atomic industry activation", () => {
   beforeAll(async () => {
     state.db = new PGlite(); await state.db.waitReady;
-    await state.db.exec(`CREATE TABLE publisher_tenant_registrations (id text, email text, edition_id text, license_status text, license_key text);
+    await state.db.exec(`CREATE TABLE publisher_tenant_registrations (id text, email text, edition_id text, license_status text, license_key text, business_model text, business_sector text, business_sub_sector_code text, business_sub_sector_name text, updated_at timestamptz);
       CREATE TABLE publisher_tenant_change_logs (id text primary key, tenant_id text, tenant_email text, changed_fields jsonb, created_at timestamptz default now(), review_status text, reviewed_by text, reviewed_at timestamptz, reviewer_note text);
       CREATE TABLE publisher_industry_provisions (id text primary key, tenant_id text, tenant_email text, company_name text, template_id text, template_code text, template_name text, model_id text, edition_id text, payment_status text, payment_ref text, license_key text, payload_json jsonb, provisioned_by text, provisioned_at timestamptz, updated_at timestamptz);`);
   });
@@ -30,6 +30,11 @@ describe("atomic industry activation", () => {
     const log = await state.db!.query<{review_status: string}>("SELECT review_status FROM publisher_tenant_change_logs WHERE id='chg-001'");
     expect(log.rows[0].review_status).toBe("synced_to_crm");
   });
+  it("activates the sub-sector on the tenant profile in the same transaction", async () => {
+    expect((await POST(req())).status).toBe(200);
+    const profile = await state.db!.query<{ business_model: string; business_sector: string; business_sub_sector_code: string; business_sub_sector_name: string }>("SELECT business_model, business_sector, business_sub_sector_code, business_sub_sector_name FROM publisher_tenant_registrations WHERE id='tenant-a'");
+    expect(profile.rows[0]).toEqual({ business_model: "retail_trade", business_sector: "perdagangan_warung", business_sub_sector_code: "TPL-RTL-12D", business_sub_sector_name: getSubSectorByCode("TPL-RTL-12D")?.name });
+  });
   it("rejects a superseded request without changing the pack or review", async () => {
     await state.db!.query("INSERT INTO publisher_tenant_change_logs (id,tenant_id,tenant_email,changed_fields,created_at,review_status) VALUES ('chg-new','tenant-a',$1,$2::jsonb,now() + interval '1 second','unread')", [email, JSON.stringify([{field:"tagline", after:"Pengajuan Bidang Usaha: [TPL-RTL-12A] New"}])]);
     expect((await POST(req())).status).toBe(409);
@@ -43,7 +48,19 @@ describe("atomic industry activation", () => {
     try {
       expect((await POST(req())).status).toBe(503);
       expect((await state.db!.query("SELECT id FROM publisher_industry_provisions")).rows).toHaveLength(1);
+      const profile = await state.db!.query<{ business_sub_sector_code: string | null }>("SELECT business_sub_sector_code FROM publisher_tenant_registrations WHERE id='tenant-a'");
+      expect(profile.rows[0].business_sub_sector_code).toBeNull();
     } finally { await state.db!.exec("DROP TRIGGER fail_review ON publisher_tenant_change_logs; DROP FUNCTION fail_review_update();"); }
   });
 
+});
+
+import { mapBusinessModelToVillageSector } from "@/lib/village-sector-map";
+import { getSubSectorByCode } from "@/lib/industry-subsectors";
+describe("village sector mapping for activated sub-sectors", () => {
+  it("maps retail and food sub-sectors to the village taxonomy", () => {
+    expect(mapBusinessModelToVillageSector("retail_trade", "TPL-RTL-12D")).toBe("perdagangan_warung");
+    expect(mapBusinessModelToVillageSector("fnb_catering")).toBe("olahan_pangan");
+    expect(mapBusinessModelToVillageSector("agribusiness_coop", "TPL-AGR-10B")).toBe("peternakan_perikanan");
+  });
 });

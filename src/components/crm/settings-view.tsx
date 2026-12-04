@@ -57,6 +57,7 @@ import {
   getSubSectorByCode,
   getSubSectorsByModelId,
 } from "@/lib/industry-subsectors";
+import { mapBusinessModelToVillageSector } from "@/lib/village-sector-map";
 import {
   getOfficialReportDocumentNumber,
   openOfficialActivationReportPrintWindow,
@@ -179,6 +180,7 @@ export function SettingsView({
   useEffect(() => {
     if (!provisionedPack) return;
     setBusinessModel(provisionedPack.modelId);
+    setBusinessSector(mapBusinessModelToVillageSector(provisionedPack.modelId, provisionedPack.subSectorCode));
     setRequestedGroupModel(provisionedPack.modelId);
     setRequestedSubSectorCode(
       provisionedPack.subSectorCode ??
