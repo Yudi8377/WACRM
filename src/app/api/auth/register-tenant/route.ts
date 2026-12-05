@@ -153,10 +153,11 @@ export async function POST(request: Request) {
           },
           { status: 201, headers: { "Cache-Control": "no-store, private" } },
         );
-        const edgeSession = resolveEdgeSessionToken(
-          { email: tenant.email, tenantId: tenant.id, editionId: tenant.editionId },
-          federated.sessionToken,
-        );
+        const edgeSession = resolveEdgeSessionToken({
+          email: tenant.email,
+          tenantId: tenant.id,
+          editionId: tenant.editionId,
+        });
         if (edgeSession) response.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(edgeSession));
         return response;
       }

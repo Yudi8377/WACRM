@@ -219,19 +219,18 @@ export function signCommercialSessionToken(
 }
 
 /**
- * Session token for a user whose credentials were already verified.
- * Prefers a token signed with this deployment's own key, so the cookie stays valid on this edge
- * even if the federated backend uses a different AUTH_SECRET. Falls back to relaying the backend
- * token only when this deployment has no signing key. Returns null when neither is available.
+ * Session token for a user whose credentials were already verified, signed with this deployment's
+ * own AUTH_SECRET. A backend-signed token is never relayed: this edge could not verify it (no key
+ * here), so the cookie would be accepted by the sign-in response yet rejected on every page load.
+ * Returns null when this deployment has no usable signing key.
  */
 export function resolveEdgeSessionToken(
   input: { email: string; tenantId: string; editionId?: string },
-  federatedToken?: string,
 ): string | null {
   try {
     return signCommercialSessionToken(input);
   } catch {
-    return federatedToken || null;
+    return null;
   }
 }
 

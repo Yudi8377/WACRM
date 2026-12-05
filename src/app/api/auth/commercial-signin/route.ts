@@ -25,15 +25,22 @@ const signInSchema = z.object({
 function buildSignedInResponse(
   tenant: { id: string; email: string; editionId: string; [key: string]: unknown },
   extra: Record<string, unknown> = {},
-  federatedToken?: string,
 ) {
-  // Prefer a session signed with this deployment's own key (see resolveEdgeSessionToken).
-  const sessionToken = resolveEdgeSessionToken(
-    { email: tenant.email, tenantId: tenant.id, editionId: tenant.editionId },
-    federatedToken,
-  );
+  const sessionToken = resolveEdgeSessionToken({
+    email: tenant.email,
+    tenantId: tenant.id,
+    editionId: tenant.editionId,
+  });
   if (!sessionToken) {
-    return NextResponse.json({ ok: false, error: "Sesi masuk tidak tersedia. Coba lagi nanti." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    console.error("[commercial-signin] AUTH_SECRET belum dikonfigurasi di deployment ini; sesi tidak dapat dibuat.");
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "SIGNIN_SERVER_NOT_READY",
+        error: "Masuk belum bisa diselesaikan karena server belum siap. Hubungi admin WACRM lalu coba lagi.",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
   }
   const res = NextResponse.json(
     { ok: true, tenant, ...extra },
@@ -142,7 +149,6 @@ export async function POST(request: Request) {
       return buildSignedInResponse(
         federated.tenant as unknown as { id: string; email: string; editionId: string; [key: string]: unknown },
         { federated: true },
-        federated.sessionToken,
       );
     }
     if (federated.attempted && federated.error) {
