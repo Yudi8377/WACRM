@@ -27,20 +27,29 @@ function buildSignedInResponse(
   extra: Record<string, unknown> = {},
   federatedToken?: string,
 ) {
-  const res = NextResponse.json(
-    { ok: true, tenant, ...extra },
-    { headers: { "Cache-Control": "no-store, private" } },
-  );
+  // Prefer a session signed with this deployment's own key: the password was already verified
+  // (locally or by the federated backend), and a locally signed cookie stays valid on this edge
+  // even when the backend uses a different AUTH_SECRET. Relay the backend token only when this
+  // deployment has no signing key of its own.
+  let localToken: string | undefined;
   try {
-    const sessionToken = federatedToken || signCommercialSessionToken({
+    localToken = signCommercialSessionToken({
       email: tenant.email,
       tenantId: tenant.id,
       editionId: tenant.editionId,
     });
-    res.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(sessionToken));
   } catch {
-    if (process.env.NODE_ENV === "production") return NextResponse.json({ ok: false, error: "Sesi masuk tidak tersedia. Coba lagi nanti." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    localToken = undefined;
   }
+  const sessionToken = localToken || federatedToken;
+  if (!sessionToken) {
+    return NextResponse.json({ ok: false, error: "Sesi masuk tidak tersedia. Coba lagi nanti." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+  const res = NextResponse.json(
+    { ok: true, tenant, ...extra },
+    { headers: { "Cache-Control": "no-store, private" } },
+  );
+  res.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(sessionToken));
   return res;
 }
 
