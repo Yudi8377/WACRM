@@ -8,7 +8,7 @@ import {
   clearAccountAuthFailures,
   parseJsonWithLimit,
   recordAccountAuthFailure,
-  signCommercialSessionToken,
+  resolveEdgeSessionToken,
 } from "@/lib/data-security";
 import { isDatabaseConfigured } from "@/lib/db";
 import { authenticateRegisteredTenant } from "@/lib/publisher-sync";
@@ -27,21 +27,11 @@ function buildSignedInResponse(
   extra: Record<string, unknown> = {},
   federatedToken?: string,
 ) {
-  // Prefer a session signed with this deployment's own key: the password was already verified
-  // (locally or by the federated backend), and a locally signed cookie stays valid on this edge
-  // even when the backend uses a different AUTH_SECRET. Relay the backend token only when this
-  // deployment has no signing key of its own.
-  let localToken: string | undefined;
-  try {
-    localToken = signCommercialSessionToken({
-      email: tenant.email,
-      tenantId: tenant.id,
-      editionId: tenant.editionId,
-    });
-  } catch {
-    localToken = undefined;
-  }
-  const sessionToken = localToken || federatedToken;
+  // Prefer a session signed with this deployment's own key (see resolveEdgeSessionToken).
+  const sessionToken = resolveEdgeSessionToken(
+    { email: tenant.email, tenantId: tenant.id, editionId: tenant.editionId },
+    federatedToken,
+  );
   if (!sessionToken) {
     return NextResponse.json({ ok: false, error: "Sesi masuk tidak tersedia. Coba lagi nanti." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }

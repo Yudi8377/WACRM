@@ -5,6 +5,7 @@ import {
   appendSecurityAuditEvent,
   buildCommercialSessionCookieHeader,
   parseJsonWithLimit,
+  resolveEdgeSessionToken,
   sanitizePlainTextInput,
   signCommercialSessionToken,
 } from "@/lib/data-security";
@@ -152,7 +153,11 @@ export async function POST(request: Request) {
           },
           { status: 201, headers: { "Cache-Control": "no-store, private" } },
         );
-        if (federated.sessionToken) response.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(federated.sessionToken));
+        const edgeSession = resolveEdgeSessionToken(
+          { email: tenant.email, tenantId: tenant.id, editionId: tenant.editionId },
+          federated.sessionToken,
+        );
+        if (edgeSession) response.headers.append("Set-Cookie", buildCommercialSessionCookieHeader(edgeSession));
         return response;
       }
     }
