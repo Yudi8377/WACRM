@@ -94,7 +94,7 @@ const requestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-export async function POST(request: Request) {
+async function handleForgotPassword(request: Request): Promise<Response> {
   const ip = getClientIpFromRequest(request);
   const body = await request.json().catch(() => null);
   const parsed = requestSchema.safeParse(body);
@@ -354,4 +354,24 @@ export async function POST(request: Request) {
     syncedWithCloudDb,
     message: "Kata sandi Anda berhasil diperbarui! Silakan masuk menggunakan kata sandi baru.",
   });
+}
+
+/**
+ * Every failure must reach the browser as JSON with a readable message. An unhandled exception
+ * would otherwise return an HTML error page, which the sign-in form cannot read.
+ */
+export async function POST(request: Request): Promise<Response> {
+  try {
+    return await handleForgotPassword(request);
+  } catch (error) {
+    console.error("[forgot-password] unhandled error:", error instanceof Error ? error.name : "unknown");
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "RESET_INTERNAL_ERROR",
+        error: "Layanan reset kata sandi sedang bermasalah. Coba lagi beberapa saat lagi.",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }

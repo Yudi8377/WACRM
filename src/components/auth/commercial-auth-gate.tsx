@@ -822,7 +822,7 @@ export function CommercialAuthGate({
         verificationCodePreview?: string;
       };
       if (!res.ok || !data.ok) {
-        setError(data.error || "Gagal membuat kode verifikasi reset kata sandi.");
+        setError(data.error || `Gagal membuat kode verifikasi reset kata sandi (HTTP ${res.status}). Coba lagi beberapa saat.`);
         return;
       }
       setForgotPreviewCode(data.verificationCodePreview ?? null);
