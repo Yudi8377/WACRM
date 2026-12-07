@@ -337,9 +337,23 @@ export async function federateForgotPassword(
     return null;
   }
 
+  // Reset needs the backend's database and email provider. Never fall back to this edge's
+  // local branch when the backend is unreachable: that branch reports a misleading "email not
+  // configured" error. Answer with an explicit, retryable failure instead.
+  const unreachable = () =>
+    new Response(
+      JSON.stringify({
+        ok: false,
+        code: "RESET_BACKEND_UNREACHABLE",
+        error: "Layanan reset kata sandi sedang tidak dapat dihubungi. Coba lagi dalam satu menit.",
+      }),
+      { status: 503, headers: { "content-type": "application/json", "Cache-Control": "no-store" } },
+    );
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    timer = setTimeout(() => controller.abort(), 25000);
     const res = await fetch(`${origin}/api/auth/forgot-password`, {
       method: "POST",
       headers: {
@@ -350,13 +364,14 @@ export async function federateForgotPassword(
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    clearTimeout(timer);
     const text = await res.text();
     return new Response(text, {
       status: res.status,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "Cache-Control": "no-store" },
     });
   } catch {
-    return null;
+    return unreachable();
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
