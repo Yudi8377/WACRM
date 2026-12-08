@@ -265,19 +265,47 @@ async function handleForgotPassword(request: Request): Promise<Response> {
     );
   }
 
+  // The code is claimed (marked used) only after the password is actually updated. If the update
+  // fails, the claim is released so the user is not forced to request a new code for nothing.
+  let claim: { tokenHash: string; previousExpiry: Date } | null = null;
+  const releaseClaim = async () => {
+    if (!claim) return;
+    await getDbPool()
+      .query(`UPDATE wacrm_password_reset_tokens SET expires_at = $3 WHERE account_key = $1 AND token_hash = $2`, [
+        resetKey(emailKey),
+        claim.tokenHash,
+        claim.previousExpiry,
+      ])
+      .catch(() => undefined);
+    claim = null;
+  };
+  const invalidCode = () =>
+    NextResponse.json({ ok: false, error: "Kode tidak valid, kedaluwarsa, atau batas percobaan tercapai. Silakan minta kode baru." }, { status: 400 });
+
   if (isProductionRuntime()) {
     if (!isDatabaseConfigured() || !(process.env.AUTH_SECRET || process.env.BETTER_AUTH_SECRET)) {
       return NextResponse.json({ ok: false, code: "RESET_STORAGE_UNAVAILABLE", error: "Layanan pemulihan sementara tidak tersedia. Silakan hubungi dukungan resmi WACRM." }, { status: 503 });
     }
     try {
       await ensureResetTable();
-      // Atomic update makes both the attempt limit and one-time use shared across instances.
-      const result = await getDbPool().query(`UPDATE wacrm_password_reset_tokens
-        SET attempts = attempts + 1,
-            expires_at = CASE WHEN token_hash = $2 THEN now() ELSE expires_at END
-        WHERE account_key = $1 AND expires_at > now() AND attempts < $3
-        RETURNING (token_hash = $2) AS matched`, [resetKey(emailKey), hashToken(emailKey, data.code), MAX_VERIFY_ATTEMPTS]);
-      if (!result.rows[0]?.matched) return NextResponse.json({ ok: false, error: "Kode tidak valid, kedaluwarsa, atau batas percobaan tercapai. Silakan minta kode baru." }, { status: 400 });
+      // Atomic attempt counter shared across instances; the attempt limit is enforced here.
+      const attempt = await getDbPool().query<{ token_hash: string; expires_at: Date }>(
+        `UPDATE wacrm_password_reset_tokens SET attempts = attempts + 1
+          WHERE account_key = $1 AND expires_at > now() AND attempts < $2
+          RETURNING token_hash, expires_at`,
+        [resetKey(emailKey), MAX_VERIFY_ATTEMPTS],
+      );
+      const row = attempt.rows[0];
+      if (!row || !secureCompareHex(row.token_hash, hashToken(emailKey, data.code))) return invalidCode();
+      // One-time use: only one request can claim the matching row.
+      const claimed = await getDbPool().query(
+        `UPDATE wacrm_password_reset_tokens SET expires_at = now()
+          WHERE account_key = $1 AND token_hash = $2 AND expires_at > now()
+          RETURNING account_key`,
+        [resetKey(emailKey), row.token_hash],
+      );
+      if (!claimed.rowCount) return invalidCode();
+      claim = { tokenHash: row.token_hash, previousExpiry: new Date(row.expires_at) };
     } catch {
       return NextResponse.json({ ok: false, code: "RESET_STORAGE_UNAVAILABLE", error: "Layanan pemulihan sementara tidak tersedia. Silakan hubungi dukungan resmi WACRM." }, { status: 503 });
     }
@@ -323,12 +351,25 @@ async function handleForgotPassword(request: Request): Promise<Response> {
 
   // Sync new password into Neon commercial tenant registry too
   const commercialUpdated = await updateRegisteredTenantPassword(emailKey, data.newPassword).catch(() => false);
+  const matchedTenant = await findRegisteredTenantByEmail(emailKey).catch(() => null);
   if (isProductionRuntime() && !commercialUpdated && !syncedWithCloudDb) {
-    return NextResponse.json({ ok: false, error: "Kata sandi belum dapat diperbarui. Silakan minta kode baru atau hubungi dukungan resmi WACRM." }, { status: 503 });
+    await releaseClaim();
+    if (!matchedTenant) {
+      // The email received a code but has no WACRM account (for example an admin email that was
+      // never registered as a tenant). Say so plainly instead of a generic failure.
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "RESET_ACCOUNT_NOT_FOUND",
+          error: "Email ini belum terdaftar sebagai akun WACRM. Gunakan email yang didaftarkan saat membuat akun, atau hubungi dukungan resmi WACRM.",
+        },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json({ ok: false, error: "Kata sandi belum dapat diperbarui. Silakan coba lagi beberapa saat atau hubungi dukungan resmi WACRM." }, { status: 503 });
   }
 
   // Record security audit event for Publisher HQ
-  const matchedTenant = await findRegisteredTenantByEmail(emailKey).catch(() => null);
   const resetLog = await recordTenantChangeLog({
     tenantId: matchedTenant?.id ?? "",
     tenantEmail: emailKey,
