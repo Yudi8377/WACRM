@@ -7,7 +7,7 @@ import type {
   SubscriptionInvoiceRecord,
   TenantCustomerRecord,
 } from "./publisher-types";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "./public-urls";
 
 export interface ResellerTierRule {
   id: ResellerTierId;

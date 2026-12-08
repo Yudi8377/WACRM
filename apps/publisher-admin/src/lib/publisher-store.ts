@@ -21,7 +21,7 @@ import type {
   SubscriptionInvoiceRecord,
   TenantCustomerRecord,
 } from "./publisher-types";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "./public-urls";
 
 const STORAGE_KEY = "wacrm_publisher_hq_ems_state_v1";
 

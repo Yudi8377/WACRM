@@ -5,7 +5,7 @@ import type { CustomerChangeLogRecord } from "@/lib/tenant-change-engine";
 import { handleAutonomousCustomerDataChanged } from "@/lib/publisher-autonomous-engine";
 import { activateIndustryRequest, AUTONOMOUS_INDUSTRY_ACTOR } from "@/lib/industry-request-activation";
 import { getRequestedIndustryCode } from "@/lib/tenant-change-engine";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "../../../lib/public-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -15,7 +15,7 @@ import type {
 } from "./publisher-types";
 import type { PublisherWebsiteLead } from "./publisher-ai-agents";
 import { qualifyWebsiteLead } from "./publisher-ai-agents";
-import { WACRM_APP_HOST } from "@/lib/public-urls";
+import { WACRM_APP_HOST } from "./public-urls";
 
 export function exportEmsRowsToCsv(
   filename: string,

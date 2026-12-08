@@ -3,7 +3,7 @@ import type {
   PublisherEmsState,
   TenantCustomerRecord,
 } from "./publisher-types";
-import { WACRM_APP_HOST } from "@/lib/public-urls";
+import { WACRM_APP_HOST } from "./public-urls";
 
 export type CustomerChangeType =
   | "profile_updated"

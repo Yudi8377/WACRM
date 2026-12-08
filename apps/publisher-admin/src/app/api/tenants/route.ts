@@ -5,7 +5,7 @@ import {
   handleAutonomousLicenseChanged,
   handleAutonomousTenantRegistered,
 } from "@/lib/publisher-autonomous-engine";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "../../../lib/public-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

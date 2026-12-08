@@ -4,7 +4,7 @@ import {
   qualifyWebsiteLead,
   type PublisherWebsiteLead,
 } from "@/lib/publisher-ai-agents";
-import { WACRM_APP_URL, PUBLISHER_HQ_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL, PUBLISHER_HQ_URL } from "../../../lib/public-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

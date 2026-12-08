@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { adminAllowed, adminConfigured, adminCookie, hasAdminSession, issueAdminSession, sameOrigin } from "@/lib/admin-session";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "../../../lib/public-urls";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 

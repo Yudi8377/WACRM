@@ -5,7 +5,7 @@ import {
   PUBLISHER_INDUSTRY_TEMPLATES,
   type TenantIndustryProvisionRecord,
 } from "@/lib/industry-templates";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "./public-urls";
 
 /**
  * Business-sector change rule (Publisher HQ policy).

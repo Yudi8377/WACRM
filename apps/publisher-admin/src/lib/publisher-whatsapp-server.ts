@@ -11,7 +11,7 @@ import {
 } from "./publisher-client-ai-engine";
 import { buildWhatsappDeepLink, normalizeWhatsappNumber, type PublisherAiAgentId } from "./publisher-ai-agents";
 import type { EditionId } from "./publisher-types";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "./public-urls";
 
 interface RemoteNeonTenant {
   id: string;

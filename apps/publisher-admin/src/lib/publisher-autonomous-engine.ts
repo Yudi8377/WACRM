@@ -21,7 +21,7 @@ import type { EditionId } from "./publisher-types";
 import { getRequestedIndustryCode, type CustomerChangeLogRecord } from "./tenant-change-engine";
 import { activateIndustryRequest, AUTONOMOUS_INDUSTRY_ACTOR } from "./industry-request-activation";
 import type { TenantIndustryProvisionRecord } from "./industry-templates";
-import { WACRM_APP_URL } from "@/lib/public-urls";
+import { WACRM_APP_URL } from "./public-urls";
 
 export interface AutonomousAiPolicy {
   enabled: boolean;
