@@ -3,6 +3,7 @@ import type {
   PublisherEmsState,
   TenantCustomerRecord,
 } from "./publisher-types";
+import { WACRM_APP_HOST } from "@/lib/public-urls";
 
 export type CustomerChangeType =
   | "profile_updated"
@@ -170,7 +171,7 @@ export function detectTenantSyncDiffs(
     check(
       "customDomain",
       "Custom Domain",
-      prev.domain === "wacrm-seven-dusky.vercel.app" ? "" : prev.domain,
+      prev.domain === WACRM_APP_HOST ? "" : prev.domain,
       reg.customDomain,
     );
 

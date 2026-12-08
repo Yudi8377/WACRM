@@ -15,6 +15,7 @@ import type {
 } from "./publisher-types";
 import type { PublisherWebsiteLead } from "./publisher-ai-agents";
 import { qualifyWebsiteLead } from "./publisher-ai-agents";
+import { WACRM_APP_HOST } from "@/lib/public-urls";
 
 export function exportEmsRowsToCsv(
   filename: string,
@@ -85,7 +86,7 @@ export function deleteTenantInState(
         (l) =>
           l.tenantId === tenantId ||
           (targetDomain &&
-            targetDomain !== "wacrm-seven-dusky.vercel.app" &&
+            targetDomain !== WACRM_APP_HOST &&
             l.domain.trim().toLowerCase() === targetDomain) ||
           (targetCompany && l.tenantName.trim().toLowerCase() === targetCompany),
       )
@@ -543,7 +544,7 @@ export function pruneVanishedLiveTenantsInState(
   const vanishedDomains = new Set(
     vanished
       .map((t) => t.domain?.trim().toLowerCase())
-      .filter((d): d is string => Boolean(d) && d !== "wacrm-seven-dusky.vercel.app"),
+      .filter((d): d is string => Boolean(d) && d !== WACRM_APP_HOST),
   );
   const removedLicenseIds = new Set(
     state.licenses

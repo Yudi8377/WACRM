@@ -11,6 +11,7 @@ import {
 } from "./publisher-client-ai-engine";
 import { buildWhatsappDeepLink, normalizeWhatsappNumber, type PublisherAiAgentId } from "./publisher-ai-agents";
 import type { EditionId } from "./publisher-types";
+import { WACRM_APP_URL } from "@/lib/public-urls";
 
 interface RemoteNeonTenant {
   id: string;
@@ -57,7 +58,7 @@ export function setGlobalClientAutoReplyEnabled(enabled: boolean): void {
 function getClientApiBaseUrl(): string {
   return (
     process.env.WACRM_CLIENT_API_URL?.trim() ||
-    "https://wacrm-seven-dusky.vercel.app"
+    WACRM_APP_URL
   ).replace(/\/$/, "");
 }
 

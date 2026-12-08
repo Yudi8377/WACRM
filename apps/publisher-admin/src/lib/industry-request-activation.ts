@@ -5,6 +5,7 @@ import {
   PUBLISHER_INDUSTRY_TEMPLATES,
   type TenantIndustryProvisionRecord,
 } from "@/lib/industry-templates";
+import { WACRM_APP_URL } from "@/lib/public-urls";
 
 /**
  * Business-sector change rule (Publisher HQ policy).
@@ -45,7 +46,7 @@ interface WacrmProfile {
 }
 
 function getWacrmBase(): string {
-  return (process.env.WACRM_CLIENT_API_URL || "https://wacrm-seven-dusky.vercel.app").replace(/\/$/, "");
+  return (process.env.WACRM_CLIENT_API_URL || WACRM_APP_URL).replace(/\/$/, "");
 }
 
 function getSecret(): string | null {

@@ -4,6 +4,7 @@ import {
   qualifyWebsiteLead,
   type PublisherWebsiteLead,
 } from "@/lib/publisher-ai-agents";
+import { WACRM_APP_URL, PUBLISHER_HQ_URL } from "@/lib/public-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +34,7 @@ function getSyncSecret(): string {
 }
 
 function getClientApiBaseUrl(): string {
-  return (process.env.WACRM_CLIENT_API_URL?.trim() || "https://wacrm-seven-dusky.vercel.app").replace(/\/$/, "");
+  return (process.env.WACRM_CLIENT_API_URL?.trim() || WACRM_APP_URL).replace(/\/$/, "");
 }
 
 const LEAD_SOURCES = [
@@ -315,7 +316,7 @@ export async function POST(request: Request) {
       aiWelcomeMessage: qualified.aiWelcomeReply,
       persistedToNeon,
       registeredTenantSynced,
-      publisherPortalUrl: "https://wacrm-publisher-hq.vercel.app",
+      publisherPortalUrl: PUBLISHER_HQ_URL,
       privateAccessUrl,
       androidDownloadUrl,
     },

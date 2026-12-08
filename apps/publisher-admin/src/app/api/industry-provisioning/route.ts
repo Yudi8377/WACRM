@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { TenantIndustryProvisionRecord } from "@/lib/industry-templates";
 import { handleAutonomousIndustryProvisioned } from "@/lib/publisher-autonomous-engine";
+import { WACRM_APP_URL } from "@/lib/public-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ function getSyncSecret(): string {
 function getClientApiBaseUrl(): string {
   return (
     process.env.WACRM_CLIENT_API_URL?.trim() ||
-    "https://wacrm-seven-dusky.vercel.app"
+    WACRM_APP_URL
   ).replace(/\/$/, "");
 }
 

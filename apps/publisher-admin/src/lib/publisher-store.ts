@@ -21,6 +21,7 @@ import type {
   SubscriptionInvoiceRecord,
   TenantCustomerRecord,
 } from "./publisher-types";
+import { WACRM_APP_URL } from "@/lib/public-urls";
 
 const STORAGE_KEY = "wacrm_publisher_hq_ems_state_v1";
 
@@ -228,7 +229,7 @@ export function buildInitialPublisherState(): PublisherEmsState {
       address: "Jl. Raya Darmo Permai No. 88, Surabaya, Jawa Timur 60226",
       phone: "+62-31-8800-4900",
       email: "licensing@wacrm-publisher.id",
-      website: "https://wacrm-seven-dusky.vercel.app",
+      website: WACRM_APP_URL,
       bankName: "Bank Central Asia (BCA)",
       bankAccountNo: "8290-7711-2026",
       bankAccountHolder: "PT WACRM DIGITAL NUSANTARA",

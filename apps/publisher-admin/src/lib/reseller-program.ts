@@ -7,6 +7,7 @@ import type {
   SubscriptionInvoiceRecord,
   TenantCustomerRecord,
 } from "./publisher-types";
+import { WACRM_APP_URL } from "@/lib/public-urls";
 
 export interface ResellerTierRule {
   id: ResellerTierId;
@@ -146,7 +147,7 @@ export function generateResellerReferralCode(code: string, name: string): string
 
 export function buildResellerReferralUrl(
   referralCode: string,
-  baseAppUrl = "https://wacrm-seven-dusky.vercel.app",
+  baseAppUrl = WACRM_APP_URL,
 ): string {
   const cleanBase = baseAppUrl.replace(/\/+$/, "");
   return `${cleanBase}/sign-up?ref=${encodeURIComponent(referralCode)}`;
