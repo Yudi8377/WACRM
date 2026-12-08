@@ -206,3 +206,90 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  deploy-publisher-hq:
+    if: github.event_name == 'push' || github.event.inputs.target_app == 'both' || github.event.inputs.target_app == 'wacrm'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Cloudflare secrets configured
+        id: cf_check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Publisher HQ Cloudflare deploy: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not configured."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cf_check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.cf_check.outputs.ready == 'true'
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/publisher-admin/package-lock.json
+
+      - name: Install Publisher HQ dependencies
+        if: steps.cf_check.outputs.ready == 'true'
+        working-directory: apps/publisher-admin
+        run: npm ci
+
+      - name: Build Publisher HQ for Cloudflare Workers
+        if: steps.cf_check.outputs.ready == 'true'
+        working-directory: apps/publisher-admin
+        run: npx opennextjs-cloudflare build
+
+      - name: Sync Publisher HQ runtime secrets to Cloudflare Worker
+        if: steps.cf_check.outputs.ready == 'true'
+        working-directory: apps/publisher-admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          PUBLISHER_SYNC_SECRET: ${{ secrets.PUBLISHER_SYNC_SECRET }}
+          PUBLISHER_ADMIN_EMAILS: ${{ secrets.PUBLISHER_ADMIN_EMAILS }}
+          PUBLISHER_ADMIN_SESSION_SECRET: ${{ secrets.PUBLISHER_ADMIN_SESSION_SECRET }}
+          PUBLISHER_WA_CLOUD_TOKEN: ${{ secrets.PUBLISHER_WA_CLOUD_TOKEN }}
+          META_WHATSAPP_ACCESS_TOKEN: ${{ secrets.META_WHATSAPP_ACCESS_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          node -e '
+            const keys = [
+              "CRON_SECRET","PUBLISHER_SYNC_SECRET","PUBLISHER_ADMIN_EMAILS",
+              "PUBLISHER_ADMIN_SESSION_SECRET","PUBLISHER_WA_CLOUD_TOKEN",
+              "META_WHATSAPP_ACCESS_TOKEN","OPENAI_API_KEY"
+            ];
+            const out = {};
+            for (const k of keys) {
+              if (process.env[k] && process.env[k].trim()) out[k] = process.env[k].trim();
+            }
+            if (Object.keys(out).length > 0) {
+              require("fs").writeFileSync("/tmp/hq-secrets.json", JSON.stringify(out));
+              console.log("Prepared " + Object.keys(out).length + " Publisher HQ secrets: " + Object.keys(out).join(", "));
+            } else {
+              console.log("No Publisher HQ secrets set in GitHub Secrets yet.");
+            }
+          '
+          if [ -f /tmp/hq-secrets.json ]; then
+            npx wrangler secret bulk /tmp/hq-secrets.json
+            rm -f /tmp/hq-secrets.json
+          fi
+
+      - name: Deploy Publisher HQ to Cloudflare Workers
+        if: steps.cf_check.outputs.ready == 'true'
+        working-directory: apps/publisher-admin
+        run: |
+          npx wrangler deploy | tee /tmp/wrangler-hq.log
+          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/wrangler-hq.log | head -1 || true)
+          if [ -n "$URL" ]; then
+            echo "### Publisher HQ Live on Cloudflare Workers" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Live URL: $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
